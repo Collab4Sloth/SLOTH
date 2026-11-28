@@ -2,7 +2,7 @@
  * @file main.cpp
  * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Spreading of a liquid lens between two stratified phases: three-component Cahn-Hilliard
- * model of Boyer and Minjeaud (partial spreading), with AMR
+ * model of Boyer and Minjeaud (ESAIM M2AN 45 (2011) 697–738)  (partial spreading), with AMR
  * @version 0.1
  * @date 2026-11-28
  *
@@ -35,27 +35,22 @@
  *   D_i     = 4 Sigma_T / eps sum_{j != i} (dF/dc_i - dF/dc_j) / Sigma_j,
  *   3 / Sigma_T = 1 / Sigma_1 + 1 / Sigma_2 + 1 / Sigma_3,
  *   F(c) = sum_i Sigma_i / 2 c_i^2 (1 - c_i)^2 + 3 Lambda c_1^2 c_2^2 c_3^2.
- * D_i is the derivative of f(c) = 12 / eps F(pi(c)), pi being the oblique projection on the plane
- * c_1 + c_2 + c_3 = 1 along w = (1 / Sigma_1, 1 / Sigma_2, 1 / Sigma_3) (see coefficients.json):
- * the model is the variational Cahn-Hilliard integrator with three concentrations, free energy
- *   f(c, grad c) = 12 / eps F(pi(c)) + 3/8 eps sum_i Sigma_i |grad c_i|^2,
- * mobility M0 / Sigma_i for mu_i. Since w . grad f = 0 for all c, s = c_1 + c_2 + c_3 satisfies a
- * linear Cahn-Hilliard equation without bulk term: s = 1 is preserved, up to the solver
- * tolerances.
+ * The bulk free energy and the gradient energy are generated from coefficients.json and solved
+ * with the variational Cahn-Hilliard integrator with three concentrations (mobility M0 / Sigma_i
+ * for mu_i). c_1 + c_2 + c_3 = 1 is preserved up to the solver tolerances.
  *
  * Time scheme: theta-scheme with theta = 0.6 on the gradient term (scheme SImpl.(0.6) of the
  * paper, first step with implicit Euler by default) and average vector field of the bulk energy
  * (AverageCoefficient, Gauss rule exact for the derivative of degree 5 of f).
  *
- * Domain [-0.3, 0.3] x [-0.15, 0.15] of the paper shifted to [0, 0.6] x [0, 0.3]. Initial data
- * (paper, (x, y) centred):
+ * Domain [0, 0.6] x [0, 0.6]. Initial data, (x, y) centred at (0.3, 0.3) and |x| the distance
+ * to the centre:
  *   c_1 = (1 + tanh(2 / eps min(|x| - 0.1, y))) / 2,
  *   c_2 = (1 - tanh(2 / eps max(-|x| + 0.1, y))) / 2,
  *   c_3 = 1 - c_1 - c_2.
  * Saved: integral of each c_i (conservation of the volume of each phase), energy of the system
- * (non-increasing). Non-regression test: 10 time steps. The equilibrium shape of the lens (Young
- * relations) is reached much later than t = 5: see lens_postprocessing.py (dihedral angles and
- * shape of the lens compared with the equilibrium).
+ * (non-increasing). Non-regression test: 10 time steps. Dihedral angles and shape of the lens
+ * compared with the equilibrium: see lens_postprocessing.py.
  */
 #include <algorithm>
 #include <cmath>
