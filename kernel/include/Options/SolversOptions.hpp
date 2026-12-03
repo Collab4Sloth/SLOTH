@@ -238,6 +238,7 @@ namespace HYPRE_BOOMER_AMG_DefaultConstant {
 const auto iter_max = 1;
 const auto tol = 0.;
 const auto print_level = -1;
+const auto systems_dimension = 1;
 }  // namespace HYPRE_BOOMER_AMG_DefaultConstant
 
 /**

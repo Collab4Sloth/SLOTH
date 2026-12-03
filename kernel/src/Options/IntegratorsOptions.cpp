@@ -55,6 +55,8 @@ Integrators::value Integrators::from(const std::string& v) {
       {"Advection", Integrators::Advection},
       {"SplitAdvection", Integrators::SplitAdvection},
       {"AdvectionBoundary", Integrators::AdvectionBoundary},
-      {"AdvectionBoundaryCH", Integrators::AdvectionBoundaryCH}};
+      {"AdvectionBoundaryCH", Integrators::AdvectionBoundaryCH},
+      {"LinearElasticity", Integrators::LinearElasticity},
+      {"ElasticEnergy", Integrators::ElasticEnergy}};
   return m.find("Integrators", v);
 }

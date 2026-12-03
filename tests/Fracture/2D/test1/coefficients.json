@@ -1,0 +1,73 @@
+[
+    {
+        "expression": "K*(1+nu)/E0*sqrt(sqrt((x-a0-v*t)**2+(y-y0)**2)/(2*pi))*cos(atan2(y-y0,x-a0-v*t)/2)*(3-4*nu-cos(atan2(y-y0,x-a0-v*t)))",
+        "variables": "ux",
+        "coordinates": "x,y",
+        "constants": "(t:T),(K:1.33),(E0:1.0),(nu:0.2),(a0:5.0),(y0:10.0),(v:0.1)",
+        "class_name": "SurfingDisplacementX",
+        "outputfile": "SurfingCoefficients"
+    },
+    {
+        "expression": "K*(1+nu)/E0*sqrt(sqrt((x-a0-v*t)**2+(y-y0)**2)/(2*pi))*sin(atan2(y-y0,x-a0-v*t)/2)*(3-4*nu-cos(atan2(y-y0,x-a0-v*t)))",
+        "variables": "uy",
+        "coordinates": "x,y",
+        "constants": "(t:T),(K:1.33),(E0:1.0),(nu:0.2),(a0:5.0),(y0:10.0),(v:0.1)",
+        "class_name": "SurfingDisplacementY",
+        "outputfile": "SurfingCoefficients"
+    },
+    {
+        "expression": "E0*nu/((1+nu)*(1-2*nu))*((1-d)**2+k)",
+        "variables": "ux,uy",
+        "auxiliary_variables": "d",
+        "constants": "(E0:1.0),(nu:0.2),(k:1.0e-6)",
+        "class_name": "DegradedLambda",
+        "outputfile": "SurfingCoefficients"
+    },
+    {
+        "expression": "E0/(2*(1+nu))*((1-d)**2+k)",
+        "variables": "ux,uy",
+        "auxiliary_variables": "d",
+        "constants": "(E0:1.0),(nu:0.2),(k:1.0e-6)",
+        "class_name": "DegradedMu",
+        "outputfile": "SurfingCoefficients"
+    },
+    {
+        "expression": "E0*nu/((1+nu)*(1-2*nu))",
+        "variables": "psi",
+        "constants": "(E0:1.0),(nu:0.2)",
+        "class_name": "Lambda0",
+        "outputfile": "SurfingCoefficients"
+    },
+    {
+        "expression": "E0/(2*(1+nu))",
+        "variables": "psi",
+        "constants": "(E0:1.0),(nu:0.2)",
+        "class_name": "Mu0",
+        "outputfile": "SurfingCoefficients"
+    },
+    {
+        "expression": "gcl*(d*d + lc**2*dot(grad(d),grad(d))) + (1-d)**2*H",
+        "variables": "d",
+        "auxiliary_variables": "H",
+        "constants": "(gcl:1.5),(lc:0.5)",
+        "variational": true,
+        "dimension": 2,
+        "class_name": "CrackEnergyAT2",
+        "outputfile": "SurfingCoefficients"
+    },
+    {
+        "expression": "B*gcl*Max(0, 1 - 2*sqrt(Max(x-a0,0)**2+(y-y0)**2)/lc)",
+        "variables": "H",
+        "coordinates": "x,y",
+        "constants": "(B:1000.0),(gcl:1.5),(lc:0.5),(a0:5.0),(y0:10.0)",
+        "class_name": "InitialHistory",
+        "outputfile": "SurfingCoefficients"
+    },
+    {
+        "expression": "2*H/(2*H + gl)",
+        "variables": "H",
+        "constants": "(gl:3.0)",
+        "class_name": "InitialDamage",
+        "outputfile": "SurfingCoefficients"
+    }
+]

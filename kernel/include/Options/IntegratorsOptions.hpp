@@ -55,7 +55,9 @@ struct Integrators {
     Advection,
     SplitAdvection,
     AdvectionBoundary,
-    AdvectionBoundaryCH
+    AdvectionBoundaryCH,
+    LinearElasticity,
+    ElasticEnergy
   };
   static value from(const std::string&);
 };

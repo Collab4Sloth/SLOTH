@@ -62,6 +62,7 @@
 //   VariationalTau = tau0 (1 + e4 cos 4 theta)^2 (1 + a phi^2)   (anisotropic relaxation time)
 #include "CoupledEnergy.hpp"
 #include "FirstAuxiliary.hpp"
+#include "CrackEnergies.hpp"
 #include "MobilityCross.hpp"
 #include "MobilityDegenerate.hpp"
 #include "MobilityPhi.hpp"
@@ -123,6 +124,12 @@ Coefficients coupled_energy_coefficients(double mobility) {
 Coefficients variational_coefficients(Coefficient energy,
                                       Coefficient mobility = Coefficient(Glossary::Mobility, 1.)) {
   return Coefficients(energy, mobility);
+}
+
+/// @brief Lame parameters of the linear elasticity (lambda != mu, to distinguish the terms)
+Coefficients elasticity_coefficients() {
+  return Coefficients(Coefficient(Glossary::LameFirstParameter, 2.),
+                      Coefficient(Glossary::ShearModulus, 0.7));
 }
 
 template <template <class> class INTEGRATOR>
@@ -335,6 +342,11 @@ std::vector<Case> all_cases() {
       {"SplitAllenCahn", 2,
        maker<BlockAllenCahnNLFormIntegrator>(
            {phase_field_coefficients(), phase_field_coefficients()})},
+      // Linear elasticity: one block per displacement component, lambda and mu
+      // depending on nothing (constant) and the Jacobian couples the two blocks
+      {"LinearElasticity", 2,
+       maker<LinearElasticityNLFormIntegrator>({elasticity_coefficients(),
+                                                elasticity_coefficients()})},
       // Boundary integrators, on the right side
       {"Robin (a(u), b constant)", 1,
        bdr_maker<RobinNLFormIntegrator>(
@@ -1582,4 +1594,199 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
       }
     }
   }
+}
+
+// -----------------------------------------------------------------------------
+// LinearElasticity: energy of a homogeneous strain. For u = (a x, b y):
+//   eps = diag(a, b), R(u).u = integral of sigma:eps = lambda (a + b)^2 + 2 mu (a^2 + b^2)
+// on the unit square. Checks that the integrator contributes (a Jacobian test alone also
+// passes when the residual and the Jacobian are both zero).
+// -----------------------------------------------------------------------------
+namespace {
+double strain_x(const mfem::Vector& p) { return 0.3 * p[0]; }
+double strain_y(const mfem::Vector& p) { return -0.2 * p[1]; }
+}  // namespace
+
+TEST_CASE_METHOD(sloth_unit::UnitSquare,
+                 "LinearElasticityNLFormIntegrator: energy of a homogeneous strain",
+                 "[Integrators][Elasticity]") {
+  const double lambda = 2., mu = 0.7, a = 0.3, b = -0.2;
+  Context ctx;
+  ctx.u_old.push_back(project(strain_x));
+  ctx.u_old.push_back(project(strain_y));
+
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(2);
+  spaces[0] = fes.get();
+  spaces[1] = fes.get();
+  mfem::ParBlockNonlinearForm form(spaces);
+  form.AddDomainIntegrator(
+      maker<LinearElasticityNLFormIntegrator>({elasticity_coefficients(),
+                                               elasticity_coefficients()})(ctx));
+
+  const int n = fes->GetTrueVSize();
+  mfem::Vector x(2 * n), r(2 * n);
+  mfem::Vector x0(x.GetData(), n), x1(x.GetData() + n, n);
+  project(strain_x).GetTrueDofs(x0);
+  project(strain_y).GetTrueDofs(x1);
+  form.Mult(x, r);
+
+  const double energy = mfem::InnerProduct(MPI_COMM_WORLD, x, r);
+  CHECK_THAT(energy, WithinAbs(lambda * (a + b) * (a + b) + 2. * mu * (a * a + b * b), 1.e-12));
+}
+
+// -----------------------------------------------------------------------------
+// Domain integrator coupling two blocks (LinearElasticity) and boundary integrator on one
+// block (Neumann) in the same form. MFEM reuses the element matrices of the form for all its
+// integrators: the boundary integrator must not leave the off-diagonal blocks of the domain
+// integrator in them, otherwise they are added again on the boundary elements.
+// -----------------------------------------------------------------------------
+TEST_CASE_METHOD(sloth_unit::UnitSquare,
+                 "NLFormIntegrators: coupled domain integrator and Neumann boundary integrator",
+                 "[Integrators][Elasticity][derivatives]") {
+  Context ctx;
+  ctx.u_old.push_back(project(phi_old));
+  ctx.u_old.push_back(project(phi_old));
+
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(2);
+  spaces[0] = fes.get();
+  spaces[1] = fes.get();
+  mfem::ParBlockNonlinearForm form(spaces);
+  form.AddDomainIntegrator(
+      maker<LinearElasticityNLFormIntegrator>({elasticity_coefficients(),
+                                               elasticity_coefficients()})(ctx));
+  Coefficients with_traction = elasticity_coefficients();
+  with_traction.add(on_boundary(Coefficient(Glossary::Neumann, 2.), kRight));
+  mfem::Array<int> marker(pmesh->bdr_attributes.Max());  // must outlive the form
+  marker = 0;
+  marker[kRight] = 1;
+  form.AddBoundaryIntegrator(
+      bdr_maker<NeumannNLFormIntegrator>({with_traction, elasticity_coefficients()}, 0,
+                                         kRight)(ctx),
+      marker);
+
+  mfem::Vector x(2 * fes->GetTrueVSize());
+  x.Randomize(5);
+  check_gradient(form, x);
+}
+
+namespace {
+/// @brief Context whose parameters select the spectral split (elastic_split = spectral)
+Context spectral_context() {
+  Context ctx;
+  ctx.params = Parameters(Parameter("elastic_split", std::string("spectral")));
+  return ctx;
+}
+}  // namespace
+
+// -----------------------------------------------------------------------------
+// Phase-field fracture: damage equation as a steady Allen-Cahn equation, ElasticEnergy
+// -----------------------------------------------------------------------------
+// The damage equation of the AT2 model, Gc lc lap d = Gc / lc d - 2 (1 - d) H, is the stationarity
+// of the crack energy: Allen-Cahn residual M (df/d(grad d) . grad w + df/dd w), M = 1, with the
+// variational energy density f(d, grad d; H) = Gc / (2 lc) (d^2 + lc^2 |grad d|^2) + (1 - d)^2 H
+// (JSON: CrackEnergyAT2, with Gc = 2, lc = 0.1; H is the only auxiliary value).
+namespace {
+template <class W>
+Coefficients crack_coefficients() {
+  return variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit, W()));
+}
+
+/// @brief Damage form with a uniform history h0
+template <class W>
+std::unique_ptr<mfem::ParBlockNonlinearForm> damage_form(SlothSquare& square, double h0,
+                                                         Context& ctx,
+                                                         std::unique_ptr<VARS2D>& history) {
+  history = std::make_unique<VARS2D>(square.aux_variable(
+      "H", "H", Glossary::ElasticEnergyDensity, [h0](const mfem::Vector&, double) { return h0; }));
+  ctx.u_old.push_back(square.project(phi_old));
+  ctx.auxvars = {history.get()};
+  ctx.aux_old = {history->getVariables()[0].get_gf()};
+  return one_block_form(square.fes(),
+                        maker<AllenCahnNLFormIntegrator>({crack_coefficients<W>()})(ctx));
+}
+}  // namespace
+
+// AT2 (c0 = 2): uniform damage d0 and history H0, the gradient term vanishes and the residual
+// sums to (Gc / lc d0 - 2 (1 - d0) H0) |Omega| (partition of unity, unit square).
+TEST_CASE_METHOD(SlothSquare, "Damage equation (AllenCahn): AT2", "[Integrators][Fracture]") {
+  const double gc = 2., lc = 0.1, h0 = 3., d0 = 0.4;
+  Context ctx;
+  std::unique_ptr<VARS2D> history;
+  auto form = damage_form<CrackEnergyAT2>(*this, h0, ctx, history);
+  SECTION("residual of a uniform damage") {
+    mfem::Vector x(fes()->GetTrueVSize()), y(fes()->GetTrueVSize());
+    x = d0;
+    form->Mult(x, y);
+    CHECK_THAT(global_sum(y), WithinAbs(gc / lc * d0 - 2. * (1. - d0) * h0, 1.e-10));
+  }
+  SECTION("Jacobian") { check_gradient(*form, random_point()); }
+}
+
+// Hydrostatic stress of u = (a x, b y), plane strain: sigma_h = (lambda + 2 mu / 3) (a + b)
+TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: hydrostatic stress",
+                 "[Integrators][Fracture]") {
+  const double lambda = 2., mu = 0.7, a = 0.3, b = -0.1;
+  auto ux = aux_variable("ux", "ux", Glossary::Displacement_X,
+                         [a](const mfem::Vector& p, double) { return a * p[0]; });
+  auto uy = aux_variable("uy", "uy", Glossary::Displacement_Y,
+                         [b](const mfem::Vector& p, double) { return b * p[1]; });
+  Context ctx;
+  ctx.params = Parameters(Parameter("quantity", std::string("hydrostatic_stress")));
+  ctx.u_old.push_back(project(phi_old));
+  ctx.auxvars = {&ux, &uy};
+  ctx.aux_old = {ux.getVariables()[0].get_gf(), uy.getVariables()[0].get_gf()};
+  auto form = one_block_form(
+      fes(), maker<ElasticEnergyNLFormIntegrator>({elasticity_coefficients()})(ctx));
+  mfem::Vector x(fes()->GetTrueVSize()), y(fes()->GetTrueVSize());
+  x = (lambda + 2. * mu / 3.) * (a + b);
+  form->Mult(x, y);
+  double local = y.Normlinf(), global = 0.;
+  MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+  CHECK_THAT(global, WithinAbs(0., 1.e-12));
+}
+
+// Spectral split, u = (a x, b y), plane strain: eps = diag(a, b, 0).
+// Tension (a, b > 0): psi^+ = psi_e = lambda / 2 (a + b)^2 + mu (a^2 + b^2).
+// Mixed (a > 0 > b, a + b > 0): psi^+ = lambda / 2 (a + b)^2 + mu a^2.
+// Compression (a, b < 0): psi^+ = 0.
+TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: spectral split",
+                 "[Integrators][Fracture]") {
+  const double lambda = 2., mu = 0.7;
+  const auto residual_max = [&](double a, double b, double psi) {
+    auto ux = aux_variable("ux", "ux", Glossary::Displacement_X,
+                           [a](const mfem::Vector& p, double) { return a * p[0]; });
+    auto uy = aux_variable("uy", "uy", Glossary::Displacement_Y,
+                           [b](const mfem::Vector& p, double) { return b * p[1]; });
+    Context ctx = spectral_context();
+    ctx.u_old.push_back(project(phi_old));
+    ctx.auxvars = {&ux, &uy};
+    ctx.aux_old = {ux.getVariables()[0].get_gf(), uy.getVariables()[0].get_gf()};
+    auto form = one_block_form(
+        fes(), maker<ElasticEnergyNLFormIntegrator>({elasticity_coefficients()})(ctx));
+    mfem::Vector x(fes()->GetTrueVSize()), y(fes()->GetTrueVSize());
+    x = psi;
+    form->Mult(x, y);
+    double local = y.Normlinf(), global = 0.;
+    MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    return global;
+  };
+  SECTION("tension") {
+    CHECK_THAT(residual_max(0.3, 0.2, 0.5 * lambda * 0.25 + mu * 0.13), WithinAbs(0., 1.e-12));
+  }
+  SECTION("mixed") {
+    CHECK_THAT(residual_max(0.3, -0.1, 0.5 * lambda * 0.04 + mu * 0.09), WithinAbs(0., 1.e-12));
+  }
+  SECTION("compression: no driving energy") {
+    CHECK_THAT(residual_max(-0.3, -0.2, 0.), WithinAbs(0., 1.e-12));
+  }
+}
+
+TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: unknown split",
+                 "[Integrators][Fracture][errors]") {
+  Context ctx;
+  ctx.params = Parameters(Parameter("elastic_split", std::string("volumetric")));
+  ctx.u_old.push_back(project(phi_old));
+  SLOTH_CHECK_MFEM_ERROR_WITH(
+      maker<ElasticEnergyNLFormIntegrator>({elasticity_coefficients()})(ctx),
+      "unknown elastic split");
 }
