@@ -104,6 +104,43 @@ class CoordinateSum final : public FunctionCoefficient {
   bool uses_coordinates() const override { return true; }
 };
 
+/**
+ * @brief f(v_0; x, y) = v_0 + x + y, declaring one variable as a coefficient generated from a
+ * JSON file (initial condition of v_0 itself), or -1 if the values are not exactly one
+ */
+class OwnVariableCoordinateSum final : public FunctionCoefficient {
+ protected:
+  std::function<double(const std::span<const double>&, const std::span<const double>&,
+                       const std::span<const double>&, const unsigned int)>
+  F() override {
+    return [this](const std::span<const double>& u, const std::span<const double>&,
+                  const std::span<const double>&, const unsigned int) {
+      if (u.size() != 1) {
+        return -1.;
+      }
+      return u[0] + this->coordinates_[0] + this->coordinates_[1];
+    };
+  }
+  std::function<std::vector<double>(const std::span<const double>&, const std::span<const double>&,
+                                    const std::span<const double>&, const unsigned int)>
+  GradientF() override {
+    return [](const std::span<const double>&, const std::span<const double>&,
+              const std::span<const double>&,
+              const unsigned int) { return std::vector<double>{1.}; };
+  }
+  std::function<std::vector<double>(const std::span<const double>&, const std::span<const double>&,
+                                    const std::span<const double>&, const unsigned int)>
+  HessianF() override {
+    return [](const std::span<const double>&, const std::span<const double>&,
+              const std::span<const double>&,
+              const unsigned int) { return std::vector<double>{0.}; };
+  }
+
+ public:
+  bool uses_coordinates() const override { return true; }
+  int batch_nb_variables() const override { return 1; }
+};
+
 double x_of(const mfem::Vector& p, double) { return p[0]; }
 
 /**
@@ -212,6 +249,11 @@ TEST_CASE_METHOD(VariableSetup, "Variable: initial condition depending on other 
     CHECK(v.get_unknown().Size() == v.get_fespace()->GetTrueVSize());
     CHECK(l2_error(v, [](const mfem::Vector&) { return 7.; }) < 1.e-12);
     CHECK(l2_error(w, [](const mfem::Vector& p) { return p[0] + p[1]; }) < 1.e-12);
+  }
+  SECTION("without dependency, the declared variables are given as zeros") {
+    auto v = VAR(&spatial, bcs, "v", Glossary::Concentration, 2,
+                 Coefficient(Glossary::Default, Scheme::Implicit, OwnVariableCoordinateSum()));
+    CHECK(l2_error(v, [](const mfem::Vector& p) { return p[0] + p[1]; }) < 1.e-12);
   }
   SECTION("the dependencies are kept by the copies stored in a Variables container") {
     auto c = VAR(&spatial, bcs, "c", Glossary::Concentration, 2, 0.5);

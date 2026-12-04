@@ -1,0 +1,42 @@
+[
+    {
+        "expression": "A*c**2*(1-c)**2 + 0.5*kappa*dot(grad(c),grad(c))",
+        "variables": "c",
+        "constants": "(A:1.0),(kappa:0.02)",
+        "variational": true,
+        "dimension": 2,
+        "class_name": "DoubleWellEnergy",
+        "outputfile": "DiffuseBarCoefficients"
+    },
+    {
+        "expression": "(E_2 + (E_1-E_2)*c**3*(6*c**2-15*c+10))*nu/((1+nu)*(1-2*nu))",
+        "variables": "ux,uy",
+        "auxiliary_variables": "c",
+        "constants": "(E_1:100.0),(E_2:10.0),(nu:0.3)",
+        "class_name": "PhaseLambda",
+        "outputfile": "DiffuseBarCoefficients"
+    },
+    {
+        "expression": "(E_2 + (E_1-E_2)*c**3*(6*c**2-15*c+10))/(2*(1+nu))",
+        "variables": "ux,uy",
+        "auxiliary_variables": "c",
+        "constants": "(E_1:100.0),(E_2:10.0),(nu:0.3)",
+        "class_name": "PhaseMu",
+        "outputfile": "DiffuseBarCoefficients"
+    },
+    {
+        "expression": "sigma",
+        "variables": "ux",
+        "constants": "(sigma:1.0)",
+        "class_name": "Traction",
+        "outputfile": "DiffuseBarCoefficients"
+    },
+    {
+        "expression": "0.5*(1 + tanh((x - x0)/w0))",
+        "variables": "c",
+        "coordinates": "x,y",
+        "constants": "(x0:1.0),(w0:0.05)",
+        "class_name": "InitialPhase",
+        "outputfile": "DiffuseBarCoefficients"
+    }
+]
