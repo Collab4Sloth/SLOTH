@@ -292,6 +292,10 @@ void Variable<T, DIM>::projectInitialCondition(
     const std::vector<const mfem::ParGridFunction*>& dependencies) {
   MFEM_VERIFY(this->ic_coef_ != nullptr,
               "Variable '" + this->variable_name_ + "': no initial condition to project.");
+  MFEM_VERIFY(this->fespace_->GetSequence() == this->fespace_->GetMesh()->GetSequence(),
+              "Variable '" + this->variable_name_ +
+                  "': projection of the initial condition on an outdated space (mesh modified, "
+                  "space not updated).");
   MFEM_VERIFY(dependencies.empty() || this->ic_dependent_coef_ != nullptr,
               "Variable '" + this->variable_name_ +
                   "': the initial condition cannot depend on other variables.");
@@ -666,7 +670,9 @@ const std::optional<std::pair<double, double>>& Variable<T, DIM>::get_extrapolat
  */
 template <class T, int DIM>
 void Variable<T, DIM>::prepareMeshTransfer(std::map<int, mfem::ParGridFunction>& tmp_history) {
-  this->ensureInitialCondition();
+  // Called after the mesh modification but before fespace_->Update(): a deferred initial
+  // condition must not be projected on the outdated space. It stays deferred and is projected
+  // on the new mesh at the first access (ensureInitialCondition()).
   for (const auto& [key, vec] : this->map_of_unk_) {
     mfem::ParGridFunction gf_h(this->fespace_);
     gf_h.SetFromTrueDofs(vec);
