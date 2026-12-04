@@ -56,7 +56,7 @@ class MfemFromSlothCoefficient : public mfem::Coefficient {
   std::vector<const mfem::ParGridFunction*> dependencies_;
 
   mfem::Vector x_;                    ///< Physical point, reused across Eval calls
-  std::vector<double> values_at_ip_;  ///< Values of the dependencies, reused across Eval calls
+  std::vector<double> values_at_ip_;  ///< Values of the dependencies completed with zeros
 
  public:
   explicit MfemFromSlothCoefficient(::Coefficient coef);
