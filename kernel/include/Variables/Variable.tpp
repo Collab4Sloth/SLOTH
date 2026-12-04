@@ -312,6 +312,9 @@ void Variable<T, DIM>::projectInitialCondition(
     this->ic_dependent_coef_->bind(dependencies);
   }
 
+  // Deferred projection after a mesh change (AMR): the space has been updated but not yet the
+  // grid function. No-op if the grid function is up to date with its space.
+  this->uh_.Update();
   this->uh_ = 0.;
   if (this->el_attr_.Size() > 0) {
     mfem::VectorArrayCoefficient vc(1);
@@ -675,7 +678,11 @@ template <class T, int DIM>
 void Variable<T, DIM>::prepareMeshTransfer(std::map<int, mfem::ParGridFunction>& tmp_history) {
   // Called after the mesh modification but before fespace_->Update(): a deferred initial
   // condition must not be projected on the outdated space. It stays deferred and is projected
-  // on the new mesh at the first access (ensureInitialCondition()).
+  // on the new mesh at the first access (ensureInitialCondition()). Its history is empty (no
+  // projection yet): nothing to transfer.
+  if (this->ic_pending_) {
+    return;
+  }
   for (const auto& [key, vec] : this->map_of_unk_) {
     mfem::ParGridFunction gf_h(this->fespace_);
     gf_h.SetFromTrueDofs(vec);
