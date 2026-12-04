@@ -292,7 +292,10 @@ void Variable<T, DIM>::projectInitialCondition(
     const std::vector<const mfem::ParGridFunction*>& dependencies) {
   MFEM_VERIFY(this->ic_coef_ != nullptr,
               "Variable '" + this->variable_name_ + "': no initial condition to project.");
-  MFEM_VERIFY(this->fespace_->GetSequence() == this->fespace_->GetMesh()->GetSequence(),
+  // FiniteElementSpace::GetSequence() counts the updates of the space, not the mesh sequence
+  // (mesh_sequence is protected): an outdated space is detected by its element-to-dof table,
+  // built for the mesh of the last Update()
+  MFEM_VERIFY(this->fespace_->GetElementToDofTable().Size() == this->fespace_->GetMesh()->GetNE(),
               "Variable '" + this->variable_name_ +
                   "': projection of the initial condition on an outdated space (mesh modified, "
                   "space not updated).");
