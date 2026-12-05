@@ -58,6 +58,21 @@ class TimeDiscretization {
 
   const Parameters& params_;
   std::tuple<Args...> couplings_;
+
+  /// Calls f(coupling) for each coupling, in the order of the time discretization (one call per
+  /// coupling: several passes over the couplings are written as several loops)
+  template <class F>
+  void for_each_coupling(F&& f) {
+    std::apply([&f](auto&... coupling) { (f(coupling), ...); }, couplings_);
+  }
+
+  template <class F>
+  void for_each_coupling(F&& f) const {
+    std::apply([&f](const auto&... coupling) { (f(coupling), ...); }, couplings_);
+  }
+
+  /// First coupling (shared data collection, saving frequency of the unified VTK output)
+  auto& first_coupling() { return std::get<0>(couplings_); }
   double initial_iter_{0};
   double initial_time_{0.};
   double final_time_;
