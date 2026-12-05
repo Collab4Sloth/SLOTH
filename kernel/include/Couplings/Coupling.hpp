@@ -29,9 +29,11 @@
 #include <limits>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "Couplings/ProblemList.hpp"
 #include "Utils/UtilsForDebug.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
@@ -46,13 +48,44 @@ struct FirstProblemVarType {
   using type = typename std::tuple_element_t<0, std::tuple<Args...>>::VarType;
 };
 
+/**
+ * @brief Marker of a coupling whose problems are added one by one (see DynamicCoupling)
+ *
+ * @tparam VAR Variables type shared by the problems.
+ * @tparam PST Post-processing type shared by the problems.
+ */
+template <class VAR, class PST>
+struct DynamicProblems {
+  using VarType = VAR;
+};
+
+/// @brief True for Coupling<DynamicProblems<VAR, PST>> (DynamicCoupling)
+template <class... Args>
+struct IsDynamicProblems : std::false_type {};
+
+template <class VAR, class PST>
+struct IsDynamicProblems<DynamicProblems<VAR, PST>> : std::true_type {};
+
+/// @brief Storage of the problems of a Coupling: std::tuple (types given at compile time) or
+///        ProblemList (DynamicCoupling)
+template <class... Args>
+struct CouplingStorage {
+  using type = std::tuple<Args...>;
+};
+
+template <class VAR, class PST>
+struct CouplingStorage<DynamicProblems<VAR, PST>> {
+  using type = ProblemList<VAR, PST>;
+};
+
 template <class... Args>
 class Coupling {
  private:
   using VAR = typename FirstProblemVarType<Args...>::type;
+  static constexpr bool is_dynamic_ = IsDynamicProblems<Args...>::value;
 
   std::string name_{"Unnamed Coupling"};
-  std::tuple<Args...> problems_;
+  typename CouplingStorage<Args...>::type problems_;
 
   std::vector<std::tuple<std::string, std::vector<std::tuple<std::string, bool, double>>>>
       pb_convergence_;
@@ -62,19 +95,41 @@ class Coupling {
   /// several passes over the problems are written as several loops)
   template <class F>
   void for_each_problem(F&& f) {
-    std::apply([&f](auto&... problem) { (f(problem), ...); }, problems_);
+    if constexpr (Coupling::is_dynamic_) {
+      this->problems_.for_each(f);
+    } else {
+      std::apply([&f](auto&... problem) { (f(problem), ...); }, this->problems_);
+    }
   }
 
   template <class F>
   void for_each_problem(F&& f) const {
-    std::apply([&f](const auto&... problem) { (f(problem), ...); }, problems_);
+    if constexpr (Coupling::is_dynamic_) {
+      this->problems_.for_each(f);
+    } else {
+      std::apply([&f](const auto&... problem) { (f(problem), ...); }, this->problems_);
+    }
   }
 
   /// First problem of the coupling (shared data collection, saving frequency)
-  auto& first_problem() { return std::get<0>(problems_); }
+  auto& first_problem() {
+    if constexpr (Coupling::is_dynamic_) {
+      return this->problems_.front();
+    } else {
+      return std::get<0>(this->problems_);
+    }
+  }
 
  public:
   explicit Coupling(const std::string& name, Args... problems);
+
+  /// DynamicCoupling only: coupling without problem, the problems are added with add()
+  explicit Coupling(const std::string& name);
+
+  /// DynamicCoupling only: appends a copy of the problem (any type deriving from
+  /// ProblemBase<VAR, PST>), in the order of the coupling
+  template <class PB>
+  void add(const PB& problem);
 
   std::vector<VAR*> CollectAllVariables();
   using VarType = VAR;
@@ -109,4 +164,17 @@ class Coupling {
   }
   ~Coupling();
 };
+
+/**
+ * @brief Coupling whose problems are added one by one, of any number and of any types deriving
+ *        from ProblemBase<VAR, PST>; each problem is copied, as in Coupling<Args...>:
+ * @code
+ * DynamicCoupling<VARS, PST> coupling("AC-Heat");
+ * coupling.add(ac_problem);
+ * coupling.add(heat_problem);
+ * @endcode
+ */
+template <class VAR, class PST>
+using DynamicCoupling = Coupling<DynamicProblems<VAR, PST>>;
+
 #include "Couplings/Coupling.tpp"
