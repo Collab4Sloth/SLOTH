@@ -220,11 +220,8 @@ void TimeDiscretization<Args...>::initialize() {
   this->current_time_ = tt;
   const auto& iter = this->initial_iter_;
   auto all_vars = this->CollectAllVariables();
-  std::apply(
-      [this, iter, tt, dt, all_vars](auto&... coupling) {
-        (coupling.initialize(iter, tt, dt, this->vtk_unified_, all_vars), ...);
-      },
-      couplings_);
+  this->for_each_coupling(
+      [&](auto& coupling) { coupling.initialize(iter, tt, dt, this->vtk_unified_, all_vars); });
 
   if (this->vtk_unified_) {
     this->save_vtk_unified(iter, this->current_time_);
@@ -245,16 +242,10 @@ template <class... Args>
 std::vector<typename TimeDiscretization<Args...>::VAR*>
 TimeDiscretization<Args...>::CollectAllVariables() {
   std::vector<typename TimeDiscretization<Args...>::VAR*> all_vars;
-  std::apply(
-      [&all_vars](auto&... coupling) {
-        (
-            [&] {
-              auto coupling_vars = coupling.CollectAllVariables();
-              all_vars.insert(all_vars.end(), coupling_vars.begin(), coupling_vars.end());
-            }(),
-            ...);
-      },
-      this->couplings_);
+  this->for_each_coupling([&all_vars](auto& coupling) {
+    auto coupling_vars = coupling.CollectAllVariables();
+    all_vars.insert(all_vars.end(), coupling_vars.begin(), coupling_vars.end());
+  });
   return all_vars;
 }
 
@@ -271,11 +262,9 @@ void TimeDiscretization<Args...>::post_processing(const int& iter) {
   const auto& current_time = this->current_time_;
   auto all_vars = this->CollectAllVariables();
 
-  std::apply(
-      [this, iter, current_time, all_vars](auto&... coupling) {
-        (coupling.post_processing(iter, current_time, this->vtk_unified_, all_vars), ...);
-      },
-      couplings_);
+  this->for_each_coupling([&](auto& coupling) {
+    coupling.post_processing(iter, current_time, this->vtk_unified_, all_vars);
+  });
 
   if (this->vtk_unified_) {
     this->save_vtk_unified(iter, current_time);
@@ -291,7 +280,7 @@ template <class... Args>
 void TimeDiscretization<Args...>::finalize() {
   Catch_Time_Section("TimeDiscretization::finalize");
 
-  std::apply([](auto&... coupling) { (coupling.finalize(), ...); }, couplings_);
+  this->for_each_coupling([](auto& coupling) { coupling.finalize(); });
 }
 
 /**
@@ -311,22 +300,16 @@ void TimeDiscretization<Args...>::execute(const int& iter) {
 
   this->convergence_.clear();
 
-  std::apply(
-      [this, iter, &next_time, current_time, current_time_step](auto&... coupling) {
-        double cc_next_time = current_time;
-        (
-            [&] {
-              cc_next_time = current_time;
-              coupling.execute(iter, cc_next_time, current_time, current_time_step);
-              auto coupling_conv = coupling.get_convergence();
-              if (!coupling_conv.empty()) {
-                this->convergence_.emplace_back(coupling.get_name(), std::move(coupling_conv));
-              }
-              next_time = cc_next_time;
-            }(),
-            ...);
-      },
-      couplings_);
+  // One pass: each coupling is solved before the next one
+  this->for_each_coupling([&](auto& coupling) {
+    double cc_next_time = current_time;
+    coupling.execute(iter, cc_next_time, current_time, current_time_step);
+    auto coupling_conv = coupling.get_convergence();
+    if (!coupling_conv.empty()) {
+      this->convergence_.emplace_back(coupling.get_name(), std::move(coupling_conv));
+    }
+    next_time = cc_next_time;
+  });
 
   // TODO(cci): ici c'est le dernier current_time. A améliorer dans le cadre d'une gestion du pas de
   // temps
@@ -342,7 +325,7 @@ template <class... Args>
 void TimeDiscretization<Args...>::update() {
   Catch_Time_Section("TimeDiscretization::update");
 
-  std::apply([](auto&... coupling) { (coupling.update(), ...); }, couplings_);
+  this->for_each_coupling([](auto& coupling) { coupling.update(); });
 }
 
 /**
@@ -388,7 +371,7 @@ void TimeDiscretization<Args...>::time_management() {
 template <class... Args>
 void TimeDiscretization<Args...>::save_state() {
   Catch_Time_Section("TimeDiscretization::save_state");
-  std::apply([](auto&... coupling) { (coupling.save_state(), ...); }, couplings_);
+  this->for_each_coupling([](auto& coupling) { coupling.save_state(); });
   this->saved_time_ = this->current_time_;
 }
 
@@ -401,7 +384,7 @@ void TimeDiscretization<Args...>::save_state() {
 template <class... Args>
 void TimeDiscretization<Args...>::restore_state() {
   Catch_Time_Section("TimeDiscretization::restore_state");
-  std::apply([](auto&... coupling) { (coupling.restore_state(), ...); }, couplings_);
+  this->for_each_coupling([](auto& coupling) { coupling.restore_state(); });
   this->current_time_ = this->saved_time_;
   this->convergence_.clear();
 }
@@ -415,11 +398,9 @@ void TimeDiscretization<Args...>::restore_state() {
 template <class... Args>
 int TimeDiscretization<Args...>::get_nonlinear_iterations() const {
   int iterations = -1;
-  std::apply(
-      [&iterations](const auto&... coupling) {
-        ((iterations = std::max(iterations, coupling.get_nonlinear_iterations())), ...);
-      },
-      couplings_);
+  this->for_each_coupling([&iterations](const auto& coupling) {
+    iterations = std::max(iterations, coupling.get_nonlinear_iterations());
+  });
   return iterations;
 }
 
@@ -461,11 +442,9 @@ std::optional<std::string> TimeDiscretization<Args...>::try_time_step(const int&
 template <class... Args>
 double TimeDiscretization<Args...>::get_max_time_step_ratio() const {
   double ratio = std::numeric_limits<double>::infinity();
-  std::apply(
-      [&ratio](const auto&... coupling) {
-        ((ratio = std::min(ratio, coupling.get_max_time_step_ratio())), ...);
-      },
-      couplings_);
+  this->for_each_coupling([&ratio](const auto& coupling) {
+    ratio = std::min(ratio, coupling.get_max_time_step_ratio());
+  });
   return ratio;
 }
 
@@ -569,27 +548,21 @@ template <class... Args>
 void TimeDiscretization<Args...>::check_duplicate_coupling_name() {
   std::set<std::string> coupling_names;
 
-  std::apply(
-      [&](auto&... coupling) {
-        (
-            [&] {
-              const std::string original_name = coupling.get_name();
-              std::string new_name = original_name;
+  this->for_each_coupling([&](auto& coupling) {
+    const std::string original_name = coupling.get_name();
+    std::string new_name = original_name;
 
-              int suffix = 0;
-              while (coupling_names.contains(new_name)) {
-                new_name = original_name + std::to_string(++suffix);
-              }
+    int suffix = 0;
+    while (coupling_names.contains(new_name)) {
+      new_name = original_name + std::to_string(++suffix);
+    }
 
-              if (new_name != original_name) {
-                coupling.set_name(new_name);
-              }
+    if (new_name != original_name) {
+      coupling.set_name(new_name);
+    }
 
-              coupling_names.insert(new_name);
-            }(),
-            ...);
-      },
-      couplings_);
+    coupling_names.insert(new_name);
+  });
 }
 
 /**
@@ -601,17 +574,12 @@ void TimeDiscretization<Args...>::check_duplicate_post_processing_directory() {
   const std::size_t nb_couplings = std::tuple_size_v<decltype(couplings_)>;
   std::map<std::string, int> directory_count;
 
-  std::apply(
-      [&](auto&... coupling) {
-        (coupling.get_post_processing_directory_count(directory_count), ...);
-      },
-      couplings_);
-
-  std::apply(
-      [&](auto&... coupling) {
-        (coupling.check_duplicate_post_processing_directory(nb_couplings, directory_count), ...);
-      },
-      couplings_);
+  // Two passes: the counts over all the couplings are needed before the check
+  this->for_each_coupling(
+      [&](auto& coupling) { coupling.get_post_processing_directory_count(directory_count); });
+  this->for_each_coupling([&](auto& coupling) {
+    coupling.check_duplicate_post_processing_directory(nb_couplings, directory_count);
+  });
 }
 
 /**
@@ -632,22 +600,20 @@ template <class... Args>
 void TimeDiscretization<Args...>::save_vtk_unified(const int& iter, const double& current_time) {
   if (!this->vtk_unified_) return;
 
-  if (!std::get<0>(this->couplings_).need_to_be_saved(iter, current_time)) return;
+  if (!this->first_coupling().need_to_be_saved(iter, current_time)) return;
 
   std::map<std::string, mfem::ParGridFunction*> all_fields;
 
-  std::apply([&all_fields](auto&... coupling) { (coupling.collect_vtk_fields(all_fields), ...); },
-             this->couplings_);
+  this->for_each_coupling(
+      [&all_fields](auto& coupling) { coupling.collect_vtk_fields(all_fields); });
 
   std::map<std::string, mfem::ParGridFunction*> all_coefficients;
 
-  std::apply(
-      [&all_coefficients, current_time](auto&... coupling) {
-        (coupling.collect_vtk_coefficients(all_coefficients, current_time), ...);
-      },
-      this->couplings_);
+  this->for_each_coupling([&all_coefficients, current_time](auto& coupling) {
+    coupling.collect_vtk_coefficients(all_coefficients, current_time);
+  });
 
-  auto dc = std::get<0>(this->couplings_).get_shared_dc();
+  auto dc = this->first_coupling().get_shared_dc();
   dc->SetCycle(iter);
   dc->SetTime(current_time);
   for (auto& [name, gf_ptr] : all_fields) {
@@ -790,12 +756,10 @@ void TimeDiscretization<Args...>::get_tree() {
     } else {
       SlothInfo::verbose("    - Maximum time-step: ", this->time_step_);
     }
-    std::apply(
-        [](auto&... coupling) {
-          (SlothInfo::verbose(" >> Coupling: ", coupling.get_name()), ...);
-          (coupling.get_tree(), ...);
-        },
-        couplings_);
+    // Two passes (as before): the names of all the couplings, then their problems
+    this->for_each_coupling(
+        [](auto& coupling) { SlothInfo::verbose(" >> Coupling: ", coupling.get_name()); });
+    this->for_each_coupling([](auto& coupling) { coupling.get_tree(); });
   }
 }
 
