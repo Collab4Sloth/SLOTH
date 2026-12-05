@@ -58,6 +58,21 @@ class Coupling {
       pb_convergence_;
   void check_duplicate_problem_name();
 
+  /// Calls f(problem) for each problem, in the order of the coupling (one call per problem:
+  /// several passes over the problems are written as several loops)
+  template <class F>
+  void for_each_problem(F&& f) {
+    std::apply([&f](auto&... problem) { (f(problem), ...); }, problems_);
+  }
+
+  template <class F>
+  void for_each_problem(F&& f) const {
+    std::apply([&f](const auto&... problem) { (f(problem), ...); }, problems_);
+  }
+
+  /// First problem of the coupling (shared data collection, saving frequency)
+  auto& first_problem() { return std::get<0>(problems_); }
+
  public:
   explicit Coupling(const std::string& name, Args... problems);
 
@@ -72,7 +87,7 @@ class Coupling {
   void collect_vtk_fields(std::map<std::string, mfem::ParGridFunction*>& all_fields);
   void collect_vtk_coefficients(std::map<std::string, mfem::ParGridFunction*>& all_coefficients,
                                 const double current_time);
-  auto get_shared_dc() { return std::get<0>(this->problems_).get_shared_dc(); }
+  auto get_shared_dc() { return this->first_problem().get_shared_dc(); }
   void check_duplicate_post_processing_directory(std::size_t nb_couplings,
                                                  const std::map<std::string, int>& directory_count);
   void get_post_processing_directory_count(std::map<std::string, int>& directory_count);
@@ -90,7 +105,7 @@ class Coupling {
   std::vector<std::tuple<std::string, std::vector<std::tuple<std::string, bool, double>>>>
   get_convergence();
   bool need_to_be_saved(const int iteration, const double time) {
-    return std::get<0>(this->problems_).need_to_be_saved(iteration, time);
+    return this->first_problem().need_to_be_saved(iteration, time);
   }
   ~Coupling();
 };
