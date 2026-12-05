@@ -667,62 +667,97 @@ template <class... Args>
 void TimeDiscretization<Args...>::solve() {
   Catch_Time_Section("TimeDiscretization::solve");
 
+  this->begin_solve();
+  while (!this->finished_) {
+    this->step();
+  }
+  this->end_solve();
+}
+
+/**
+ * @brief Start the time marching: initialization of every coupling and first iteration index
+ *
+ * @tparam Args
+ */
+template <class... Args>
+void TimeDiscretization<Args...>::begin_solve() {
   //=============================================
   //            INITIALIZATION
   //=============================================
   this->initialize();
+  this->iter_ = this->initial_iter_ + 1;
+  this->finished_ = this->last_step_;
+}
 
-  //=============================================
-  //           TIME MARCHING
-  //=============================================
-  for (auto iter = this->initial_iter_ + 1; !this->last_step_; iter++) {
-    //------------
-    // Time-step
-    //------------
-    this->time_management();
-    if (this->adaptive_) this->save_state();
+/**
+ * @brief Perform one iteration of the time marching (time-step, solve with rejections if
+ * adaptive, post-processing, next time-step, stationary state)
+ *
+ * @tparam Args
+ * @return true if the time marching goes on, false if it is over
+ */
+template <class... Args>
+bool TimeDiscretization<Args...>::step() {
+  MFEM_VERIFY(!this->finished_,
+              "TimeDiscretization::step called after the end of the time marching");
+  const auto iter = this->iter_;
+  //------------
+  // Time-step
+  //------------
+  this->time_management();
+  if (this->adaptive_) this->save_state();
 
-    //------------
-    // Solve and update. A failed time-step is rejected and retried with a smaller time-step
-    // (adaptive time-stepping only, the computation stops otherwise)
-    //------------
-    int rejections = 0;
-    for (auto failure = this->try_time_step(iter); failure.has_value();
-         failure = this->try_time_step(iter)) {
-      ++rejections;
-      this->reject_time_step(*failure);
+  //------------
+  // Solve and update. A failed time-step is rejected and retried with a smaller time-step
+  // (adaptive time-stepping only, the computation stops otherwise)
+  //------------
+  int rejections = 0;
+  for (auto failure = this->try_time_step(iter); failure.has_value();
+       failure = this->try_time_step(iter)) {
+    ++rejections;
+    this->reject_time_step(*failure);
+  }
+  //-------------------
+  // Save current
+  //-------------------
+  this->post_processing(iter);
+
+  //------------
+  // Time-step requested for the next iteration
+  //------------
+  if (this->adaptive_) {
+    this->adapt_time_step(rejections);
+    if (mfem::Mpi::WorldRank() == 0) {
+      SlothInfo::debug("     - adaptive time-step: ", rejections, " rejection(s), ",
+                       this->get_nonlinear_iterations(),
+                       " Newton iterations, next time-step requested ", this->time_step_);
     }
-    //-------------------
-    // Save current
-    //-------------------
-    this->post_processing(iter);
-
-    //------------
-    // Time-step requested for the next iteration
-    //------------
-    if (this->adaptive_) {
-      this->adapt_time_step(rejections);
-      if (mfem::Mpi::WorldRank() == 0) {
-        SlothInfo::debug("     - adaptive time-step: ", rejections, " rejection(s), ",
-                         this->get_nonlinear_iterations(),
-                         " Newton iterations, next time-step requested ", this->time_step_);
-      }
-    }
-
-    //------------
-    // Check convergence
-    //------------
-    if (checkTimeStepConvergence(this->convergence_)) break;
   }
 
+  //------------
+  // Check convergence
+  //------------
+  if (checkTimeStepConvergence(this->convergence_)) {
+    this->finished_ = true;
+    return false;
+  }
+  this->iter_ = iter + 1;
+  this->finished_ = this->last_step_;
+  return !this->finished_;
+}
+
+/**
+ * @brief End the time marching: global data saved (csv...)
+ *
+ * @tparam Args
+ */
+template <class... Args>
+void TimeDiscretization<Args...>::end_solve() {
   //-------------------
   // Save global data
   // Build csv...
   //-------------------
   this->finalize();
-  //=============================================
-  //          end of loop over time-step
-  //=============================================
 }
 
 /**

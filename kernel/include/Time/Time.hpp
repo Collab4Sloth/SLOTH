@@ -65,6 +65,11 @@ class TimeDiscretization {
   double current_time_;
   double current_time_step_;
   bool last_step_{false};
+  // Step-by-step driving of the time marching (begin_solve(), step(), end_solve())
+  // Iteration index of the next time-step (same type as initial_iter_, as in solve())
+  double iter_{0};
+  // True once the time marching is over (last time-step done or stationary state reached)
+  bool finished_{false};
 
   std::vector<std::tuple<
       std::string,
@@ -134,6 +139,17 @@ class TimeDiscretization {
   explicit TimeDiscretization(const std::function<double(double)>& given_time_step,
                               const Parameters& params, Args... couplings);
   void solve();
+
+  // Step-by-step API, for an external driver of the time marching (e.g. Onika).
+  // solve() is exactly begin_solve(); while (!is_finished()) step(); end_solve();
+  void begin_solve();
+  bool step();
+  void end_solve();
+  bool is_finished() const { return this->finished_; }
+  int get_iteration() const { return static_cast<int>(this->iter_); }
+  double get_current_time() const { return this->current_time_; }
+  double get_current_time_step() const { return this->current_time_step_; }
+
   void get_tree();
   ~TimeDiscretization();
 };
