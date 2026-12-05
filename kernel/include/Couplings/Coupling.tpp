@@ -50,6 +50,33 @@ Coupling<Args...>::Coupling(const std::string& name, Args... problems)
 }
 
 /**
+ * @brief Construct a DynamicCoupling without problem (see add())
+ *
+ * @tparam Args DynamicProblems<VAR, PST>
+ * @param name Name of the coupling
+ */
+template <class... Args>
+Coupling<Args...>::Coupling(const std::string& name) : name_(name) {
+  static_assert(Coupling::is_dynamic_,
+                "Coupling(name) is only available for DynamicCoupling (problems added with add())");
+}
+
+/**
+ * @brief Append a copy of a problem to a DynamicCoupling
+ *
+ * @tparam Args DynamicProblems<VAR, PST>
+ * @tparam PB Type of the problem (deriving from ProblemBase<VAR, PST>)
+ * @param problem Problem copied into the coupling
+ */
+template <class... Args>
+template <class PB>
+void Coupling<Args...>::add(const PB& problem) {
+  static_assert(Coupling::is_dynamic_, "Coupling::add() is only available for DynamicCoupling");
+  this->problems_.add(problem);
+  this->check_duplicate_problem_name();
+}
+
+/**
  * @brief Return the name of the coupling
  *
  * @tparam Args Types of the problems stored in the coupling.
