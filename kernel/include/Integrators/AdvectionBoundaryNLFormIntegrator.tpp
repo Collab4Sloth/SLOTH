@@ -376,3 +376,17 @@ void AdvectionBoundaryNLFormIntegrator<VARS>::restore_time() {
   if (this->theta_ == 1.) return;
   this->inflow_.set_time(this->inflow_time_);
 }
+
+/**
+ * @brief Theta-scheme: the coefficients prepared at all the quadrature points of the mesh (see
+ * SlothNLFormIntegrator::prepare_quadrature_points) are evaluated at t^{n + theta}, as during the
+ * assembly (see set_theta_time). Nothing changed for theta = 1.
+ */
+template <class VARS>
+void AdvectionBoundaryNLFormIntegrator<VARS>::prepare_quadrature_points(
+    const mfem::Array<mfem::FiniteElementSpace*>& fes, const mfem::BlockVector& x,
+    const typename SlothNLBase::Assembly assembly, const mfem::Array<int>* bdr_marker) {
+  this->set_theta_time();
+  SlothNLBase::prepare_quadrature_points(fes, x, assembly, bdr_marker);
+  this->restore_time();
+}
