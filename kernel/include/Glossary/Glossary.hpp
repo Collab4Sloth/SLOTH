@@ -535,4 +535,10 @@ static const GlossaryQuantity ExplicitTime_B = GlossaryQuantity(
     GlossaryType::ExplicitTime, GlossaryUnit::None,
     "Quantity used for coefficients associated with time derivative with explicit solvers", 1);
 
+/**
+ * @brief Pre-defined quantity from its name (name of an object of this namespace,
+ *        case-insensitive), e.g. "FreeEnergy" -> Glossary::FreeEnergy
+ */
+GlossaryQuantity from(const std::string& name);
+
 }  // namespace Glossary
