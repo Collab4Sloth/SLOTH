@@ -50,6 +50,33 @@ Coupling<Args...>::Coupling(const std::string& name, Args... problems)
 }
 
 /**
+ * @brief Construct a DynamicCoupling without problem (see add())
+ *
+ * @tparam Args DynamicProblems<VAR, PST>
+ * @param name Name of the coupling
+ */
+template <class... Args>
+Coupling<Args...>::Coupling(const std::string& name) : name_(name) {
+  static_assert(Coupling::is_dynamic_,
+                "Coupling(name) is only available for DynamicCoupling (problems added with add())");
+}
+
+/**
+ * @brief Append a copy of a problem to a DynamicCoupling
+ *
+ * @tparam Args DynamicProblems<VAR, PST>
+ * @tparam PB Type of the problem (deriving from ProblemBase<VAR, PST>)
+ * @param problem Problem copied into the coupling
+ */
+template <class... Args>
+template <class PB>
+void Coupling<Args...>::add(const PB& problem) {
+  static_assert(Coupling::is_dynamic_, "Coupling::add() is only available for DynamicCoupling");
+  this->problems_.add(problem);
+  this->check_duplicate_problem_name();
+}
+
+/**
  * @brief Return the name of the coupling
  *
  * @tparam Args Types of the problems stored in the coupling.
@@ -80,27 +107,21 @@ template <class... Args>
 void Coupling<Args...>::check_duplicate_problem_name() {
   std::set<std::string> problem_names;
 
-  std::apply(
-      [&](auto&... problem) {
-        (
-            [&] {
-              const std::string original_name = problem.get_name();
-              std::string new_name = original_name;
+  this->for_each_problem([&](auto& problem) {
+    const std::string original_name = problem.get_name();
+    std::string new_name = original_name;
 
-              int suffix = 0;
-              while (problem_names.contains(new_name)) {
-                new_name = original_name + std::to_string(++suffix);
-              }
+    int suffix = 0;
+    while (problem_names.contains(new_name)) {
+      new_name = original_name + std::to_string(++suffix);
+    }
 
-              if (new_name != original_name) {
-                problem.set_name(new_name);
-              }
+    if (new_name != original_name) {
+      problem.set_name(new_name);
+    }
 
-              problem_names.insert(new_name);
-            }(),
-            ...);
-      },
-      problems_);
+    problem_names.insert(new_name);
+  });
 }
 
 /**
@@ -112,24 +133,17 @@ void Coupling<Args...>::check_duplicate_problem_name() {
 template <class... Args>
 void Coupling<Args...>::check_duplicate_post_processing_directory(
     std::size_t nb_couplings, const std::map<std::string, int>& directory_count) {
-  std::apply(
-      [&](auto&... problem) {
-        (
-            [&] {
-              const std::string pb_dir = problem.get_problem_post_processing_directory();
-              if (!pb_dir.empty() && directory_count.contains(pb_dir) &&
-                  directory_count.at(pb_dir) > 1) {
-                std::string name =
-                    replacePunctuation(replaceSpaces(problem.get_name())) + "_time_specialized.csv";
-                if (nb_couplings > 1) {
-                  name = replacePunctuation(replaceSpaces(this->get_name())) + "_" + name;
-                }
-                problem.set_name_save_specialized(name);
-              }
-            }(),
-            ...);
-      },
-      problems_);
+  this->for_each_problem([&](auto& problem) {
+    const std::string pb_dir = problem.get_problem_post_processing_directory();
+    if (!pb_dir.empty() && directory_count.contains(pb_dir) && directory_count.at(pb_dir) > 1) {
+      std::string name =
+          replacePunctuation(replaceSpaces(problem.get_name())) + "_time_specialized.csv";
+      if (nb_couplings > 1) {
+        name = replacePunctuation(replaceSpaces(this->get_name())) + "_" + name;
+      }
+      problem.set_name_save_specialized(name);
+    }
+  });
 }
 
 /**
@@ -144,19 +158,13 @@ void Coupling<Args...>::check_duplicate_post_processing_directory(
 template <class... Args>
 void Coupling<Args...>::get_post_processing_directory_count(
     std::map<std::string, int>& directory_count) {
-  std::apply(
-      [&](auto&... problem) {
-        (
-            [&] {
-              const std::string pb_dir = problem.get_problem_post_processing_directory();
+  this->for_each_problem([&](auto& problem) {
+    const std::string pb_dir = problem.get_problem_post_processing_directory();
 
-              if (!pb_dir.empty()) {
-                ++directory_count[pb_dir];
-              }
-            }(),
-            ...);
-      },
-      problems_);
+    if (!pb_dir.empty()) {
+      ++directory_count[pb_dir];
+    }
+  });
 }
 
 /**
@@ -166,9 +174,8 @@ void Coupling<Args...>::get_post_processing_directory_count(
  */
 template <class... Args>
 void Coupling<Args...>::get_tree() {
-  std::apply(
-      [](auto&... problem) { (SlothInfo::verbose("   - Problem: ", problem.get_name()), ...); },
-      this->problems_);
+  this->for_each_problem(
+      [](auto& problem) { SlothInfo::verbose("   - Problem: ", problem.get_name()); });
 }
 
 /**
@@ -190,21 +197,11 @@ template <class... Args>
 void Coupling<Args...>::initialize(const int& iter, const double& initial_time,
                                    const double time_step, bool vtk_unified,
                                    std::vector<VAR*> all_vars) {
-  if (vtk_unified) {
-    std::apply(
-        [iter, initial_time, time_step, all_vars](auto&... problem) {
-          (problem.initialize(initial_time, time_step), ...);
-          (problem.initialize_amr(all_vars), ...);
-        },
-        problems_);
-  } else {
-    std::apply(
-        [iter, initial_time, time_step, all_vars](auto&... problem) {
-          (problem.initialize(initial_time, time_step), ...);
-          (problem.initialize_amr(all_vars), ...);
-          (void([&problem, iter, initial_time] { problem.save_vtk(iter, initial_time); }()), ...);
-        },
-        problems_);
+  // Three passes over the problems, in this order (as before the factorization)
+  this->for_each_problem([&](auto& problem) { problem.initialize(initial_time, time_step); });
+  this->for_each_problem([&](auto& problem) { problem.initialize_amr(all_vars); });
+  if (!vtk_unified) {
+    this->for_each_problem([&](auto& problem) { problem.save_vtk(iter, initial_time); });
   }
 }
 
@@ -220,9 +217,8 @@ void Coupling<Args...>::initialize(const int& iter, const double& initial_time,
 template <class... Args>
 std::vector<typename Coupling<Args...>::VAR*> Coupling<Args...>::CollectAllVariables() {
   std::vector<typename Coupling<Args...>::VAR*> all_vars;
-  std::apply([&all_vars](
-                 auto&... problem) { (all_vars.push_back(&problem.get_problem_variables()), ...); },
-             this->problems_);
+  this->for_each_problem(
+      [&all_vars](auto& problem) { all_vars.push_back(&problem.get_problem_variables()); });
   return all_vars;
 }
 
@@ -238,8 +234,7 @@ std::vector<typename Coupling<Args...>::VAR*> Coupling<Args...>::CollectAllVaria
 template <class... Args>
 void Coupling<Args...>::collect_vtk_fields(
     std::map<std::string, mfem::ParGridFunction*>& all_fields) {
-  std::apply([&all_fields](auto&... problem) { (problem.collect_vtk_fields(all_fields), ...); },
-             this->problems_);
+  this->for_each_problem([&all_fields](auto& problem) { problem.collect_vtk_fields(all_fields); });
 }
 
 /**
@@ -254,11 +249,9 @@ void Coupling<Args...>::collect_vtk_fields(
 template <class... Args>
 void Coupling<Args...>::collect_vtk_coefficients(
     std::map<std::string, mfem::ParGridFunction*>& all_coefficients, const double current_time) {
-  std::apply(
-      [&all_coefficients, current_time](auto&... problem) {
-        (problem.collect_vtk_coefficients(all_coefficients, current_time), ...);
-      },
-      this->problems_);
+  this->for_each_problem([&all_coefficients, current_time](auto& problem) {
+    problem.collect_vtk_coefficients(all_coefficients, current_time);
+  });
 }
 
 /**
@@ -281,24 +274,17 @@ void Coupling<Args...>::execute(const int& iter, double& next_time, const double
   }
 
   this->pb_convergence_.clear();
-  std::apply(
-      [this, iter, &next_time, current_time, current_time_step](auto&... problem) {
-        double pp_next_time = current_time;
-        (
-            [&] {
-              pp_next_time = current_time;
-              problem.execute(iter, pp_next_time, current_time, current_time_step);
-              auto pb_conv = problem.get_convergence();
-              if (!pb_conv.empty()) {
-                this->pb_convergence_.emplace_back(
-                    std::make_tuple(problem.get_name(), std::move(pb_conv)));
-              }
-              next_time = pp_next_time;
-              problem.update();
-            }(),
-            ...);
-      },
-      problems_);
+  // One pass: each problem is solved then updated before the next one
+  this->for_each_problem([&](auto& problem) {
+    double pp_next_time = current_time;
+    problem.execute(iter, pp_next_time, current_time, current_time_step);
+    auto pb_conv = problem.get_convergence();
+    if (!pb_conv.empty()) {
+      this->pb_convergence_.emplace_back(std::make_tuple(problem.get_name(), std::move(pb_conv)));
+    }
+    next_time = pp_next_time;
+    problem.update();
+  });
 }
 
 /**
@@ -308,7 +294,7 @@ void Coupling<Args...>::execute(const int& iter, double& next_time, const double
  */
 template <class... Args>
 void Coupling<Args...>::update() {
-  // std::apply([](auto&... problem) { (problem.update(), ...); }, problems_);
+  // this->for_each_problem([](auto& problem) { problem.update(); });
 }
 
 /**
@@ -319,7 +305,7 @@ void Coupling<Args...>::update() {
  */
 template <class... Args>
 void Coupling<Args...>::save_state() {
-  std::apply([](auto&... problem) { (problem.save_state(), ...); }, problems_);
+  this->for_each_problem([](auto& problem) { problem.save_state(); });
 }
 
 /**
@@ -330,7 +316,7 @@ void Coupling<Args...>::save_state() {
  */
 template <class... Args>
 void Coupling<Args...>::restore_state() {
-  std::apply([](auto&... problem) { (problem.restore_state(), ...); }, problems_);
+  this->for_each_problem([](auto& problem) { problem.restore_state(); });
   this->pb_convergence_.clear();
 }
 
@@ -344,11 +330,9 @@ void Coupling<Args...>::restore_state() {
 template <class... Args>
 int Coupling<Args...>::get_nonlinear_iterations() const {
   int iterations = -1;
-  std::apply(
-      [&iterations](const auto&... problem) {
-        ((iterations = std::max(iterations, problem.get_nonlinear_iterations())), ...);
-      },
-      problems_);
+  this->for_each_problem([&iterations](const auto& problem) {
+    iterations = std::max(iterations, problem.get_nonlinear_iterations());
+  });
   return iterations;
 }
 
@@ -362,11 +346,9 @@ int Coupling<Args...>::get_nonlinear_iterations() const {
 template <class... Args>
 double Coupling<Args...>::get_max_time_step_ratio() const {
   double ratio = std::numeric_limits<double>::infinity();
-  std::apply(
-      [&ratio](const auto&... problem) {
-        ((ratio = std::min(ratio, problem.get_max_time_step_ratio())), ...);
-      },
-      problems_);
+  this->for_each_problem([&ratio](const auto& problem) {
+    ratio = std::min(ratio, problem.get_max_time_step_ratio());
+  });
   return ratio;
 }
 
@@ -386,12 +368,10 @@ double Coupling<Args...>::get_max_time_step_ratio() const {
 template <class... Args>
 void Coupling<Args...>::post_processing(const int& iter, const double& current_time,
                                         bool vtk_unified, std::vector<VAR*> all_vars) {
-  std::apply(
-      [iter, current_time, vtk_unified, all_vars](auto&... problem) {
-        (problem.post_processing(iter, current_time, vtk_unified), ...);
-        (problem.save_amr(all_vars), ...);
-      },
-      problems_);
+  // Two passes over the problems, in this order (as before the factorization)
+  this->for_each_problem(
+      [&](auto& problem) { problem.post_processing(iter, current_time, vtk_unified); });
+  this->for_each_problem([&](auto& problem) { problem.save_amr(all_vars); });
 }
 
 /**
@@ -401,7 +381,7 @@ void Coupling<Args...>::post_processing(const int& iter, const double& current_t
  */
 template <class... Args>
 void Coupling<Args...>::finalize() {
-  std::apply([](auto&... problem) { (problem.finalize(), ...); }, problems_);
+  this->for_each_problem([](auto& problem) { problem.finalize(); });
 }
 
 /**
