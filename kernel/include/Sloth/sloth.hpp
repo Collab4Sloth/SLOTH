@@ -45,6 +45,7 @@
 #include "PostProcessing/postprocessing.hpp"
 #include "PreProcessing/TabulatedFunction.hpp"
 #include "Problems/ListProblems.hpp"
+#include "Property/ElasticEnergyHistory.hpp"
 #include "Property/InterDiffusionCoefficient.hpp"
 #include "Property/PropertyBase.hpp"
 #include "Spatial/Spatial.hpp"

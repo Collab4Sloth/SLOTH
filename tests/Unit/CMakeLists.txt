@@ -189,10 +189,12 @@ sloth_add_unit_test(NAME Problems
                     SOURCES Problems/test_CahnHilliardDirichlet.cpp
                             Problems/test_MPIProblem.cpp
                             Problems/test_SteadyAndExplicit.cpp
+                            Problems/test_LinearElasticity.cpp
                     COEFFICIENTS_JSON Problems/ProblemCoefficients.json)
 
 sloth_add_unit_test(NAME Property
                     SOURCES Property/test_InterDiffusionCoefficient.cpp
+                            Property/test_ElasticEnergyHistory.cpp
                     NPROCS 1)
 
 sloth_add_unit_test(NAME Solvers

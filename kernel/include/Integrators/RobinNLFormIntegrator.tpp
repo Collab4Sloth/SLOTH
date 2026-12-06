@@ -216,6 +216,16 @@ void RobinNLFormIntegrator<VARS>::AssembleElementGrad(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array2D<mfem::DenseMatrix*>& elmat) {
   int num_blocks = el.Size();
+  // elmat is shared by all the integrators of the nonlinear form and is not reset by MFEM
+  // between them: the off-diagonal blocks, not computed here, are emptied so that MFEM skips
+  // them (Height() == 0) instead of adding the blocks of another integrator.
+  for (int i = 0; i < num_blocks; ++i) {
+    for (int j = 0; j < num_blocks; ++j) {
+      if (i != j) {
+        elmat(i, j)->SetSize(0);
+      }
+    }
+  }
   for (int blk = 0; blk < num_blocks; ++blk) {
     // Set all blocks to zero
     int nd = el[blk]->GetDof();

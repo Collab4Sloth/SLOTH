@@ -1040,6 +1040,14 @@ SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::get_rhs_integrat
       return new SplitAdvectionNLFormIntegrator<Variables<T, DIM>>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
+    case Integrators::LinearElasticity: {
+      return new LinearElasticityNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+    }
+    case Integrators::ElasticEnergy: {
+      return new ElasticEnergyNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+    }
     default:
       mfem::mfem_error("RHS Integrators not found. Please check your data.");
   }

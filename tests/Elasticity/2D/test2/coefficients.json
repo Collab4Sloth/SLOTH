@@ -1,0 +1,56 @@
+[
+    {
+        "expression": "E0*nu/((1+nu)*(1-2*nu))*(kp+(1-kp)*s**3*(6*s**2-15*s+10))",
+        "variables": "ux,uy",
+        "auxiliary_variables": "s",
+        "constants": "(E0:100.0),(nu:0.3),(kp:1.0e-4)",
+        "class_name": "SolidLambda",
+        "outputfile": "StressDiffusionCoefficients"
+    },
+    {
+        "expression": "E0/(2*(1+nu))*(kp+(1-kp)*s**3*(6*s**2-15*s+10))",
+        "variables": "ux,uy",
+        "auxiliary_variables": "s",
+        "constants": "(E0:100.0),(nu:0.3),(kp:1.0e-4)",
+        "class_name": "SolidMu",
+        "outputfile": "StressDiffusionCoefficients"
+    },
+    {
+        "expression": "c*log(c) + (1-c)*log(1-c) - chi*sh*c + 0.5*kappa*dot(grad(c),grad(c))",
+        "variables": "c",
+        "auxiliary_variables": "sh",
+        "constants": "(chi:1.0),(kappa:1.0e-3)",
+        "variational": true,
+        "dimension": 2,
+        "class_name": "SoluteEnergy",
+        "outputfile": "StressDiffusionCoefficients"
+    },
+    {
+        "expression": "sigma",
+        "variables": "ux",
+        "constants": "(sigma:1.0)",
+        "class_name": "Traction",
+        "outputfile": "StressDiffusionCoefficients"
+    },
+    {
+        "expression": "0.5*(1 + tanh((sqrt(x**2 + y**2) - R)/w))",
+        "variables": "s",
+        "coordinates": "x,y",
+        "constants": "(R:1.0),(w:0.2)",
+        "class_name": "InitialPore",
+        "outputfile": "StressDiffusionCoefficients"
+    },
+    {
+        "expression": "c0",
+        "variables": "c",
+        "constants": "(c0:0.1)",
+        "class_name": "InitialConcentration",
+        "outputfile": "StressDiffusionCoefficients"
+    },
+    {
+        "expression": "log(c/(1-c))",
+        "variables": "c",
+        "class_name": "InitialChemicalPotential",
+        "outputfile": "StressDiffusionCoefficients"
+    }
+]

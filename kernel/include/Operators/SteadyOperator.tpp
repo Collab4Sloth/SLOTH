@@ -162,7 +162,7 @@ void SteadyOperator<T, DIM>::solve(std::vector<std::unique_ptr<mfem::Vector>>& v
     unk_i = bb;
   }
 
-  next_time = current_time + static_cast<double>(iter) * dt;
+  next_time = current_time + dt;
 }
 
 //////////////////////////////////////////////////////////////////////////////

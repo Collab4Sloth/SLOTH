@@ -25,6 +25,7 @@
  */
 #include "Coefficients/MfemFromSlothCoefficient.hpp"
 
+#include <algorithm>
 #include <span>
 #include <string>
 #include <utility>
@@ -98,6 +99,12 @@ void MfemFromSlothCoefficient::SetTime(mfem::real_t t) {
 /**
  * @brief Evaluate the wrapped coefficient at an integration point
  *
+ * @details The values passed to the coefficient are those of the dependencies, in the order of
+ *          bind(). A coefficient generated from a JSON file declares at least one variable and
+ *          reads it even when its expression does not use it (initial condition depending on the
+ *          coordinates only): the values are completed with zeros up to the number of variables
+ *          of the coefficient, so that it never reads beyond the values.
+ *
  * @param T Element transformation
  * @param ip Integration point
  * @return mfem::real_t
@@ -119,8 +126,11 @@ mfem::real_t MfemFromSlothCoefficient::Eval(mfem::ElementTransformation& T,
   if (this->sloth_coefficient_.uses_coordinates()) {
     this->sloth_coefficient_.set_coordinates(x);
   }
-  this->values_at_ip_.resize(this->dependencies_.size());
-  for (std::size_t k = 0; k < this->dependencies_.size(); ++k) {
+  const std::size_t nb_dependencies = this->dependencies_.size();
+  const auto nb_variables =
+      static_cast<std::size_t>(std::max(0, this->sloth_coefficient_.batch_nb_variables()));
+  this->values_at_ip_.assign(std::max(nb_dependencies, nb_variables), 0.);
+  for (std::size_t k = 0; k < nb_dependencies; ++k) {
     this->values_at_ip_[k] = this->dependencies_[k]->GetValue(T, ip);
   }
   return this->sloth_coefficient_.compute(std::span<const double>(this->values_at_ip_));

@@ -35,6 +35,29 @@
 #include "Utils/Utils.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
+namespace {
+/**
+ * @brief BoomerAMG for systems of PDEs whose unknowns are ordered by blocks on each rank
+ * (one block per variable, as in the monolithic Jacobians of SLOTH). The options of hypre
+ * for systems depend on the size of the operator: they are set each time the operator is set.
+ */
+class SystemsHypreBoomerAMG : public mfem::HypreBoomerAMG {
+ public:
+  explicit SystemsHypreBoomerAMG(const int nb_functions) : nb_functions_(nb_functions) {}
+  void SetOperator(const mfem::Operator& op) override {
+    mfem::HypreBoomerAMG::SetOperator(op);
+    MFEM_VERIFY(op.Height() % nb_functions_ == 0,
+                "HypreBoomerAMG: the local size of the operator ("
+                    << op.Height() << ") is not a multiple of systems_dimension (" << nb_functions_
+                    << ").");
+    this->SetSystemsOptions(nb_functions_, true);
+  }
+
+ private:
+  int nb_functions_;
+};
+}  // namespace
+
 /**
  * @brief Create preconditioner based of the PreconditionerType and a list of Parameters
  *
@@ -118,7 +141,16 @@ std::shared_ptr<mfem::HypreBoomerAMG> PrecondHypreBoomerAMG::create_solver(
       "iter_max", HYPRE_BOOMER_AMG_DefaultConstant::iter_max));
   const HYPRE_Real tol = static_cast<HYPRE_Real>(
       params.get_param_value_or_default<double>("tol", HYPRE_BOOMER_AMG_DefaultConstant::tol));
-  auto pp = std::make_shared<mfem::HypreBoomerAMG>();
+  // systems_dimension > 1: system of PDEs with systems_dimension unknowns per node
+  // (e.g. the displacement components of LinearElasticity)
+  const int systems_dimension = params.get_param_value_or_default<int>(
+      "systems_dimension", HYPRE_BOOMER_AMG_DefaultConstant::systems_dimension);
+  std::shared_ptr<mfem::HypreBoomerAMG> pp;
+  if (systems_dimension > 1) {
+    pp = std::make_shared<SystemsHypreBoomerAMG>(systems_dimension);
+  } else {
+    pp = std::make_shared<mfem::HypreBoomerAMG>();
+  }
   pp->SetMaxIter(iter_max);
   pp->SetPrintLevel(print_level);
   pp->SetTol(tol);

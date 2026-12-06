@@ -129,6 +129,10 @@ enum class GlossaryType {
   Inflow,
   LatentHeat,
   RelaxationTime,
+  Displacement,
+  LameFirstParameter,
+  ShearModulus,
+  ElasticEnergy,
   Custom  ///< Quantity defined outside the kernel, identified by its name (see CustomQuantity())
 };
 
@@ -170,8 +174,7 @@ struct GlossaryQuantity {
  * @param id Identifier, to distinguish several coefficients of the same quantity.
  */
 inline GlossaryQuantity CustomQuantity(const std::string& name, const std::string& unit = "",
-                                       const std::string& description = "",
-                                       unsigned int id = 0) {
+                                       const std::string& description = "", unsigned int id = 0) {
   std::string text = description.empty() ? name : description;
   if (!unit.empty()) {
     text += " in " + unit;
@@ -455,6 +458,47 @@ static const GlossaryQuantity RelaxationTime =
                      "Relaxation time tau of the time derivative tau dphi/dt");
 
 /**
+ * @brief Quantities associated with the components of a displacement field
+ * (LinearElasticity integrator: one variable per component). The ID of the quantity is the
+ * index of the component.
+ *
+ */
+static const GlossaryQuantity Displacement_X =
+    GlossaryQuantity(GlossaryType::Displacement, GlossaryUnit::Meter,
+                     "Displacement, x component in " + toString(GlossaryUnit::Meter), 0);
+static const GlossaryQuantity Displacement_Y =
+    GlossaryQuantity(GlossaryType::Displacement, GlossaryUnit::Meter,
+                     "Displacement, y component in " + toString(GlossaryUnit::Meter), 1);
+static const GlossaryQuantity Displacement_Z =
+    GlossaryQuantity(GlossaryType::Displacement, GlossaryUnit::Meter,
+                     "Displacement, z component in " + toString(GlossaryUnit::Meter), 2);
+
+/**
+ * @brief Quantity associated with the first Lame parameter (lambda)
+ *
+ */
+static const GlossaryQuantity LameFirstParameter =
+    GlossaryQuantity(GlossaryType::LameFirstParameter, GlossaryUnit::Pascal,
+                     "First Lame parameter in " + toString(GlossaryUnit::Pascal));
+
+/**
+ * @brief Quantity associated with the shear modulus (second Lame parameter, mu)
+ *
+ */
+static const GlossaryQuantity ShearModulus =
+    GlossaryQuantity(GlossaryType::ShearModulus, GlossaryUnit::Pascal,
+                     "Shear modulus in " + toString(GlossaryUnit::Pascal));
+
+/**
+ * @brief Quantity associated with an elastic energy density (variables psi and H of the
+ * phase-field fracture model)
+ *
+ */
+static const GlossaryQuantity ElasticEnergyDensity =
+    GlossaryQuantity(GlossaryType::ElasticEnergy, GlossaryUnit::JoulesPerCubicMeter,
+                     "Elastic energy density in " + toString(GlossaryUnit::JoulesPerCubicMeter));
+
+/**
  * @brief Quantity associated with the MPI rank
  *
  */
@@ -490,5 +534,11 @@ static const GlossaryQuantity ExplicitTime_A = GlossaryQuantity(
 static const GlossaryQuantity ExplicitTime_B = GlossaryQuantity(
     GlossaryType::ExplicitTime, GlossaryUnit::None,
     "Quantity used for coefficients associated with time derivative with explicit solvers", 1);
+
+/**
+ * @brief Pre-defined quantity from its name (name of an object of this namespace,
+ *        case-insensitive), e.g. "FreeEnergy" -> Glossary::FreeEnergy
+ */
+GlossaryQuantity from(const std::string& name);
 
 }  // namespace Glossary
