@@ -1162,6 +1162,9 @@ void SlothNLFormIntegrator<VARS>::prepare_quadrature_points(
   Catch_Time_Section("SlothNLFormIntegrator::prepare_quadrature_points");
   const int nb = fes.Size();
   const bool boundary = bdr_marker != nullptr;
+  // Element tables (prepare_element_values) of a previous assembly: never read again (values of
+  // another iterate)
+  this->ipv_ir_ = nullptr;
 
   // Outputs of a coefficient for this assembly: the values at the points (and the coordinates) are
   // computed only if used by a coefficient
@@ -1429,6 +1432,7 @@ bool SlothNLFormIntegrator<VARS>::values_by_interpolation(
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::clear_quadrature_points() {
   this->mesh_prepared_ = false;
+  this->ipv_ir_ = nullptr;  // element tables of this assembly: not read by the next one
   for (auto& m : this->mesh_coefficients_) {
     m.prepared_outputs = 0u;
   }

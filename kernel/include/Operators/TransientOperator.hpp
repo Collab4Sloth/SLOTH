@@ -66,7 +66,7 @@ class SlothTimeDependentOperator : public mfem::TimeDependentOperator {
  *
  */
 template <class T, int DIM>
-class TransientOperator : public OperatorBase<T, DIM>, SlothTimeDependentOperator {
+class TransientOperator : public OperatorBase<T, DIM>, public SlothTimeDependentOperator {
  private:
   double solve_time_step_{std::numeric_limits<double>::quiet_NaN()};
   std::shared_ptr<mfem::ODESolver> ode_solver_;

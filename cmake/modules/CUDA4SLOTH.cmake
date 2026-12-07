@@ -33,7 +33,7 @@ if(MFEM_USE_CUDA)
   endif()
 
   enable_language(CUDA)
-    
+
   # Run-time path of the CUDA libraries used by MFEM (cuSPARSE, cuBLAS...): the executables find
   # them without LD_LIBRARY_PATH (the libraries of the stubs directory are for linking only)
   find_package(CUDAToolkit REQUIRED)
@@ -72,6 +72,14 @@ function(sloth_host_options target)
     return()
   endif()
   if(MFEM_USE_CUDA)
+    # nvcc splits the argument of -Xcompiler at the commas: an option with a comma (e.g. -Wl,...)
+    # would be cut
+    foreach(_option IN LISTS ARGN)
+      if(_option MATCHES ",")
+        message(FATAL_ERROR "sloth_host_options: option '${_option}' contains a comma, which "
+                            "cannot be given to the host compiler through -Xcompiler.")
+      endif()
+    endforeach()
     list(JOIN ARGN "," _host)
     target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${ARGN}>"
                                              "$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=${_host}>")

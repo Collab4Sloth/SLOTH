@@ -45,6 +45,7 @@
 #include "MobilityPhi.hpp"
 #include "MobilityX.hpp"
 #include "SemiImplicitEnergy.hpp"
+#include "TimeSource.hpp"
 
 namespace {
 using VARS2D = Sloth2D::VARS;
@@ -312,13 +313,14 @@ std::function<SlothNLFormIntegrator<VARS2D>*(const std::vector<mfem::ParGridFunc
  *
  * @param bdr Boundary index (attribute - 1) of a boundary integrator, -1 for a domain integrator
  */
-void check_same_assembly(mfem::Array<mfem::ParFiniteElementSpace*>& spaces,
-                         const std::function<SlothNLFormIntegrator<VARS2D>*()>& make,
-                         const int bdr = -1) {
+template <class VARS>
+void check_same_assembly_of(mfem::Array<mfem::ParFiniteElementSpace*>& spaces,
+                            const std::function<SlothNLFormIntegrator<VARS>*()>& make,
+                            const int bdr = -1) {
   mfem::Array<int> marker(spaces[0]->GetMesh()->bdr_attributes.Max());  // must outlive the forms
   marker = 0;
   mfem::ParBlockNonlinearForm reference(spaces);
-  SlothParBlockNonlinearForm<VARS2D> form(spaces);
+  SlothParBlockNonlinearForm<VARS> form(spaces);
   if (bdr < 0) {
     reference.AddDomainIntegrator(make());
     form.AddDomainIntegrator(make());
@@ -346,6 +348,13 @@ void check_same_assembly(mfem::Array<mfem::ParFiniteElementSpace*>& spaces,
   reference.GetGradient(x).Mult(v, jv_reference);
   form.GetGradient(x).Mult(v, jv);
   CHECK(same_up_to_rounding(jv, jv_reference));
+}
+
+/// @brief check_same_assembly_of for the 2D integrators
+void check_same_assembly(mfem::Array<mfem::ParFiniteElementSpace*>& spaces,
+                         const std::function<SlothNLFormIntegrator<VARS2D>*()>& make,
+                         const int bdr = -1) {
+  check_same_assembly_of<VARS2D>(spaces, make, bdr);
 }
 
 std::vector<AssemblyCase> assembly_cases() {
@@ -739,5 +748,206 @@ TEST_CASE_METHOD(AuxiliarySquare,
       integrator->init();
       return integrator;
     });
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Theta-scheme: the coefficients prepared on the mesh are evaluated at t^{n + theta}, as during
+// the assembly (SourceTerm and AdvectionBoundary: prepare_quadrature_points overloaded)
+// -----------------------------------------------------------------------------
+namespace {
+/// Time of the step and time step of the theta-scheme tests
+constexpr double kTime = 1.;
+constexpr double kTimeStep = 0.1;
+
+/// @brief Coefficient (1 + t^2) phi (generated from the JSON file) at the time of the step
+Coefficient time_dependent(const GlossaryQuantity type) {
+  Coefficient coef(type, Scheme::Implicit, TimeSource());
+  coef.set_time(kTime);
+  return coef;
+}
+
+/// @brief Integrator with the theta-scheme: time step of the step, theta, then init
+template <class INTEGRATOR>
+SlothNLFormIntegrator<VARS2D>* with_theta(INTEGRATOR* integrator, const double theta) {
+  integrator->set_physical_time_step(kTimeStep);
+  integrator->set_theta(theta);
+  integrator->init();
+  return integrator;
+}
+}  // namespace
+
+TEST_CASE_METHOD(sloth_unit::UnitSquare,
+                 "Theta-scheme: same residual and Jacobian with the source term prepared on the "
+                 "mesh",
+                 "[Integrators][coefficients][theta]") {
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old)};
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(1);
+  spaces[0] = fes.get();
+  const Coefficient source = time_dependent(Glossary::SourceTerm);
+
+  for (const double theta : {0.5, 1.}) {
+    INFO("theta = " << theta);
+    check_same_assembly(spaces, [&]() {
+      return with_theta(new SourceTermNLFormIntegrator<VARS2D>(Geometry::Cartesian, kTimeStep,
+                                                               u_old, {}, kNoParameters, {},
+                                                               {Coefficients(source)}),
+                        theta);
+    });
+    // Time of the source term restored after the assemblies
+    CHECK(source.get_time() == kTime);
+  }
+}
+
+TEST_CASE_METHOD(AuxiliarySquare,
+                 "Theta-scheme: same residual and Jacobian with the inflow value prepared on the "
+                 "boundary",
+                 "[Integrators][coefficients][theta]") {
+  const std::vector<VARS2D*> no_auxvars;
+  const std::vector<mfem::ParGridFunction> no_aux;
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old)};
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(1);
+  spaces[0] = fes();
+  // Velocity (1, 0.5): inflow on the left side x = 0
+  const Coefficient inflow = on_boundary(time_dependent(Glossary::Inflow), kLeft);
+  const Coefficients velocity(Coefficient(Glossary::Velocity_X, 1.),
+                              Coefficient(Glossary::Velocity_Y, 0.5), inflow);
+
+  for (const double theta : {0.5, 1.}) {
+    INFO("theta = " << theta);
+    check_same_assembly(
+        spaces,
+        [&]() {
+          return with_theta(new AdvectionBoundaryNLFormIntegrator<VARS2D>(
+                                Geometry::Cartesian, kTimeStep, u_old, no_aux, kNoParameters,
+                                no_auxvars, {velocity}, 0, static_cast<unsigned int>(kLeft)),
+                            theta);
+        },
+        kLeft);
+    // Time of the inflow value restored after the assemblies
+    CHECK(inflow.get_time() == kTime);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Other meshes: triangles (values interpolated with the native ordering of the dofs), elements of
+// order 2, hexahedra and tetrahedra
+// -----------------------------------------------------------------------------
+namespace {
+/// @brief Unit square or cube with one type of element and H1 elements of order p
+struct UnitMesh {
+  std::unique_ptr<mfem::H1_FECollection> fec;
+  std::unique_ptr<mfem::ParMesh> pmesh;
+  std::unique_ptr<mfem::ParFiniteElementSpace> fes;
+
+  UnitMesh(mfem::Mesh mesh, const int order)
+      : fec(std::make_unique<mfem::H1_FECollection>(order, mesh.Dimension())) {
+    pmesh = std::make_unique<mfem::ParMesh>(MPI_COMM_WORLD, mesh);
+    fes = std::make_unique<mfem::ParFiniteElementSpace>(pmesh.get(), fec.get());
+  }
+
+  mfem::ParGridFunction project(double (*f)(const mfem::Vector&)) const {
+    mfem::ParGridFunction gf(fes.get());
+    mfem::FunctionCoefficient c(f);
+    gf.ProjectCoefficient(c);
+    return gf;
+  }
+};
+
+/// @brief All the cases of assembly_cases on the mesh m (2D integrators)
+void check_assembly_cases(const UnitMesh& m) {
+  for (const AssemblyCase& c : assembly_cases()) {
+    INFO(c.name);
+    const int nb = c.nb_blocks;
+    std::vector<mfem::ParGridFunction> u_old{m.project(phi0_old)};
+    if (nb == 2) u_old.push_back(m.project(phi1_old));
+    mfem::Array<mfem::ParFiniteElementSpace*> spaces(nb);
+    for (int b = 0; b < nb; ++b) spaces[b] = m.fes.get();
+    check_same_assembly(spaces, [&c, &u_old]() { return c.make(u_old); });
+  }
+}
+
+using VARS3D = Sloth3D::VARS;
+
+/// @brief Builds a 3D integrator with its coefficients (one Coefficients per block)
+template <template <class> class INTEGRATOR>
+std::function<SlothNLFormIntegrator<VARS3D>*(const std::vector<mfem::ParGridFunction>&)> maker3d(
+    std::vector<Coefficients> coefficients) {
+  return [coefficients](const std::vector<mfem::ParGridFunction>& u_old) {
+    SlothNLFormIntegrator<VARS3D>* integrator = new INTEGRATOR<VARS3D>(
+        Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {}, coefficients);
+    integrator->init();
+    return integrator;
+  };
+}
+
+/// @brief Cases of assembly_cases valid in 3D (no velocity, no coefficient of the coordinates)
+void check_assembly_cases_3d(const UnitMesh& m) {
+  const Coefficient mobility_phi(Glossary::Mobility, Scheme::Implicit, MobilityPhi());
+  const auto diffusivity = [](const Coefficient& d) { return Coefficients(d); };
+  struct Case3D {
+    std::string name;
+    int nb_blocks;
+    std::function<SlothNLFormIntegrator<VARS3D>*(const std::vector<mfem::ParGridFunction>&)> make;
+  };
+  const std::vector<Case3D> cases{
+      {"AllenCahn, 1 phase, M(phi)", 1,
+       maker3d<AllenCahnNLFormIntegrator>({phase_field_coefficients(mobility_phi)})},
+      {"Fick, D(u)", 1,
+       maker3d<FickNLFormIntegrator>(
+           {diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityPhi()))})},
+      {"Fick, 2 blocks, D(u_0, u_1) explicit", 2,
+       maker3d<FickNLFormIntegrator>(
+           {diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Explicit, MobilityCross())),
+            diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityCross()))})},
+      {"TimeDerivative, 2 blocks, implicit A(u_b) and B(u_b)", 2,
+       maker3d<TimeNLFormIntegrator>(
+           {Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(2.)),
+                         Coefficient(Glossary::ExplicitTime_B, Scheme::Implicit, W(5.))),
+            Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(3.)),
+                         Coefficient(Glossary::ExplicitTime_B, 2.))})},
+      {"CahnHilliard, mobility M(phi)", 2,
+       maker3d<CahnHilliardNLFormIntegrator>(
+           {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.)),
+            phase_field_coefficients(mobility_phi)})},
+      {"SourceTerm, 2 blocks, f(u_0, u_1) implicit and explicit", 2,
+       maker3d<SourceTermNLFormIntegrator>(
+           {Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, MobilityCross())),
+            Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Explicit, MobilityCross()))})},
+  };
+  for (const Case3D& c : cases) {
+    INFO(c.name);
+    const int nb = c.nb_blocks;
+    std::vector<mfem::ParGridFunction> u_old{m.project(phi0_old)};
+    if (nb == 2) u_old.push_back(m.project(phi1_old));
+    mfem::Array<mfem::ParFiniteElementSpace*> spaces(nb);
+    for (int b = 0; b < nb; ++b) spaces[b] = m.fes.get();
+    check_same_assembly_of<VARS3D>(spaces, [&c, &u_old]() { return c.make(u_old); });
+  }
+}
+}  // namespace
+
+TEST_CASE("Integrators: same residual and Jacobian with the coefficients prepared on other "
+          "meshes",
+          "[Integrators][coefficients][meshes]") {
+  SECTION("triangles, P1") {
+    check_assembly_cases(
+        UnitMesh(mfem::Mesh::MakeCartesian2D(4, 4, mfem::Element::TRIANGLE, true, 1., 1.), 1));
+  }
+  SECTION("triangles, P2") {
+    check_assembly_cases(
+        UnitMesh(mfem::Mesh::MakeCartesian2D(4, 4, mfem::Element::TRIANGLE, true, 1., 1.), 2));
+  }
+  SECTION("quadrangles, Q2") {
+    check_assembly_cases(
+        UnitMesh(mfem::Mesh::MakeCartesian2D(4, 4, mfem::Element::QUADRILATERAL, true, 1., 1.), 2));
+  }
+  SECTION("hexahedra, Q1") {
+    check_assembly_cases_3d(UnitMesh(
+        mfem::Mesh::MakeCartesian3D(3, 3, 3, mfem::Element::HEXAHEDRON, 1., 1., 1.), 1));
+  }
+  SECTION("tetrahedra, P1") {
+    check_assembly_cases_3d(UnitMesh(
+        mfem::Mesh::MakeCartesian3D(3, 3, 3, mfem::Element::TETRAHEDRON, 1., 1., 1.), 1));
   }
 }

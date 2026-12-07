@@ -56,7 +56,9 @@ void Init(int& argc, char**& argv) {
     const std::string_view arg(argv[i]);
     if (arg.starts_with(option) && arg.size() > option.size() && arg[option.size()] == '=') {
       configuration = arg.substr(option.size() + 1);
-    } else if (arg == option && i + 1 < argc) {
+    } else if (arg == option) {
+      MFEM_VERIFY(i + 1 < argc,
+                  "Sloth::Init: option --device without value (e.g. --device cuda).");
       configuration = argv[++i];
     } else {
       argv[kept++] = argv[i];

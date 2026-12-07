@@ -53,7 +53,7 @@
 #include "Variables/Variables.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
-/////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////
 
 /**
@@ -976,9 +976,6 @@ void TransientOperator<T, DIM>::ImplicitSolve(const double dt, const mfem::Vecto
   MFEM_VERIFY(u.Size() == this->height_ && du_dt.Size() == this->height_,
               "TransientOperator::ImplicitSolve: wrong vector sizes (u "
                   << u.Size() << ", du_dt " << du_dt.Size() << ", height " << this->height_ << ")");
-
-  MFEM_ASSERT(u.Size() == this->height_ && du_dt.Size() == this->height_,
-              "TransientOperator::ImplicitSolve: wrong vector sizes");
   // The Dirichlet values of the current stage are written into u
   auto& u_bc = const_cast<mfem::Vector&>(u);
 
