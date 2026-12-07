@@ -137,6 +137,12 @@ class AdvectionBoundaryNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
                            mfem::ElementTransformation& Tr,
                            const mfem::Array<const mfem::Vector*>& elfun,
                            const mfem::Array2D<mfem::DenseMatrix*>& elmats) override;
+  /// Theta-scheme: the coefficients prepared at all the quadrature points of the mesh are
+  /// evaluated at t^{n + theta}, as during the assembly (see set_theta_time)
+  void prepare_quadrature_points(const mfem::Array<mfem::FiniteElementSpace*>& fes,
+                                 const mfem::BlockVector& x,
+                                 const typename SlothNLBase::Assembly assembly,
+                                 const mfem::Array<int>* bdr_marker) override;
 };
 
 #include "Integrators/AdvectionBoundaryNLFormIntegrator.tpp"

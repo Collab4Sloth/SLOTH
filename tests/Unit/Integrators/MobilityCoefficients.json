@@ -122,5 +122,12 @@
         "dimension": 2,
         "class_name": "VariationalTau",
         "outputfile": "VariationalEnergies"
+    },
+    {
+        "expression": "(1 + t*t)*phi",
+        "variables": "phi",
+        "constants": "(t:T)",
+        "class_name": "TimeSource",
+        "outputfile": "TimeSource"
     }
 ]

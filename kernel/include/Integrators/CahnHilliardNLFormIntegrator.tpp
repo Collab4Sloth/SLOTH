@@ -78,6 +78,7 @@ CahnHilliardNLFormIntegrator<VARS>::CahnHilliardNLFormIntegrator(
  *    Capillary, or Mobility and FreeEnergy if the FreeEnergy of block 0 is variational (no
  *    Capillary then: the gradient terms are part of the free energy).
  * 3. Retrieves and stores the coefficients internally.
+ * 4. Declares the coefficients evaluated at all the quadrature points of the local mesh.
  *
  * @tparam VARS Template parameter defining the variables used
  *              in the integrator.
@@ -107,6 +108,26 @@ void CahnHilliardNLFormIntegrator<VARS>::init() {
   for (std::size_t i = 0; i < this->aux_infos_.size(); ++i) {
     this->vaux_gf_.emplace_back(std::move(this->aux_gf_[i]));
   }
+
+  // Coefficients evaluated at all the quadrature points of the local mesh before each assembly,
+  // with the outputs of the residual and of the Jacobian
+  const unsigned int value = SlothNLBase::CoefValue;
+  const unsigned int first = SlothNLBase::CoefFirstDerivative;
+  const unsigned int second = SlothNLBase::CoefSecondDerivative;
+  if (this->variational_) {
+    // Mobility of the equation of mu_i (block n + i, variable c_i): see
+    // potential_mobility_at_points
+    const int n = this->nb_concentrations(static_cast<int>(this->nb_blk_));
+    for (int i = 0; i < n; ++i) {
+      this->prepare_on_mesh(this->mobility[n + i], i, value, value | first, this->vaux_gf_);
+    }
+    return;
+  }
+  // Capillary coefficient and free energy of the equation of block 0, mobility of the equation of
+  // block 1 (variable of block 0)
+  this->prepare_on_mesh(this->lambda[0], 0, value, value, this->vaux_gf_);
+  this->prepare_on_mesh(this->double_well_energy[0], 0, first, second, this->vaux_gf_);
+  this->prepare_on_mesh(this->mobility[1], 0, value, value | first, this->vaux_gf_);
 }
 
 /**
@@ -188,12 +209,13 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementVector(
     this->variational_element_vector(el, Tr, elfun, elvect);
     return;
   }
-  // {u, u_old} and auxiliary fields at the integration points (same rule as below)
-  this->prepare_element_values(
-      el, Tr, elfun, this->vaux_gf_,
-      mfem::IntRules.Get(el[0]->GetGeomType(), 2 * el[0]->GetOrder() + Tr.OrderW()));
+  // {u, u_old} and auxiliary fields at the integration points (same rule as below): not needed if
+  // the coefficients are prepared on the mesh
+  const mfem::IntegrationRule& ir_values = this->integration_rule(*el[0], Tr);
+  if (!this->values_prepared_on_mesh(Tr.ElementNo, ir_values)) {
+    this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
+  }
   this->prepare_theta_dofs(Tr, elfun, 1);
-
   //
   // Block 0 R(phi)=mu - w' + div lambda grad phi
   //
@@ -209,8 +231,7 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementVector(
     gradU.SetSize(dim);
     elvect[blk]->SetSize(nd);
     *elvect[blk] = 0.;
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     // Coefficients at all the integration points of the element
     this->eval_coefficient_at_points(lambda[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
                                      elfun, this->vaux_gf_, this->lambda_at_points_);
@@ -256,8 +277,7 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementVector(
     gradU.SetSize(dim);
     elvect[blk]->SetSize(nd);
     *elvect[blk] = 0.;
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     this->eval_coefficient_at_points(mobility[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
                                      elfun, this->vaux_gf_, this->mobility_at_points_);
 
@@ -304,10 +324,12 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementGrad(
     this->variational_element_grad(el, Tr, elfun, elmats);
     return;
   }
-  // {u, u_old} and auxiliary fields at the integration points (same rule as below)
-  this->prepare_element_values(
-      el, Tr, elfun, this->vaux_gf_,
-      mfem::IntRules.Get(el[0]->GetGeomType(), 2 * el[0]->GetOrder() + Tr.OrderW()));
+  // {u, u_old} and auxiliary fields at the integration points (same rule as below): not needed if
+  // the coefficients are prepared on the mesh
+  const mfem::IntegrationRule& ir_values = this->integration_rule(*el[0], Tr);
+  if (!this->values_prepared_on_mesh(Tr.ElementNo, ir_values)) {
+    this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
+  }
   this->prepare_theta_dofs(Tr, elfun, 1);
 
   // Block 0  0 dR(phi)dphi = d(mu - w' + div lambda grad phi)/dphi
@@ -324,8 +346,7 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementGrad(
     elmats(blk, blk)->SetSize(nd);
     *elmats(blk, blk) = 0.0;
 
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     // Coefficients at all the integration points of the element
     this->eval_coefficient_at_points(lambda[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
                                      elfun, this->vaux_gf_, this->lambda_at_points_);
@@ -368,8 +389,7 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementGrad(
 
     elmats(blk, off_blk)->SetSize(nd);
     *elmats(blk, off_blk) = 0.0;
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     for (int i = 0; i < ir->GetNPoints(); i++) {
       const mfem::IntegrationPoint& ip = ir->IntPoint(i);
       el[blk]->CalcShape(ip, Psi);
@@ -403,8 +423,7 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementGrad(
     // (zero, and skipped, for a mobility independent of phi)
     mfem::Vector Psi_phi(el[off_blk]->GetDof());
     mfem::Vector grad_mu(dim), adv(nd);
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     // Mobility and its derivatives at all the integration points (also used by block 1 1)
     this->eval_coefficient_at_points(
         mobility[blk], 0, SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative, *el[blk], Tr,
@@ -442,8 +461,7 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementGrad(
 
     elmats(blk, blk)->SetSize(nd);
     *elmats(blk, blk) = 0.0;
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     // Mobility at the integration points: computed for block 1 0 (same element and rule)
     ///// CCI
     for (int i = 0; i < ir->GetNPoints(); i++) {
@@ -570,8 +588,7 @@ void CahnHilliardNLFormIntegrator<VARS>::variational_element_vector(
     elvect[blk]->SetSize(nd);
     *elvect[blk] = 0.;
   }
-  const mfem::IntegrationRule* ir =
-      &mfem::IntRules.Get(fe.GetGeomType(), 2 * fe.GetOrder() + Tr.OrderW());
+  const mfem::IntegrationRule* ir = &this->integration_rule(fe, Tr);
   this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, *ir);
   this->prepare_theta_dofs(Tr, elfun, n);
   this->variational_at_points(*this->free_energy, n, this->isotropic_, fe, Tr, *ir, elfun,
@@ -662,8 +679,7 @@ void CahnHilliardNLFormIntegrator<VARS>::variational_element_grad(
       *elmats(blk, jblk) = 0.0;
     }
   }
-  const mfem::IntegrationRule* ir =
-      &mfem::IntRules.Get(fe.GetGeomType(), 2 * fe.GetOrder() + Tr.OrderW());
+  const mfem::IntegrationRule* ir = &this->integration_rule(fe, Tr);
   this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, *ir);
   this->prepare_theta_dofs(Tr, elfun, n);
   this->variational_at_points(*this->free_energy, n, this->isotropic_, fe, Tr, *ir, elfun,
