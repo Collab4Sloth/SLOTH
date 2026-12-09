@@ -35,6 +35,17 @@ The seven classes are:
 
 and, with --grain-fractions, g1 .. gN, gi = eta_i^2 / (sum_k eta_k^2 + eps) (output).
 
+With --monolithic, the classes of the monolithic scheme, whose variables are all the unknowns
+eta1 .. eta(N+1), muv, mug (no auxiliary variable), are added:
+
+    FgGrandPotential             omega, same expression as FgFreeEnergy (FreeEnergy of the order
+                                 parameters and "GrandPotential" of GrandPotentialTimeDerivative)
+    FgSusceptibilityMono         chi (mobility D chi of the chemical potentials)
+    FgDensityVacMono             rho_v (inventory of the vacancies)
+    FgDensityGasMono             rho_g (inventory of the gas)
+    FgMatrixFractionMono         h_m (production rate of the species, output)
+    SwitchingFunctionBubbleMono  h_b (output)
+
 The model parameters default to the non-dimensionalised values of Table 1 of L.K. Aagesen et al.,
 Comput. Mater. Sci. 161 (2019) 35-45. Two named parameter sets (--preset) give the values of the
 cases:
@@ -47,7 +58,8 @@ cases:
 A parameter given on the command line overrides the preset. The vacancy and gas curvatures must
 agree within each phase because one FgSusceptibility class covers both species.
 
-Usage: generate_coefficients.py [-ng N] [--preset NAME] [--grain-fractions] [-o coefficients.json]
+Usage: generate_coefficients.py [-ng N] [--preset NAME] [--grain-fractions] [--monolithic]
+                                [-o coefficients.json]
                                 [--<parameter> value ...]
 
 The number of grains must match the case's order-parameter blocks.
@@ -103,7 +115,7 @@ def omega(kv, kg, cveq, cgeq):
             f" - 0.5*mug*mug/(Va*Va*{kg}) - mug*{cgeq}/Va")
 
 
-def build(nb_grains, prm, grain_fractions=False):
+def build(nb_grains, prm, grain_fractions=False, monolithic=False):
     if nb_grains < 1:
         raise ValueError("at least one grain is needed")
     if prm["kvm"] != prm["kgm"] or prm["kvb"] != prm["kgb"]:
@@ -174,8 +186,8 @@ def build(nb_grains, prm, grain_fractions=False):
 
     chi = f"{h_m}/(Va*Va*km) + {h_b}/(Va*Va*kb)"
 
-    def density(cmeq, cbeq):
-        return f"( {chi} )*mu + ( {h_m}*{cmeq} + {h_b}*{cbeq} )/Va"
+    def density(cmeq, cbeq, mu="mu"):
+        return f"( {chi} )*{mu} + ( {h_m}*{cmeq} + {h_b}*{cbeq} )/Va"
 
     thermo = ["mbar", "gmm", "gmb", "Va", "kvm", "kgm", "kvb", "kgb", "cvmeq", "cgmeq", "cvbeq",
               "cgbeq", "eps"]
@@ -254,6 +266,55 @@ def build(nb_grains, prm, grain_fractions=False):
             "outputfile": output_file,
         },
     ]
+    if monolithic:
+        # All the unknowns of the monolithic problem, in the order of its blocks
+        unknowns = f"{eta_range},muv,mug"
+        entries += [
+            {
+                "expression": fi,
+                "constants": constants(thermo, prm),
+                "variables": unknowns,
+                "class_name": "FgGrandPotential",
+                "outputfile": output_file,
+            },
+            {
+                "expression": chi,
+                "constants": constants(["Va", "km", "kb", "eps"], mu_prm),
+                "variables": unknowns,
+                "class_name": "FgSusceptibilityMono",
+                "outputfile": output_file,
+            },
+            {
+                "expression": density("cmeq", "cbeq", "muv"),
+                "constants": constants(["Va", "km", "kb", "cmeq", "cbeq", "eps"],
+                                       dict(mu_prm, cmeq=prm["cvmeq"], cbeq=prm["cvbeq"])),
+                "variables": unknowns,
+                "class_name": "FgDensityVacMono",
+                "outputfile": output_file,
+            },
+            {
+                "expression": density("cmeq", "cbeq", "mug"),
+                "constants": constants(["Va", "km", "kb", "cmeq", "cbeq", "eps"],
+                                       dict(mu_prm, cmeq=prm["cgmeq"], cbeq=prm["cgbeq"])),
+                "variables": unknowns,
+                "class_name": "FgDensityGasMono",
+                "outputfile": output_file,
+            },
+            {
+                "expression": h_m,
+                "constants": constants(["eps"], prm),
+                "variables": unknowns,
+                "class_name": "FgMatrixFractionMono",
+                "outputfile": output_file,
+            },
+            {
+                "expression": h_b,
+                "constants": constants(["eps"], prm),
+                "variables": unknowns,
+                "class_name": "SwitchingFunctionBubbleMono",
+                "outputfile": output_file,
+            },
+        ]
     if grain_fractions:
         for i in range(1, nb_grains + 1):
             entries.append({
@@ -277,6 +338,8 @@ def parse_args(argv):
                         help="named parameter set of the cases (see the module documentation)")
     parser.add_argument("--grain-fractions", action="store_true",
                         help="also write the output classes g1 .. gN")
+    parser.add_argument("--monolithic", action="store_true",
+                        help="also write the classes of the monolithic scheme (mu as variables)")
     parser.add_argument("-o", "--output", default=None,
                         help="output file (default: standard output)")
     group = parser.add_argument_group("model parameters (non-dimensionalised)")
@@ -299,7 +362,7 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(argv)
     prm = {name: getattr(args, name) for name, _, _ in DEFAULT_PARAMETERS}
-    entries = build(args.nb_grains, prm, args.grain_fractions)
+    entries = build(args.nb_grains, prm, args.grain_fractions, args.monolithic)
     text = json.dumps(entries, indent=4) + "\n"
     if args.output is None:
         sys.stdout.write(text)

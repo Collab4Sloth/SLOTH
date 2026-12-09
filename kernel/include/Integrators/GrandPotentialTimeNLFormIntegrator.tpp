@@ -104,8 +104,10 @@ void GrandPotentialTimeNLFormIntegrator<VARS>::init() {
 
   // Conservative form (rho(u_old + dt k) - rho(u_old)) / dt: implicit Euler only. With BDF2 or
   // SDIRK, u_old is not the previous state and the form is neither conservative nor second order.
+  // |dt|: the integrator is also built at the initialization, with the time step of
+  // TimeDiscretization (-1 if given by a time-step function)
   const double dt = this->time_step_;
-  MFEM_VERIFY(std::abs(dt - this->get_physical_time_step()) <= 1.e-12 * dt,
+  MFEM_VERIFY(std::abs(dt - this->get_physical_time_step()) <= 1.e-12 * std::abs(dt),
               "GrandPotentialTime: implicit Euler only.");
 
   this->get_coefficients();
