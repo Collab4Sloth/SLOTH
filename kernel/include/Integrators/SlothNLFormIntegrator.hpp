@@ -406,6 +406,7 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   std::optional<Coefficient> system_free_energy_;      ///< FreeEnergy of block 0
   std::optional<Coefficient> system_gradient_energy_;  ///< GradientEnergy of block 0, if given
   CoefficientAtPoints se_free_energy_;                 ///< free energy at the points
+  CoefficientAtPoints ci_values_;  ///< coefficient at the points (see coefficient_integrals)
   std::vector<mfem::Vector> se_dofs_;                  ///< element dofs of the blocks
   std::vector<mfem::Vector> afp_dofs_;                 ///< see auxiliary_fields_at_points
   mfem::Vector afp_grad_;                              ///< see auxiliary_fields_at_points
@@ -432,6 +433,11 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   SystemEnergies system_energies(const mfem::Array<const mfem::FiniteElement*>& el,
                                  mfem::ElementTransformation& Tr,
                                  const mfem::Array<const mfem::Vector*>& elfun);
+  /// Integrals of coefficients on an element, at the integration points of the assembly
+  std::vector<double> coefficient_integrals(std::vector<Coefficient>& coefficients,
+                                            const mfem::Array<const mfem::FiniteElement*>& el,
+                                            mfem::ElementTransformation& Tr,
+                                            const mfem::Array<const mfem::Vector*>& elfun);
 
   /// Physical time step of the current step (see physical_time_step_)
   void set_physical_time_step(const double dt);

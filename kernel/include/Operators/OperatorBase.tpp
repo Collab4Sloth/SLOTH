@@ -794,6 +794,70 @@ void OperatorBase<T, DIM>::ComputeEnergies(const int& it, const double& t, const
 }
 
 /**
+ * @brief Compute the integrals of coefficients on the domain (column "<name>_integral[-]" of the
+ * time-specialized outputs)
+ *
+ * Computed element by element by SlothNLFormIntegrator::coefficient_integrals, at the
+ * integration points of the assembly, with the current values of the variables and of the
+ * auxiliary variables.
+ *
+ * @tparam T Finite Element collection (mfem object)
+ * @tparam DIM Spatial dimension
+ * @param it Current iteration
+ * @param t Current time
+ * @param dt Current time step
+ * @param u Current values of the variables (true dofs)
+ * @param coefficients Coefficients to integrate (named, see ProblemBase::set_integral_coefficients)
+ */
+template <class T, int DIM>
+void OperatorBase<T, DIM>::ComputeCoefficientIntegrals(const int& it, const double& t,
+                                                       const double& dt,
+                                                       const std::vector<mfem::Vector>& u,
+                                                       std::vector<Coefficient> coefficients) {
+  Catch_Time_Section("OperatorBase::ComputeCoefficientIntegrals");
+  const std::size_t nb = u.size();
+  std::vector<mfem::ParGridFunction> vun;
+  vun.reserve(nb);
+  for (std::size_t b = 0; b < nb; ++b) {
+    mfem::ParGridFunction un(this->fes_[b]);
+    un.SetFromTrueDofs(u[b]);
+    vun.emplace_back(std::move(un));
+  }
+
+  SystemEnergyNLFormIntegrator<Variables<T, DIM>> evaluator(
+      this->geometry_, vun, this->params_ - this->default_p_, this->auxvariables_,
+      this->coefficients_);
+
+  mfem::Array<const mfem::FiniteElement*> el(static_cast<int>(nb));
+  mfem::Array<const mfem::Vector*> elfun(static_cast<int>(nb));
+  std::vector<mfem::Vector> el_dofs(nb);
+  mfem::Array<int> vdofs;
+  std::vector<mfem::real_t> local(coefficients.size(), 0.0);
+  for (int e = 0; e < this->fes_[0]->GetNE(); ++e) {
+    for (std::size_t b = 0; b < nb; ++b) {
+      const auto ib = static_cast<int>(b);
+      el[ib] = this->fes_[b]->GetFE(e);
+      this->fes_[b]->GetElementVDofs(e, vdofs);
+      vun[b].GetSubVector(vdofs, el_dofs[b]);
+      elfun[ib] = &el_dofs[b];
+    }
+    mfem::ElementTransformation* Tr = this->fes_[0]->GetElementTransformation(e);
+    const std::vector<double> element = evaluator.coefficient_integrals(coefficients, el, *Tr,
+                                                                        elfun);
+    for (std::size_t c = 0; c < coefficients.size(); ++c) local[c] += element[c];
+  }
+
+  std::vector<mfem::real_t> global(coefficients.size(), 0.0);
+  MPI_Allreduce(local.data(), global.data(), static_cast<int>(local.size()),
+                mfem::MPITypeMap<mfem::real_t>::mpi_type, MPI_SUM, MPI_COMM_WORLD);
+  for (std::size_t c = 0; c < coefficients.size(); ++c) {
+    this->time_specialized_.emplace(
+        IterationKey(it, dt, t), SpecializedValue(coefficients[c].get_name() + "_integral[-]",
+                                                  global[c]));
+  }
+}
+
+/**
  * @brief Compute the position of an isovalue
  * @param it current iteration
  * @param t current time

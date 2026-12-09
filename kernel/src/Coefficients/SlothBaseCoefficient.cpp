@@ -344,6 +344,21 @@ bool SlothBaseCoefficient::is_semi_implicit() const {
 }
 
 /**
+ * @brief Change the scheme of an analytical coefficient.
+ *
+ * @param scheme New scheme: Scheme::Implicit, Scheme::Explicit or Scheme::SemiImplicit.
+ */
+void SlothBaseCoefficient::set_scheme(Scheme scheme) {
+  const auto analytical = [](const Scheme s) {
+    return s == Scheme::Implicit || s == Scheme::Explicit || s == Scheme::SemiImplicit;
+  };
+  MFEM_VERIFY(analytical(this->scheme_) && analytical(scheme),
+              "SlothBaseCoefficient::set_scheme: only for implicit, explicit or semi-implicit "
+              "coefficients.");
+  this->scheme_ = scheme;
+}
+
+/**
  * @brief Indicates whether the coefficient is scalar.
  *
  * @return true if the associated scheme is Scheme::Constant,

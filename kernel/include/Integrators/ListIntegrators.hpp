@@ -37,6 +37,7 @@
 #include "Integrators/FourierNLFormIntegrator.hpp"
 #include "Integrators/HeatTimeNLFormIntegrator.hpp"
 #include "Integrators/MassTimeNLFormIntegrator.hpp"
+#include "Integrators/GrandPotentialTimeNLFormIntegrator.hpp"
 #include "Integrators/RelaxationTimeNLFormIntegrator.hpp"
 #include "Integrators/LatentHeatNLFormIntegrator.hpp"
 #include "Integrators/LinearElasticityNLFormIntegrator.hpp"

@@ -42,6 +42,7 @@ struct Integrators {
     TimeDerivative,
     HeatTimeDerivative,
     MassTimeDerivative,
+    GrandPotentialTimeDerivative,
     SplitTimeDerivative,
     RelaxationTimeDerivative,
     SplitAllenCahn,

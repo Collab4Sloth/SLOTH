@@ -166,6 +166,9 @@ class OperatorBase : public mfem::Operator {
                        const double upper_bound);
   void ComputeEnergies(const int& it, const double& t, const double& dt,
                        const std::vector<mfem::Vector>& u);
+  void ComputeCoefficientIntegrals(const int& it, const double& t, const double& dt,
+                                   const std::vector<mfem::Vector>& u,
+                                   std::vector<Coefficient> coefficients);
 
   void ComputeIsoVal(const int& it, const double& t, const double& dt, const int var_id,
                      const std::string& var_name, const mfem::Vector& u, const double& iso_value);

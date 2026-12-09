@@ -1774,6 +1774,51 @@ typename SlothNLFormIntegrator<VARS>::SystemEnergies SlothNLFormIntegrator<VARS>
 }
 
 /**
+ * @brief Integrals of coefficients on an element (value only), with the current values of the
+ * variables and of the auxiliary variables.
+ *
+ * The integration points are those of the assembly (integration_rule): a quantity conserved by
+ * the discrete equations at these points (e.g. the density of a species with the
+ * GrandPotentialTimeDerivative integrator) is then exactly conserved by its integral. The
+ * axisymmetric factor is included, as in the assembly.
+ *
+ * @param coefficients Coefficients to integrate
+ * @param el Finite elements of the blocks (the same for all the blocks)
+ * @param Tr Element transformation
+ * @param elfun Element dofs of the blocks
+ * @return Integral of each coefficient on the element
+ */
+template <class VARS>
+std::vector<double> SlothNLFormIntegrator<VARS>::coefficient_integrals(
+    std::vector<Coefficient>& coefficients, const mfem::Array<const mfem::FiniteElement*>& el,
+    mfem::ElementTransformation& Tr, const mfem::Array<const mfem::Vector*>& elfun) {
+  MFEM_VERIFY(same_finite_elements(el),
+              "Error: integrals of coefficients: the variables must share the same finite "
+              "element.");
+  const mfem::FiniteElement& fe = *el[0];
+  const mfem::IntegrationRule& ir = this->integration_rule(fe, Tr);
+  // Tables of prepare_element_values: values of the assembly, not valid here
+  this->ipv_ir_ = nullptr;
+  this->ipv_element_ = -1;
+
+  std::vector<double> integrals(coefficients.size(), 0.);
+  for (std::size_t c = 0; c < coefficients.size(); ++c) {
+    this->eval_coefficient_at_points(coefficients[c], 0, CoefValue, fe, Tr, ir, elfun,
+                                     this->aux_gf_, this->ci_values_, ValuesAt::Current);
+    for (int q = 0; q < ir.GetNPoints(); ++q) {
+      const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+      Tr.SetIntPoint(&ip);
+      double weight = ip.weight * Tr.Weight();
+      if (this->isAxisymmetric()) {
+        weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
+      }
+      integrals[c] += this->ci_values_.value(q) * weight;
+    }
+  }
+  return integrals;
+}
+
+/**
  * @brief Energies of the system with a FreeEnergy f(u) and, if given, a GradientEnergy g(grad u)
  * (see system_energies)
  */

@@ -1,0 +1,69 @@
+[
+    {
+        "expression": "mbar * ( Sum(eta[i]*eta[i]*eta[i]*eta[i]/4.0 - eta[i]*eta[i]/2.0, (i, 1, 3)) + g_ab*(eta1*eta1*eta2*eta2 + eta1*eta1*eta3*eta3) + g_bb*eta2*eta2*eta3*eta3 + 0.25 ) + (eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps) * ( -0.5*mu*mu/(Va*Va*ka) - mu*ca/Va ) + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps) * ( -0.5*mu*mu/(Va*Va*kb) - mu*cb/Va )",
+        "constants": "(mbar:1.0),(g_ab:4.5),(g_bb:1.5),(Va:1.0),(ka:10.0),(kb:10.0),(ca:0.1),(cb:0.9),(eps:1.0e-12)",
+        "variables": "eta(1..3)",
+        "auxiliary_variables": "mu",
+        "class_name": "GrandPotentialAagesen2018",
+        "outputfile": "FissionGasCoefficients"
+    },
+    {
+        "expression": "0.5*sdot(eta(1..3))",
+        "variables": "eta(1..3)",
+        "class_name": "GradEnergyAagesen2018",
+        "outputfile": "FissionGasCoefficients",
+        "gradient": true
+    },
+    {
+        "expression": "(eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*ka) + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*kb)",
+        "constants": "(Va:1.0),(ka:10.0),(kb:10.0),(ca:0.1),(cb:0.9),(eps:1.0e-12)",
+        "variables": "mu",
+        "auxiliary_variables": "eta(1..3)",
+        "class_name": "SusceptibilityAagesen2018",
+        "outputfile": "FissionGasCoefficients"
+    },
+    {
+        "expression": "( (eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*ka) + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*kb) )*mu + ( (eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)*ca + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)*cb )/Va",
+        "constants": "(Va:1.0),(ka:10.0),(kb:10.0),(ca:0.1),(cb:0.9),(eps:1.0e-12)",
+        "variables": "mu",
+        "auxiliary_variables": "eta(1..3)",
+        "class_name": "DensityAagesen2018",
+        "outputfile": "FissionGasCoefficients"
+    },
+    {
+        "expression": "(eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)",
+        "constants": "(eps:1.0e-12)",
+        "variables": "mu",
+        "auxiliary_variables": "eta(1..3)",
+        "class_name": "ParticleFraction",
+        "outputfile": "FissionGasCoefficients"
+    },
+    {
+        "expression": "mbar * ( Sum(eta[i]*eta[i]*eta[i]*eta[i]/4.0 - eta[i]*eta[i]/2.0, (i, 1, 3)) + g_ab*(eta1*eta1*eta2*eta2 + eta1*eta1*eta3*eta3) + g_bb*eta2*eta2*eta3*eta3 + 0.25 ) + (eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps) * ( -0.5*mu*mu/(Va*Va*ka) - mu*ca/Va ) + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps) * ( -0.5*mu*mu/(Va*Va*kb) - mu*cb/Va )",
+        "constants": "(mbar:1.0),(g_ab:4.5),(g_bb:1.5),(Va:1.0),(ka:10.0),(kb:10.0),(ca:0.1),(cb:0.9),(eps:1.0e-12)",
+        "variables": "eta(1..3),mu",
+        "class_name": "GrandPotentialMonoAagesen2018",
+        "outputfile": "FissionGasCoefficients"
+    },
+    {
+        "expression": "(eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*ka) + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*kb)",
+        "constants": "(Va:1.0),(ka:10.0),(kb:10.0),(ca:0.1),(cb:0.9),(eps:1.0e-12)",
+        "variables": "eta(1..3),mu",
+        "class_name": "SusceptibilityMonoAagesen2018",
+        "outputfile": "FissionGasCoefficients"
+    },
+    {
+        "expression": "(eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)",
+        "constants": "(eps:1.0e-12)",
+        "variables": "eta(1..3),mu",
+        "class_name": "ParticleFractionMono",
+        "outputfile": "FissionGasCoefficients"
+    },
+    {
+        "expression": "( (eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*ka) + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*kb) )*mu + ( (eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)*ca + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)*cb )/Va",
+        "constants": "(Va:1.0),(ka:10.0),(kb:10.0),(ca:0.1),(cb:0.9),(eps:1.0e-12)",
+        "variables": "eta(1..3),mu",
+        "class_name": "DensityMonoAagesen2018",
+        "outputfile": "FissionGasCoefficients"
+    }
+]

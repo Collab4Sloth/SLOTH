@@ -1,0 +1,14 @@
+# Aagesen et al., Phys. Rev. E 98, 023309 (2018), Sec. III.A morphology verification.
+execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoefficient.py -r -f ${CMAKE_CURRENT_SOURCE_DIR}/coefficients.json
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+# Short run. The 2018 case uses model units: r = 10, 40 x 40 domain, dx = 0.5, kappa = m = 1,
+# gamma_ab = 4.5, gamma_bb = 1.5.
+create_test("FissionGas2Dtest0gp" "FissionGas2Dtest0gp" FALSE "2D FISSIONGAS" 2 -t 10 -dt 1)
+fissiongas_clean_saves("FissionGas2Dtest0gp")
+
+# Dihedral angle and Young relations (python3 dihedral_angle.py in the build directory, after a
+# run long enough to reach equilibrium, e.g. the default -t 100): not registered with CTest, the
+# short run above is far from equilibrium.
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/dihedral_angle.py ${CMAKE_CURRENT_BINARY_DIR}/dihedral_angle.py
+    COPYONLY)
