@@ -12,10 +12,10 @@ fissiongas_clean_saves("${CURRENT_EXE}")
 # Order parameters: bubble integral and average. AMR makes the mesh non-bit-reproducible,
 # so compare at a looser tolerance than the fixed-mesh references.
 create_col_comparison("Compare${CURRENT_EXE}" "op_time_specialized.csv"
-    "Saves/KimVoroAMR/OrderParameters_time_specialized.csv" "3;4" relativeEpsilon 1e-4 FALSE
+    "Saves/KimVoroAMR/OrderParameters_time_specialized.csv" "2;3;4" relativeEpsilon 1e-4 FALSE
     "${CURRENT_EXE}" "2D FISSIONGAS")
 
 # Gas chemical potential and inventory: iterative solves are not bit-reproducible under AMR.
 create_col_comparison("Compare${CURRENT_EXE}Gas" "mug_time_specialized.csv"
-    "Saves/KimVoroAMR/MuGas_time_specialized.csv" "3;5" relativeEpsilon 1e-2 FALSE
+    "Saves/KimVoroAMR/MuGas_time_specialized.csv" "2;5" relativeEpsilon 1e-2 FALSE
     "${CURRENT_EXE}" "2D FISSIONGAS")

@@ -20,11 +20,11 @@ if(NB_CORES GREATER_EQUAL 12)
 
     # Compare the bubble fraction with a relative tolerance of 0.01%.
     create_col_comparison("Compare${CURRENT_EXE}" "op_time_specialized.csv"
-        "Saves/Hex3D/OrderParameters_time_specialized.csv" "3;4" relativeEpsilon 1e-4 FALSE
+        "Saves/Hex3D/OrderParameters_time_specialized.csv" "2;3;4" relativeEpsilon 1e-4 FALSE
         "${CURRENT_EXE}" "3D FISSIONGAS")
 
     create_col_comparison("Compare${CURRENT_EXE}Gas" "mug_time_specialized.csv"
-        "Saves/Hex3D/MuGas_time_specialized.csv" "3;5" relativeEpsilon 1e-2 FALSE
+        "Saves/Hex3D/MuGas_time_specialized.csv" "2;5" relativeEpsilon 1e-2 FALSE
         "${CURRENT_EXE}" "3D FISSIONGAS")
 else()
     message(STATUS "${CURRENT_EXE}: run skipped (needs >= 12 cores; this machine has ${NB_CORES})")
