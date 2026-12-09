@@ -204,7 +204,9 @@ int main(int argc, char* argv[]) {
     std::vector<SPA*> mono_spatials{&spatial, &spatial, &spatial, &spatial};
     OPE oper(mono_spatials, {"AllenCahn"}, Parameters(Parameter("species_number", 1)),
              TimeScheme::EulerImplicit, "GrandPotentialTimeDerivative");
-    oper.overload_nl_solver(NLSolverType::NEWTON, newton);
+    // Round-off floor of the mu rows (u = u_old + dt k): stop on the Newton correction
+    oper.overload_nl_solver(NLSolverType::NEWTON, newton + Parameter("abs_tol", 1.e-14) +
+                                                      Parameter("round_off_control", true));
     // Indefinite system (convex in eta, concave in mu): GMRES with BoomerAMG
     oper.overload_solver(HypreSolverType::HYPRE_GMRES,
                          Parameters(Parameter("print_level", -1), Parameter("iter_max", 10000),

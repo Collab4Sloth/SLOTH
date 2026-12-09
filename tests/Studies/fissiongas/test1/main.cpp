@@ -188,11 +188,13 @@ int main(int argc, char* argv[]) {
     const std::vector<SPA*> mono_spatials(5, &spatial);
     OPE oper(mono_spatials, {"AllenCahn", "SourceTerm"}, Parameters(Parameter("species_number", 2)),
              TimeScheme::EulerImplicit, "GrandPotentialTimeDerivative");
-    // Absolute tolerance above the round-off floor of the residual (~1e-11): the species rows hold
-    // (rho(u) - rho(u_old)) / dt with rho ~ c_eq / Va, integrated on elements of ~2.6e4 nm2
+    // The species rows hold (rho(u) - rho(u_old)) / dt with rho ~ c_eq / Va: the residual has a
+    // round-off floor (~1e-11 at dt = 10, ~1e-10 at dt = 1) above abs_tol. Stop when the residual
+    // stagnates below 1e-6 ||r_0|| (round_off_control, see NewtonRoundOffController)
     const auto newton_mono = Parameters(
         Parameter("description", "Newton solver"), Parameter("print_level", verbose ? 1 : -1),
-        Parameter("iter_max", 100), Parameter("rel_tol", 1.e-10), Parameter("abs_tol", 1.e-10));
+        Parameter("iter_max", 100), Parameter("rel_tol", 1.e-10), Parameter("abs_tol", 1.e-14),
+        Parameter("round_off_control", true));
     oper.overload_nl_solver(NLSolverType::NEWTON, newton_mono);
     // Indefinite system (convex in eta, concave in mu): GMRES with BoomerAMG
     oper.overload_solver(HypreSolverType::HYPRE_GMRES);

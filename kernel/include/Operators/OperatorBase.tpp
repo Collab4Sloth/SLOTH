@@ -603,6 +603,25 @@ void OperatorBase<T, DIM>::SetNewtonAlgorithm(mfem::Operator* oper) {
                    this->precond_, this->precond_params_, *oper);
   this->newton_solver_.reset();
   this->newton_solver_ = this->rhs_solver_->get_nl_solver();
+
+  // Optional stop at the round-off floor of u = u_old + dt k (time-dependent operators: the step
+  // data are given in ImplicitSolve)
+  this->round_off_controller_.reset();
+  if (this->nl_solver_params_.template get_param_value_or_default<bool>("round_off_control",
+                                                                        false)) {
+    const double factor = this->nl_solver_params_.template get_param_value_or_default<double>(
+        "round_off_factor", 100.);
+    const double residual_ratio =
+        this->nl_solver_params_.template get_param_value_or_default<double>(
+            "round_off_residual_ratio", 1.e-6);
+    const double stagnation = this->nl_solver_params_.template get_param_value_or_default<double>(
+        "round_off_stagnation", 0.5);
+    const bool print =
+        this->nl_solver_params_.template get_param_value_or_default<bool>("round_off_print", false);
+    this->round_off_controller_ = std::make_shared<NewtonRoundOffController>(
+        this->block_trueOffsets_, factor, residual_ratio, stagnation, print);
+    this->newton_solver_->SetController(*this->round_off_controller_);
+  }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -842,8 +861,8 @@ void OperatorBase<T, DIM>::ComputeCoefficientIntegrals(const int& it, const doub
       elfun[ib] = &el_dofs[b];
     }
     mfem::ElementTransformation* Tr = this->fes_[0]->GetElementTransformation(e);
-    const std::vector<double> element = evaluator.coefficient_integrals(coefficients, el, *Tr,
-                                                                        elfun);
+    const std::vector<double> element =
+        evaluator.coefficient_integrals(coefficients, el, *Tr, elfun);
     for (std::size_t c = 0; c < coefficients.size(); ++c) local[c] += element[c];
   }
 
@@ -852,8 +871,8 @@ void OperatorBase<T, DIM>::ComputeCoefficientIntegrals(const int& it, const doub
                 mfem::MPITypeMap<mfem::real_t>::mpi_type, MPI_SUM, MPI_COMM_WORLD);
   for (std::size_t c = 0; c < coefficients.size(); ++c) {
     this->time_specialized_.emplace(
-        IterationKey(it, dt, t), SpecializedValue(coefficients[c].get_name() + "_integral[-]",
-                                                  global[c]));
+        IterationKey(it, dt, t),
+        SpecializedValue(coefficients[c].get_name() + "_integral[-]", global[c]));
   }
 }
 
