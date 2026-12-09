@@ -233,19 +233,34 @@ void PostProcessing<T, DC, DIM>::save_variables(Variables<T, DIM>& vars, const i
   this->save_restart_files(vars, iter);
 }
 
-
-
 template <class T, class DC, int DIM>
 void PostProcessing<T, DC, DIM>::save_restart_files(Variables<T, DIM>& vars, const int& iter) {
   if (std::ranges::find(this->iterations_list_save_gf_, iter) ==
       this->iterations_list_save_gf_.end()) {
     return;
   }
-  std::map<std::string, mfem::ParGridFunction*> map_var = vars.get_map_gridfunction();
   std::filesystem::path output_dir_path(this->gf_folder_path_);
+  // Current level: <name>_<iter>.gf.<rank>
+  std::map<std::string, mfem::ParGridFunction*> map_var = vars.get_map_gridfunction();
   for (auto& [name, gf_ptr] : map_var) {
     std::filesystem::path filename = name + "_" + std::to_string(iter) + ".gf";
     gf_ptr->Save((output_dir_path / filename).string().c_str(), 16);
+  }
+  // Previous level: <name>_old_<iter>.gf.<rank>
+  for (auto& [old_name, gf_ptr] : this->get_old_fields(vars)) {
+    std::filesystem::path filename = old_name + "_" + std::to_string(iter) + ".gf";
+    gf_ptr->Save((output_dir_path / filename).string().c_str(), 16);
+  }
+  // Parallel mesh (AMR hierarchy + partition): mesh_<iter>.<rank>
+  if (vars.get_variables_number() > 0) {
+    mfem::ParMesh* pmesh = vars[0].get_fespace()->GetParMesh();
+    const std::string mesh_base =
+        (output_dir_path / ("mesh_" + std::to_string(iter) + ".")).string();
+    std::ofstream mesh_out(mfem::MakeParFilename(mesh_base, mfem::Mpi::WorldRank()));
+    MFEM_VERIFY(mesh_out.good(), "PostProcessing::save_restart_files: cannot write the mesh in "
+                                     << mesh_base << "*");
+    mesh_out.precision(16);
+    pmesh->ParPrint(mesh_out);
   }
 }
 

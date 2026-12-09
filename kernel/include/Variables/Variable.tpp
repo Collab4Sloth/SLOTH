@@ -887,6 +887,34 @@ mfem::Vector Variable<T, DIM>::get_second_to_last() const {
   return std::prev(std::prev(this->map_of_unk_.end()))->second;
 }
 
+template <class T, int DIM>
+void Variable<T, DIM>::setPreviousLevelFromFile(
+    mfem::ParMesh* pmesh, const std::tuple<std::string, std::string>& input_file_dir) {
+  auto [input_file, input_dir] = input_file_dir;
+  std::ostringstream oss;
+  oss << std::setfill('0') << std::setw(6) << mfem::Mpi::WorldRank();
+  const std::filesystem::path inputfile_rank =
+      std::filesystem::path(input_dir) / (input_file + "." + oss.str());
+
+  std::ifstream file_stream(inputfile_rank);
+  if (!file_stream.is_open()) {
+    SlothInfo::verbose("Variable ", this->variable_name_, ": previous time level file ",
+                       inputfile_rank.string(),
+                       " not found, the previous level is set to the current one.");
+    return;
+  }
+  mfem::GridFunction file_gf(pmesh, file_stream);
+  mfem::ParGridFunction old_gf(this->fespace_);
+  MFEM_VERIFY(file_gf.Size() == old_gf.Size(),
+              "Variable::setPreviousLevelFromFile: size mismatch for "
+                  << this->variable_name_ << " (file " << file_gf.Size() << ", mesh "
+                  << old_gf.Size() << "). The mesh must be the one saved with the restart files.");
+  old_gf = file_gf;
+  mfem::Vector old_true(this->unk_.Size());
+  old_gf.GetTrueDofs(old_true);
+  std::prev(std::prev(this->map_of_unk_.end()))->second = old_true;
+}
+
 /**
  * @brief Return the last term of the saved variables
  *

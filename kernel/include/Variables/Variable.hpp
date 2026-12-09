@@ -204,6 +204,8 @@ class Variable {
 
   mfem::Vector get_last() const;
   mfem::Vector get_second_to_last() const;
+  void setPreviousLevelFromFile(mfem::ParMesh* pmesh,
+                                const std::tuple<std::string, std::string>& input_file_dir);
   std::string getVariableName() const;
   std::vector<std::string> get_additional_variable_info() const;
   // std::shared_ptr<AnalyticalFunctions<DIM>> getInitialCondition();
