@@ -25,53 +25,64 @@
  *
  */
 #pragma once
-#include <algorithm>
+#include <cstddef>
 #include <list>
-#include <memory>
 #include <span>
-#include <string>
-#include <tuple>
-#include <utility>
 #include <vector>
 
-#include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
-#include "MAToolsProfiling/MATimersAPI.hxx"
-#include "Parameters/Parameter.hpp"
 #include "Parameters/Parameters.hpp"
-#include "Utils/Utils.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 /**
- * @brief Phase-change contribution to a conservation equation written in chemical potential (for grand potential formalism).
+ * @brief Phase-change contribution to a conservation equation written in chemical potential
+ * (grand potential formalism).
  *
- * The variation of the density at a given order parameter @f$ \mu @f$,
- * @f[
- *   \sum_{\alpha i} \frac{\partial \rho}{\partial \eta_{\alpha i}}
- *                   \frac{\partial \eta_{\alpha i}}{\partial t}
- * @f]
- * is assembled here by finite difference of the density coefficient between the current and the
- * previous values of the auxiliary variables, at frozen solved variable:
- * @f[
- *   \frac{\rho(\mu^{n+1},\eta^{n+1}) - \rho(\mu^{n+1},\eta^{n})}{\Delta t}.
- * @f]
+ * For each block i, with the density rho_i (coefficient of type Density, ID 0) and the auxiliary
+ * variables eta (order parameters):
+ *   R_i  = ( [rho_i(u, eta^{n+1}) - rho_i(u, eta^n)] / dt, psi_i )
+ *   J_ij = ( [d rho_i/du_j(u, eta^{n+1}) - d rho_i/du_j(u, eta^n)] / dt phi_j, psi_i )
+ * dt being the physical time step.
  *
- * @remark The density coefficient is of type GlossaryType::DefectDensity.
+ * u is selected by the scheme of the density coefficient (see SlothNLFormIntegrator::
+ * eval_coefficient): u^{n+1} if implicit, u^n if explicit. With an explicit density, the sum of
+ * this term and of the time derivative chi(eta^{n+1}) (u^{n+1} - u^n) / dt reduces, for a density
+ * linear in u (rho = chi(eta) u + c(eta)), to [rho(u^{n+1}, eta^{n+1}) - rho(u^n, eta^n)] / dt:
+ * the species inventory is conserved exactly. The Jacobian is then zero and is not assembled.
  *
- * @tparam VARS Template parameter defining the variables used
- *              in the integrator.
+ * @remark The auxiliary variables must be the same at both time levels (same number and order).
+ *
+ * @tparam VARS Template parameter defining the variables used in the integrator.
  */
 template <class VARS>
 class PhaseChangeSourceNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
  private:
-  std::list<GlossaryType> expected_list_{GlossaryType::DefectDensity};
-  mfem::Vector Psi;
+  std::list<GlossaryType> expected_list_{GlossaryType::Density};
+
+  // Work arrays reused across elements and integration points
+  std::vector<mfem::Vector> shape_;       ///< shape functions of each block at ip
+  std::vector<mfem::Vector> u_old_dofs_;  ///< local dofs of u_old for each block
+  std::vector<double> u_values_;          ///< [u_0..u_{n-1}, u_old_0..u_old_{n-1}] at ip
+  std::vector<double> aux_values_;        ///< [aux^{n+1}, aux^n] at ip
+
+  void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
+                       mfem::ElementTransformation& Tr);
+
+  double evaluate_at_ip(const mfem::Array<const mfem::FiniteElement*>& el,
+                        const mfem::Array<const mfem::Vector*>& elfun,
+                        mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
+
+  static const mfem::IntegrationRule& get_integration_rule(
+      const mfem::Array<const mfem::FiniteElement*>& el, const mfem::ElementTransformation& Tr);
 
  protected:
-  Coefficients density;
+  Coefficients density_;              ///< one density per block (positional)
+  std::vector<bool> has_derivative_;  ///< per block: d rho/du may be non-zero
+  bool any_derivative_{false};        ///< at least one block has a non-zero Jacobian
+  std::size_t nb_aux_{0};             ///< number of auxiliary variables at one time level
 
+  /// Auxiliary fields at the current then at the previous time step: [aux^{n+1}, aux^n]
   std::vector<mfem::ParGridFunction> vaux_gf_;
-  std::vector<mfem::ParGridFunction> vaux_old_gf_;
 
   void get_coefficients() override;
 
@@ -79,7 +90,8 @@ class PhaseChangeSourceNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
                                 const std::span<const double>& aux_values,
                                 const std::span<const double>& aux_old_values);
 
-  virtual double get_rate_derivative_at_ip(unsigned int blk, const std::span<const double>& values,
+  virtual double get_rate_derivative_at_ip(unsigned int blk, unsigned int jblk,
+                                           const std::span<const double>& values,
                                            const std::span<const double>& aux_values,
                                            const std::span<const double>& aux_old_values);
 

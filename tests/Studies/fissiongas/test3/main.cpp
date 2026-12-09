@@ -36,7 +36,7 @@
  *
  * Lengths are in nm, time is in 0.1 s, and energy density is in 64e9 J/m3.
  * The Aagesen parameters use a single curvature of 2.57e9 J/m3 for both
- * species and phases in this case. See coefficients.json.
+ * species and phases in this case. See generate_coefficients.py (preset aagesen).
  *
  * Copyright CEA (c) 2026
  *
@@ -58,6 +58,7 @@
 #include <utility>
 #include <vector>
 
+#include "../common/FissionGasModel.hpp"
 #include "./FissionGasCoefficients.hpp"
 #include "AnalyticalFunctions/AnalyticalFunctions.hpp"
 #include "Coefficients/Coefficient.hpp"
@@ -72,38 +73,17 @@
 constexpr int NB_GRAINS = 4;
 constexpr int NB_OPS = NB_GRAINS + 1;  // grains + bubble
 
-struct TestParameters {
-  double control_initial_time = 0.;
-  double control_final_time = 1.e6;
-  // dt = dt_ratio * t, bounded by dt_min and dt_max.
-  double control_dt_ratio = 1.e-2;
-  double control_dt_min = 1.;
-  double control_dt_max = 4.e3;
+// Run options common to the fission-gas cases (../common/FissionGasRun.hpp) and options of
+// this case.
+struct TestParameters : FissionGasRunParameters {
+  TestParameters() : FissionGasRunParameters(/*final_time=*/1.e6, /*dt_max=*/4.e3) {}
+
   // Initial bubbles of Section 3.1 of the paper: nGB grain-face bubbles placed randomly with
   // NGB = 20/um2 (nGB = 23 for AGB = 1.164 um2), two bubbles on each of the eight triple lines
   // (lTJ = Lz/2 = 0.14 um), all spheres of radius 44 nm.
   int control_nb_gb_bubbles = 23;
   int control_nb_tj_per_line = 2;
   double control_bubble_radius = 44.;
-  // Scaling applied to both production rates (0 isolates the conservation properties).
-  double control_source_factor = 1.;
-  // Semi-implicit treatment of the products of order parameters.
-  bool control_semi_implicit = true;
-  // Levels of uniform refinement of the mesh.
-  int control_refinement_level = 0;
-  // AMR on the order-parameter problem (the bubble/grain-boundary problem).
-  double error_el_amr = 1e-4;
-  int max_level_amr = 2;
-  bool control_amr = true;
-  // Solver diagnostics and controls.
-  bool control_verbose = false;
-  int control_newton_iter = 100;
-  double control_newton_rtol = 1.e-10;
-  // Number of time steps between two saves of the fields.
-  int control_save_frequency = 50;
-  double control_dt_switch = 0.;
-  double control_diffusivity_factor = 1.;
-  double control_mobility_factor = 1.;
   // Mesh file, produced by generate_mesh.sh (per-grain physical volumes, periodic box).
   std::string control_mesh_file = "hex.msh";
   // Treat the mesh as periodic (needs a "Periodic" boundary flag).
@@ -122,61 +102,26 @@ struct TestParameters {
 };
 
 void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
-  args.AddOption(&p.control_initial_time, "-i", "--initial_time",
-                 "Initial time of the simulation.");
-  args.AddOption(&p.control_final_time, "-t", "--final_time", "Final time of the simulation.");
-  args.AddOption(&p.control_dt_ratio, "-dtr", "--time_step_ratio",
-                 "Ratio between the time-step and the current time.");
-  args.AddOption(&p.control_dt_min, "-dtmin", "--time_step_min", "Smallest time-step.");
-  args.AddOption(&p.control_dt_max, "-dtmax", "--time_step_max", "Largest time-step.");
+  add_run_options(args, p);
   args.AddOption(&p.control_nb_gb_bubbles, "-ngb", "--nb_gb_bubbles",
                  "Number of initial bubbles randomly placed on the grain faces.");
   args.AddOption(&p.control_nb_tj_per_line, "-ntj", "--nb_tj_per_line",
                  "Number of initial bubbles on each of the eight triple lines.");
   args.AddOption(&p.control_bubble_radius, "-r", "--bubble_radius",
                  "Initial radius of all bubbles.");
-  args.AddOption(&p.control_source_factor, "-sf", "--source_factor",
-                 "Scaling applied to the production rates of gas atoms and vacancies.");
-  args.AddOption(&p.control_semi_implicit, "-si", "--semi_implicit", "-fi", "--fully_implicit",
-                 "Treat the products of distinct order parameters semi-implicitly.");
-  args.AddOption(&p.control_refinement_level, "-l", "--refinement_level",
-                 "Number of levels of uniform refinement of the mesh.");
-  args.AddOption(&p.error_el_amr, "-erm_amr", "--error_max_amr", "Local AMR error threshold.");
-  args.AddOption(&p.max_level_amr, "-elm_amr", "--max_element_amr",
-                 "Maximum AMR refinement levels.");
-  args.AddOption(&p.control_amr, "-amr", "--amr", "-noamr", "--no_amr",
-                 "Enable AMR on the order-parameter problem.");
-  args.AddOption(&p.control_verbose, "-v", "--verbose", "-q", "--quiet",
-                 "Print the convergence history of the nonlinear solvers.");
-  args.AddOption(&p.control_newton_iter, "-nit", "--newton_iter",
-                 "Maximum number of iterations of the nonlinear solvers.");
-  args.AddOption(&p.control_newton_rtol, "-nrt", "--newton_rtol",
-                 "Relative tolerance of the nonlinear solvers.");
-  args.AddOption(&p.control_diffusivity_factor, "-df", "--diffusivity_factor",
-                 "Scaling applied to the diffusivity of both species.");
-  args.AddOption(&p.control_mobility_factor, "-lf", "--mobility_factor",
-                 "Scaling applied to the mobility of the order parameters.");
-  args.AddOption(&p.control_save_frequency, "-freq", "--save_frequency",
-                 "Number of time steps between two saves of the fields.");
-  args.AddOption(&p.control_dt_switch, "-dts", "--dt_switch",
-                 "Time past which the time step drops to its minimum (0 disables).");
   args.AddOption(&p.control_mesh_file, "-m", "--mesh_file",
                  "gmsh mesh of the hexagonal polycrystal (per-grain physical volumes, periodic).");
   args.AddOption(&p.control_periodic, "-p", "--periodic", "-np", "--no_periodic",
                  "Use periodic conditions (-np requires a nonperiodic mesh).");
-  args.AddOption(&p.control_lx, "-lx", "--box_lx", "Box size in x (periodic images of the bubbles).");
-  args.AddOption(&p.control_ly, "-ly", "--box_ly", "Box size in y (periodic images of the bubbles).");
-  args.AddOption(&p.control_lz, "-lz", "--box_lz", "Box size in z (periodic images of the bubbles).");
+  args.AddOption(&p.control_lx, "-lx", "--box_lx",
+                 "Box size in x (periodic images of the bubbles).");
+  args.AddOption(&p.control_ly, "-ly", "--box_ly",
+                 "Box size in y (periodic images of the bubbles).");
+  args.AddOption(&p.control_lz, "-lz", "--box_lz",
+                 "Box size in z (periodic images of the bubbles).");
   args.AddOption(&p.control_layout, "-layout", "--layout",
                  "Honeycomb layout of the mesh: center or corner (bubble placement).");
-
-  args.Parse();
-
-  if (!args.Good()) {
-    if (mfem::Mpi::WorldRank() == 0) args.PrintUsage(mfem::out);
-    std::exit(EXIT_FAILURE);
-  }
-  if (mfem::Mpi::WorldRank() == 0) args.PrintOptions(mfem::out);
+  parse_run_options(args);
 }
 
 /// Geometry of the ideal honeycomb (used for the initial bubbles, so that they lie exactly on
@@ -201,15 +146,11 @@ Honeycomb honeycomb(double lx, bool centered) {
   const double s3 = std::sqrt(3.);
   const double ly = 2. * s3 * h.a;
   if (centered) {
-    h.centers = {{{1.5 * h.a, s3 * h.a},
-                  {0., 1.5 * s3 * h.a},
-                  {1.5 * h.a, 0.},
-                  {0., 0.5 * s3 * h.a}}};
+    h.centers = {
+        {{1.5 * h.a, s3 * h.a}, {0., 1.5 * s3 * h.a}, {1.5 * h.a, 0.}, {0., 0.5 * s3 * h.a}}};
   } else {
-    h.centers = {{{0., 0.},
-                  {1.5 * h.a, 0.5 * s3 * h.a},
-                  {0., s3 * h.a},
-                  {1.5 * h.a, 1.5 * s3 * h.a}}};
+    h.centers = {
+        {{0., 0.}, {1.5 * h.a, 0.5 * s3 * h.a}, {0., s3 * h.a}, {1.5 * h.a, 1.5 * s3 * h.a}}};
   }
   int ne = 0;
   std::map<std::pair<long, long>, std::array<double, 2>> verts;
@@ -298,9 +239,9 @@ int main(int argc, char* argv[]) {
   spatial.get_mesh()->GetBoundingBox(lower, upper, 1);
   for (int axis = 0; axis < DIM; ++axis) {
     const double tolerance = 1.e-6 * periods[axis];
-    MFEM_VERIFY(std::abs(lower[axis]) <= tolerance &&
-                    std::abs(upper[axis] - periods[axis]) <= tolerance,
-                "The mesh must span [0, L] in each direction. Check -lx/-ly/-lz.");
+    MFEM_VERIFY(
+        std::abs(lower[axis]) <= tolerance && std::abs(upper[axis] - periods[axis]) <= tolerance,
+        "The mesh must span [0, L] in each direction. Check -lx/-ly/-lz.");
   }
   // The shared-mesh constructor does not inherit the periodic flag: pass it explicitly.
   SPA spatial_muv(spatial.get_mesh(), order_fe, periodic);
@@ -329,45 +270,19 @@ int main(int argc, char* argv[]) {
   // ###########################################
   //            Physical models               //
   // ###########################################
-  // Aagesen et al. (2019), Table 1, with the common curvature in coefficients.json.
+  // Aagesen et al. (2019), Table 1, with the common curvature of generate_coefficients.py.
   const double kappa = 0.52734375;                                  // (3/4) sigma_mm l_int
   const double mobility_value = 0.1 * p.control_mobility_factor;    // L = 1.56e-11 m3/(J s)
   const double diffusivity = 1.e-2 * p.control_diffusivity_factor;  // D_g = D_v = 0.1 nm2/s
   const double source_gas = 2.35e-10 * p.control_source_factor;     // s_g^0
   const double source_vac = 2.35e-9 * p.control_source_factor;      // s_v^0 = 10 s_g^0
 
-  // Free energy for the four grains and the bubble order parameter.
-  Coefficient op_energy =
-      p.control_semi_implicit
-          ? Coefficient(Glossary::FreeEnergy, Scheme::SemiImplicit, FgFreeEnergySI())
-          : Coefficient(Glossary::FreeEnergy, Scheme::Implicit, FgFreeEnergy());
-  Coefficient op_grad_energy(Glossary::GradEnergy, Scheme::Implicit, FgGradEnergy());
-  Coefficient op_capillary(Glossary::Capillary, kappa);
-  Coefficient op_mobility(Glossary::Mobility, mobility_value);
-  Coefficients op_coef(op_energy, op_capillary, op_mobility, op_grad_energy);
-
-  // The phase-weighted susceptibility and production terms use all four grain fields.
-  Coefficient muv_unit(Glossary::Concentration, 1.0);
-  Coefficient muv_chi(Glossary::Cp, Scheme::Implicit, FgSusceptibility());
-  Coefficient muv_cond(Glossary::Conductivity, Scheme::Implicit, FgSusceptibility(diffusivity));
-  Coefficient muv_density(Glossary::DefectDensity, Scheme::Explicit, FgDensityVac());
-  Coefficient muv_source(Glossary::Source, Scheme::Implicit, FgMatrixFraction(source_vac));
-  Coefficient muv_total(Glossary::FreeEnergy, Scheme::Implicit, FgDensityVac());
-  Coefficients muv_coef(muv_unit, muv_chi, muv_cond, muv_density, muv_source, muv_total);
-
-  Coefficient mug_unit(Glossary::Concentration, 1.0);
-  Coefficient mug_chi(Glossary::Cp, Scheme::Implicit, FgSusceptibility());
-  Coefficient mug_cond(Glossary::Conductivity, Scheme::Implicit, FgSusceptibility(diffusivity));
-  Coefficient mug_density(Glossary::DefectDensity, Scheme::Explicit, FgDensityGas());
-  Coefficient mug_source(Glossary::Source, Scheme::Implicit, FgMatrixFraction(source_gas));
-  Coefficient mug_total(Glossary::FreeEnergy, Scheme::Implicit, FgDensityGas());
-  Coefficients mug_coef(mug_unit, mug_chi, mug_cond, mug_density, mug_source, mug_total);
-
-  // post processing
-  Coefficient switch_bbl(Glossary::PhaseField, Scheme::Implicit, SwitchingFunctionBubble());
-  switch_bbl.set_name("h_b");
-  Coefficient switch_mat(Glossary::PhaseField, Scheme::Implicit, FgMatrixFraction());
-  switch_mat.set_name("h_m");
+  // Order parameters (same coefficients for every grain and for the bubble) and chemical
+  // potentials of the vacancies and of the gas atoms (../common/FissionGasModel.hpp).
+  const Coefficients op_coef =
+      order_parameter_coefficients(p.control_semi_implicit, kappa, mobility_value);
+  const Coefficients muv_coef = species_coefficients<FgDensityVac>(diffusivity, source_vac);
+  const Coefficients mug_coef = species_coefficients<FgDensityGas>(diffusivity, source_gas);
 
   // ####################
   //     variables     //
@@ -406,7 +321,8 @@ int main(int argc, char* argv[]) {
     for (int k = 0; k < p.control_nb_tj_per_line; k++) {
       const double z = (k + 0.5) * Lz / p.control_nb_tj_per_line;
       const Point center{xy[0], xy[1], z};
-      MFEM_VERIFY(!overlaps(center), "Triple-line bubbles overlap; decrease their count or radius.");
+      MFEM_VERIFY(!overlaps(center),
+                  "Triple-line bubbles overlap; decrease their count or radius.");
       bubbles.push_back(center);
     }
   }
@@ -415,7 +331,7 @@ int main(int argc, char* argv[]) {
   // two hexagons), no overlap (centres at least 2r apart, periodic images included). Fixed
   // seed: identical on every rank and between runs.
   const double gb_area = 12. * hc.a * Lz;  // = 2 sqrt(3) * 1.2 um * Lz
-  std::mt19937 rng(2019u);  // fixed seed for a reproducible initial condition
+  std::mt19937 rng(2019u);                 // fixed seed for a reproducible initial condition
   std::uniform_real_distribution<double> unif(0., 1.);
   for (int k = 0; k < p.control_nb_gb_bubbles; k++) {
     const auto before = bubbles.size();
@@ -439,10 +355,10 @@ int main(int argc, char* argv[]) {
   }
   if (mfem::Mpi::WorldRank() == 0) {
     std::cout << "Hexagonal cell " << mesh_file << ": " << NB_GRAINS << " grains, 12 grain faces"
-              << " (AGB = " << gb_area << " nm2), " << hc.triple_lines.size()
-              << " triple lines, " << p.control_nb_gb_bubbles
-              << " random grain-face bubbles (NGB = "
-              << 1.e6 * p.control_nb_gb_bubbles / gb_area << "/um2) and " << nb_tj
+              << " (AGB = " << gb_area << " nm2), " << hc.triple_lines.size() << " triple lines, "
+              << p.control_nb_gb_bubbles
+              << " random grain-face bubbles (NGB = " << 1.e6 * p.control_nb_gb_bubbles / gb_area
+              << "/um2) and " << nb_tj
               << " triple-line bubbles (NTJ = " << 1.e3 * p.control_nb_tj_per_line / Lz
               << "/um), radius " << radius << " nm, on a " << Lx << " x " << Ly << " x " << Lz
               << (periodic ? " nm periodic box" : " nm box") << std::endl;
@@ -478,12 +394,13 @@ int main(int argc, char* argv[]) {
     auto bcs = BoundaryConditions<FECollection, DIM>(s, boundaries);
     const std::string name = "eta_g" + std::to_string(i);
     const std::set<std::string> attr = {"grain_" + std::to_string(i)};
-    op_vars.add(VAR(s, bcs, name, Glossary::PhaseField, 2, AnalyticalFunctions<DIM>(ic_grain), attr));
+    op_vars.add(
+        VAR(s, bcs, name, Glossary::PhaseField, 2, AnalyticalFunctions<DIM>(ic_grain), attr));
     op_vars.get_variable(name).set_additional_information("eta");
     op_spatials.push_back(s);
   }
-  auto op_vb = VAR(&spatial, op_bcs, "eta_b", Glossary::PhaseField, 2,
-                   AnalyticalFunctions<DIM>(ic_bubble));
+  auto op_vb =
+      VAR(&spatial, op_bcs, "eta_b", Glossary::PhaseField, 2, AnalyticalFunctions<DIM>(ic_bubble));
   op_vb.set_additional_information("eta");
   op_vars.add(op_vb);
   op_spatials.push_back(&spatial);
@@ -501,32 +418,17 @@ int main(int argc, char* argv[]) {
   mug_v.set_additional_information("mu");
   auto mug_vars = VARS(mug_v);
 
-  // Refine around the Allen–Cahn fields; the chemical potentials share the mesh.
-  mfem::ConstantCoefficient unit_diffusion(1.);
-  mfem::DiffusionIntegrator amr_diffusion(unit_diffusion);
-  SlothErrorEstimators estimator(ErrorEstimatorType::KELLY, &amr_diffusion);
+  // Kelly AMR driven by the Allen–Cahn fields; the chemical potentials share the mesh. The
+  // coupling applies the pre-refinement (max_preref_cycles) to the initial condition, and the
+  // reprojection resets the whole time history.
+  mfem::ConstantCoefficient amr_coef{1.0};
+  mfem::DiffusionIntegrator amr_integ{amr_coef};
+  SlothErrorEstimators estimator(ErrorEstimatorType::KELLY, &amr_integ);
   MultiVariableMaxAMR<VARS> amr(*spatial.get_mesh(), spatial.is_nc_simplices());
-  if (p.control_amr) {
-    const auto set_amr_criteria = [&](int initial_cycles) {
-      amr.SetCriteria(&estimator, Parameters(Parameter("max_elem_error", p.error_el_amr),
-                                             Parameter("amr_max_level", p.max_level_amr),
-                                             Parameter("max_preref_cycles", initial_cycles),
-                                             Parameter("nc_limit", 0)));
-    };
-    set_amr_criteria(3);
-    amr.InitialRefine(op_vars, {&muv_vars, &mug_vars});
-    // Pre-refinement reprojects the initial fields. Fill both history slots
-    // from that projection so it cannot appear as a phase-change source.
-    for (auto* vars : {&op_vars, &muv_vars, &mug_vars}) {
-      for (std::size_t i = 0; i < vars->get_variables_number(); ++i) {
-        auto& var = (*vars)[i];
-        const auto initial = var.get_unknown();
-        var.update(initial);
-        var.update(initial);
-      }
-    }
-    set_amr_criteria(0);  // The coupling will only refine during time stepping.
-  }
+  amr.SetCriteria(&estimator,
+                  Parameters(Parameter("max_elem_error", p.error_el_amr),
+                             Parameter("amr_max_level", p.max_level_amr),
+                             Parameter("max_preref_cycles", 3), Parameter("nc_limit", 0)));
 
   // ###########################################
   //      Post-processing                     //
@@ -549,32 +451,19 @@ int main(int argc, char* argv[]) {
   // ####################
   //     operators     //
   // ####################
-  auto newton_params =
-      Parameters(Parameter("description", "Newton solver "),
-                 Parameter("print_level", p.control_verbose ? 1 : -1),
-                 Parameter("iter_max", p.control_newton_iter),
-                 Parameter("rel_tol", p.control_newton_rtol), Parameter("abs_tol", 1.e-14));
-
-  auto lin_params = Parameters(Parameter("print_level", p.control_verbose ? 3 : -1),
-                               Parameter("iter_max", 10000));
   OPE op_oper(op_spatials, {"AllenCahn"}, TimeScheme::EulerImplicit, "TimeDerivative");
-  op_oper.overload_nl_solver(NLSolverType::NEWTON, newton_params);
-  op_oper.overload_solver(HypreSolverType::HYPRE_GMRES, lin_params);
-  op_oper.overload_preconditioner(HyprePreconditionerType::HYPRE_ILU);
+  set_solvers(op_oper, p);
 
+  // Chemical potentials: diffusion, phase change and production (see species_coefficients).
   std::vector<SPA*> mu_spatials{&spatial_muv};
-  OPE muv_oper(mu_spatials, {"Fourier", "PhaseChangeSource", "MassSource"},
-               TimeScheme::EulerImplicit, "HeatTimeDerivative");
-  muv_oper.overload_nl_solver(NLSolverType::NEWTON, newton_params);
-  muv_oper.overload_solver(HypreSolverType::HYPRE_GMRES, lin_params);
-  muv_oper.overload_preconditioner(HyprePreconditionerType::HYPRE_ILU);
+  OPE muv_oper(mu_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
+               TimeScheme::EulerImplicit, "MassTimeDerivative");
+  set_solvers(muv_oper, p);
 
   std::vector<SPA*> mug_spatials{&spatial_mug};
-  OPE mug_oper(mug_spatials, {"Fourier", "PhaseChangeSource", "MassSource"},
-               TimeScheme::EulerImplicit, "HeatTimeDerivative");
-  mug_oper.overload_nl_solver(NLSolverType::NEWTON, newton_params);
-  mug_oper.overload_solver(HypreSolverType::HYPRE_GMRES, lin_params);
-  mug_oper.overload_preconditioner(HyprePreconditionerType::HYPRE_ILU);
+  OPE mug_oper(mug_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
+               TimeScheme::EulerImplicit, "MassTimeDerivative");
+  set_solvers(mug_oper, p);
 
   // ####################
   //     problems      //
@@ -585,7 +474,7 @@ int main(int argc, char* argv[]) {
   PB muv_pb("MuVac", muv_oper, muv_vars, {muv_coef}, v_pst, op_vars);
   PB mug_pb("MuGas", mug_oper, mug_vars, {mug_coef}, v_pst, op_vars);
 
-  mug_pb.set_vtk_coefficients({switch_mat, switch_bbl});
+  mug_pb.set_vtk_coefficients(phase_fraction_outputs());
 
   if (p.control_amr) op_pb.set_amr(&amr);
 
@@ -594,17 +483,7 @@ int main(int argc, char* argv[]) {
   // ###########################################
   //            Time-integration              //
   // ###########################################
-  const double dt_ratio = p.control_dt_ratio;
-  const double dt_min = p.control_dt_min;
-  const double dt_max = p.control_dt_max;
-  const double dt_switch = p.control_dt_switch;
-  auto user_time_step =
-      std::function<double(double)>([dt_ratio, dt_min, dt_max, dt_switch](double time) {
-        if (dt_switch > 0. && time >= dt_switch) {
-          return dt_min;
-        }
-        return std::clamp(dt_ratio * time, dt_min, dt_max);
-      });
+  auto user_time_step = time_step_law(p);
 
   auto time_params =
       Parameters(Parameter("initial_time", p.control_initial_time),

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate coefficients.json of the bicrystal test for any number of grains.
+"""Generate the coefficients.json of the fission-gas cases (test1 to test3sym) for any number
+of grains.
 
 coefficients.json holds the thermodynamics of the test as sympy expressions.
 All of those expressions depend on how many order parameters there are. The multi-well
@@ -30,13 +31,24 @@ The seven classes are:
     FgDensityVac      rho_v = chi mu + (h_m c_v^{m,eq} + h_b c_v^{b,eq}) / Va
     FgDensityGas      rho_g, idem
     FgMatrixFraction  h_m
+    SwitchingFunctionBubble  h_b (output)
+
+and, with --grain-fractions, g1 .. gN, gi = eta_i^2 / (sum_k eta_k^2 + eps) (output).
 
 The model parameters default to the non-dimensionalised values of Table 1 of L.K. Aagesen et al.,
-Comput. Mater. Sci. 161 (2019) 35-45. The Kim cases override the interface width (via m and kappa),
-the matrix curvatures, and the matrix equilibrium concentrations. The vacancy and gas curvatures
-must agree within each phase because one FgSusceptibility class covers both species.
+Comput. Mater. Sci. 161 (2019) 35-45. Two named parameter sets (--preset) give the values of the
+cases:
 
-Usage: generate_coefficients.py [-ng N] [-o coefficients.json] [--<parameter> value ...]
+    aagesen  test3, test3sym: common free-energy curvature of 2.57e9 J/m3 for both species and
+             both phases;
+    kim      test1, test2: Kim et al., Mater. Theory 6 (2022) 7, 1800 K (interface
+             width via m and kappa, matrix curvatures and equilibrium concentrations).
+
+A parameter given on the command line overrides the preset. The vacancy and gas curvatures must
+agree within each phase because one FgSusceptibility class covers both species.
+
+Usage: generate_coefficients.py [-ng N] [--preset NAME] [--grain-fractions] [-o coefficients.json]
+                                [--<parameter> value ...]
 
 The number of grains must match the case's order-parameter blocks.
 """
@@ -65,6 +77,15 @@ DEFAULT_PARAMETERS = [
     ("eps", "1.0e-12", "regularisation of the denominator of the switching functions to avoid zero division"),
 ]
 
+# Named parameter sets of the cases: values that differ from DEFAULT_PARAMETERS.
+PRESETS = {
+    "aagesen": {"kvm": "0.04015625", "kgm": "0.04015625", "kvb": "0.04015625",
+                "kgb": "0.04015625", "cvmeq": "2.507e-13", "cgmeq": "2.507e-13"},
+    "kim": {"mbar": "0.00029296875", "kappa": "8.4375", "kvm": "0.04015625",
+            "kgm": "0.04015625", "cvmeq": "3.984462015337332e-9",
+            "cgmeq": "3.984462015337332e-9"},
+}
+
 output_file = "FissionGasCoefficients"
 
 
@@ -82,7 +103,7 @@ def omega(kv, kg, cveq, cgeq):
             f" - 0.5*mug*mug/(Va*Va*{kg}) - mug*{cgeq}/Va")
 
 
-def build(nb_grains, prm):
+def build(nb_grains, prm, grain_fractions=False):
     if nb_grains < 1:
         raise ValueError("at least one grain is needed")
     if prm["kvm"] != prm["kgm"] or prm["kvb"] != prm["kgb"]:
@@ -165,7 +186,7 @@ def build(nb_grains, prm):
     en_range = f"en(1..{nb_ops})"
     kappa_half = repr(float(prm["kappa"]) / 2.)
 
-    return [
+    entries = [
         {
             "expression": fi,
             "constants": constants(thermo, prm),
@@ -233,21 +254,41 @@ def build(nb_grains, prm):
             "outputfile": output_file,
         },
     ]
+    if grain_fractions:
+        for i in range(1, nb_grains + 1):
+            entries.append({
+                "expression": f"(eta[{i}]*eta[{i}])/{den}",
+                "constants": constants(["eps"], prm),
+                "variables": "mu",
+                "auxiliary_variables": eta_range,
+                "class_name": f"g{i}",
+                "outputfile": output_file,
+            })
+    return entries
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(
-        description="Generate coefficients.json of the bicrystal test for N grains.",
+        description="Generate the coefficients.json of the fission-gas cases for N grains.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("-ng", "--nb-grains", type=int, default=2,
                         help="number of grain order parameters (the bubble adds one)")
+    parser.add_argument("--preset", choices=sorted(PRESETS), default=None,
+                        help="named parameter set of the cases (see the module documentation)")
+    parser.add_argument("--grain-fractions", action="store_true",
+                        help="also write the output classes g1 .. gN")
     parser.add_argument("-o", "--output", default=None,
                         help="output file (default: standard output)")
     group = parser.add_argument_group("model parameters (non-dimensionalised)")
     for name, default, doc in DEFAULT_PARAMETERS:
-        group.add_argument(f"--{name}", default=default, help=doc)
+        group.add_argument(f"--{name}", default=None, help=f"{doc} (default: {default})")
     args = parser.parse_args(argv)
+    # Defaults, then the preset, then the values given on the command line
+    values = {name: default for name, default, _ in DEFAULT_PARAMETERS}
+    values.update(PRESETS.get(args.preset, {}))
     for name, _, _ in DEFAULT_PARAMETERS:
+        if getattr(args, name) is None:
+            setattr(args, name, values[name])
         try:
             float(getattr(args, name))
         except ValueError:
@@ -258,7 +299,7 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(argv)
     prm = {name: getattr(args, name) for name, _, _ in DEFAULT_PARAMETERS}
-    entries = build(args.nb_grains, prm)
+    entries = build(args.nb_grains, prm, args.grain_fractions)
     text = json.dumps(entries, indent=4) + "\n"
     if args.output is None:
         sys.stdout.write(text)

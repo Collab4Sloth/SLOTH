@@ -18,36 +18,14 @@ Usage: finalize_mesh.py --in hex_raw.msh --out hex.msh --a 80
 import argparse
 import math
 from collections import defaultdict
+import sys
+from pathlib import Path
+
+# Shared reader of Gmsh MSH 2.2 files (tests/Studies/fissiongas/hex_cell.py)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from hex_cell import read_msh2  # noqa: E402
 
 TET, TRI = 4, 2
-
-
-def read_msh2(path):
-    nodes = {}
-    elems = []
-    with open(path) as f:
-        lines = f.read().splitlines()
-    i = 0
-    while i < len(lines):
-        s = lines[i].strip()
-        if s == "$Nodes":
-            n = int(lines[i + 1])
-            for k in range(n):
-                parts = lines[i + 2 + k].split()
-                nodes[int(parts[0])] = (float(parts[1]), float(parts[2]), float(parts[3]))
-            i += 2 + n
-        elif s == "$Elements":
-            n = int(lines[i + 1])
-            for k in range(n):
-                parts = lines[i + 2 + k].split()
-                etype, ntags = int(parts[1]), int(parts[2])
-                tags = [int(t) for t in parts[3:3 + ntags]]
-                ens = [int(t) for t in parts[3 + ntags:]]
-                elems.append((etype, tags, ens))
-            i += 2 + n
-        else:
-            i += 1
-    return nodes, elems
 
 
 def main():

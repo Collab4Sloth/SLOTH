@@ -37,6 +37,7 @@ Integrators::value Integrators::from(const std::string& v) {
   static PhaseFieldPrivate::mmap<Integrators::value> m{
       {"TimeDerivative", Integrators::TimeDerivative},
       {"HeatTimeDerivative", Integrators::HeatTimeDerivative},
+      {"MassTimeDerivative", Integrators::MassTimeDerivative},
       {"SplitTimeDerivative", Integrators::SplitTimeDerivative},
       {"RelaxationTimeDerivative", Integrators::RelaxationTimeDerivative},
       {"Fick", Integrators::Fick},
@@ -50,7 +51,6 @@ Integrators::value Integrators::from(const std::string& v) {
       {"MassFlux", Integrators::MassFlux},
       {"LatentHeat", Integrators::LatentHeat},
       {"PhaseChangeSource", Integrators::PhaseChangeSource},
-      {"MassSource", Integrators::MassSource},
       {"Neumann", Integrators::Neumann},
       {"Robin", Integrators::Robin},
       {"SourceTerm", Integrators::SourceTerm},

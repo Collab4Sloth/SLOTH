@@ -133,8 +133,9 @@ enum class GlossaryType {
   LameFirstParameter,
   ShearModulus,
   ElasticEnergy,
-  DefectDensity,
-  Custom
+  Density,
+  Susceptibility,
+  Custom  ///< Quantity defined outside the kernel, identified by its name (see CustomQuantity())
 };
 
 struct GlossaryQuantity {
@@ -344,24 +345,24 @@ static const GlossaryQuantity DrivingForce =
                      "Driving force in " + toString(GlossaryUnit::Joules));
 
 /**
- * @brief Quantity associated with the density of a conserved species, expressed as a function of
- *        the solved variables and of the auxiliary variables.
+ * @brief Quantity associated with the density of a conserved species (per volume), expressed as a
+ *        function of the solved variables and of the auxiliary variables.
  *
- * @remark Used by the PhaseChangeSource integrator to build the contribution of the phase change to
- *         the conservation equation, i.e. the time variation of the density at frozen solved
- *         variables.
+ * @remark Used by the PhaseChangeSource integrator: time variation of the density due to the
+ *         auxiliary variables (order parameters).
  */
-static const GlossaryQuantity DefectDensity = GlossaryQuantity(
-    GlossaryType::DefectDensity, GlossaryUnit::None, "Density of a conserved species (per volume)");
+static const GlossaryQuantity Density = GlossaryQuantity(
+    GlossaryType::Density, GlossaryUnit::None, "Density of a conserved species (per volume)");
 
 /**
- * @brief Quantity associated with a volumetric production rate of a conserved species
+ * @brief Quantity associated with the susceptibility of a conserved species, i.e. the derivative of
+ *        its density with respect to the solved variable (chi = d rho / d mu).
  *
- * @remark Unlike the source term given to the Operators, which is a function of space and time
- *         only, this quantity may depend on the solved and auxiliary variables.
+ * @remark Used by the MassTimeDerivative integrator as capacity coefficient (1 if not provided).
  */
-static const GlossaryQuantity Source = GlossaryQuantity(
-    GlossaryType::Source, GlossaryUnit::None, "Volumetric production rate (per volume, per time)");
+static const GlossaryQuantity Susceptibility =
+    GlossaryQuantity(GlossaryType::Susceptibility, GlossaryUnit::None,
+                     "Susceptibility of a conserved species (derivative of its density)");
 
 /**
  * @brief Quantity associated with the free energy used in phase-field equations

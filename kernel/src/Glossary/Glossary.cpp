@@ -69,6 +69,8 @@ GlossaryQuantity Glossary::from(const std::string& name) {
       {"VelocityPrefactor", VelocityPrefactor},
       {"Inflow", Inflow},
       {"LatentHeat", LatentHeat},
+      {"Density", Density},
+      {"Susceptibility", Susceptibility},
       {"RelaxationTime", RelaxationTime},
       {"Displacement_X", Displacement_X},
       {"Displacement_Y", Displacement_Y},

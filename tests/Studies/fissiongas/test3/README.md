@@ -6,7 +6,7 @@ Grain boundaries are vertical faces, and triple junctions are vertical lines whe
 [`test3sym`](../test3sym/README.md) uses half this cell with reflection-symmetric initial bubbles.
 
 Three staggered problems solve for the Allen–Cahn order parameters and the chemical potentials of
-vacancies and gas. `coefficients.json` defines the four-grain thermodynamics using the parameters
+vacancies and gas. `../generate_coefficients.py -ng 4 --preset aagesen` defines the four-grain thermodynamics using the parameters
 of Aagesen et al. (Table 1) with a common free-energy curvature of 2.57 × 10⁹ J/m³ from
 D.-U. Kim et al., *Mater. Theory* 6 (2022), 7. The simulation uses nm for length, 0.1 s for time,
 and 64 × 10⁹ J/m³ for energy density.
@@ -21,7 +21,7 @@ cmake --build build --target FissionGas3Dtest3 -j 4
 ```
 
 CTest uses the supplied `hex.msh`, clears the case's previous `Saves/` directory, and runs ten
-steps on two MPI ranks with AMR disabled (`-noamr -t 50 -dtmin 5 -dtmax 5`). It checks the mean
+steps on 12 MPI ranks (registered only on a machine with at least 12 cores) with AMR disabled (`-noamr -t 50 -dtmin 5 -dtmax 5`). It checks the mean
 bubble order parameter and gas density against `ref/`, with relative tolerances of 0.01% and 1%,
 respectively.
 
@@ -55,9 +55,9 @@ fails if the requested bubbles cannot be placed without overlap.
 
 AMR is enabled by default. The Allen–Cahn order parameters drive up to three pre-refinement
 passes and subsequent refinement during time stepping. The chemical potentials share the mesh.
-Each pre-refinement pass reprojects the initial fields on the new mesh. Before the first
-transport solve, the solver initializes timestep history from the final projection so the
-change in projection cannot appear as a phase-change source.
+The coupling applies the pre-refinement to the initial condition: each pass reprojects the
+initial fields on the new mesh and resets their whole time history, so the change in projection
+cannot appear as a phase-change source.
 
 The local error threshold is set by `-erm_amr` (default `1e-4`), and `-elm_amr` sets the maximum
 refinement depth (default 2). Two levels take an element from about 40 nm to about 10 nm. Use
@@ -70,8 +70,9 @@ CMake copies the supplied `hex.msh` into the build directory for this case. The 
 
 `generate_mesh.sh` regenerates the mesh in the source case directory:
 
-1. `make_hex_geo.py` clips the honeycomb to `[0, 3a] × [0, 2√3a]`, with `a` the hexagon circumradius,
-   pairs opposite edges with `Periodic Line`, and extrudes the cell in z.
+1. `make_hex_geo.py` clips the honeycomb to `[0, 3a] × [0, 2√3a]`, with `a` the hexagon
+   circumradius, pairs opposite edges with `Periodic Line`, and extrudes the cell in z. The
+   honeycomb geometry is shared with `test3sym` in `../hex_cell.py`.
 2. Gmsh produces a conforming tetrahedral mesh in MSH 2.2 format.
 3. `finalize_mesh.py` tags the four grain volumes (`grain_1` through `grain_4`) and the box surface
    (`box`). It checks conformity and appends `$Periodic` after `$Elements` so MFEM 4.9 applies

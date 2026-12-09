@@ -56,9 +56,9 @@ int main(int argc, char* argv[]) {
     if (mfem::Mpi::WorldRank() == 0) args.PrintUsage(mfem::out);
     return EXIT_FAILURE;
   }
-  MFEM_VERIFY(p.time_step > 0. && p.final_time > 0. && p.radius > 0. &&
-                  p.lx > 2. * p.radius && p.ly > 2. * p.radius && p.dx > 0. &&
-                  p.width > 0. && p.refinement_level >= 0 && p.save_frequency > 0,
+  MFEM_VERIFY(p.time_step > 0. && p.final_time > 0. && p.radius > 0. && p.lx > 2. * p.radius &&
+                  p.ly > 2. * p.radius && p.dx > 0. && p.width > 0. && p.refinement_level >= 0 &&
+                  p.save_frequency > 0,
               "Invalid geometry, time step, or output settings.");
   if (mfem::Mpi::WorldRank() == 0) args.PrintOptions(mfem::out);
 
@@ -84,8 +84,7 @@ int main(int argc, char* argv[]) {
   const double mobility = 1.;
   const Coefficients coefficients(
       Coefficient(Glossary::FreeEnergy, Scheme::Implicit, MultiWellAagesen2018()),
-      Coefficient(Glossary::Capillary, kappa),
-      Coefficient(Glossary::Mobility, mobility),
+      Coefficient(Glossary::Capillary, kappa), Coefficient(Glossary::Mobility, mobility),
       Coefficient(Glossary::GradEnergy, Scheme::Implicit, GradEnergyAagesen2018()));
 
   const double x_gb = 0.5 * p.lx;
@@ -101,32 +100,30 @@ int main(int argc, char* argv[]) {
     return (1. - particle(x, t)) * 0.5 * (1. + std::tanh(2. * (x[0] - x_gb) / p.width));
   };
 
-  auto eta_a = VAR(&spatial, bcs, "eta_a", Glossary::PhaseField, 2,
-                   AnalyticalFunctions<DIM>(particle));
-  auto eta_b1 = VAR(&spatial, bcs, "eta_b1", Glossary::PhaseField, 2,
-                    AnalyticalFunctions<DIM>(grain_left));
-  auto eta_b2 = VAR(&spatial, bcs, "eta_b2", Glossary::PhaseField, 2,
-                    AnalyticalFunctions<DIM>(grain_right));
+  auto eta_a =
+      VAR(&spatial, bcs, "eta_a", Glossary::PhaseField, 2, AnalyticalFunctions<DIM>(particle));
+  auto eta_b1 =
+      VAR(&spatial, bcs, "eta_b1", Glossary::PhaseField, 2, AnalyticalFunctions<DIM>(grain_left));
+  auto eta_b2 =
+      VAR(&spatial, bcs, "eta_b2", Glossary::PhaseField, 2, AnalyticalFunctions<DIM>(grain_right));
   for (auto* eta : {&eta_a, &eta_b1, &eta_b2}) eta->set_additional_information("eta");
   auto vars = VARS(eta_a, eta_b1, eta_b2);
 
   const std::map<std::string, std::tuple<double, double>> integrals{{"eta_a", {-1.1, 1.1}}};
-  auto post = PST(&spatial,
-                  Parameters(Parameter("main_folder_path", "Saves"),
-                             Parameter("calculation_path", "Morphology"),
-                             Parameter("frequency", p.save_frequency),
-                             Parameter("level_of_detail", 1),
-                             Parameter("enable_compute_energies", true),
-                             Parameter("integral_to_compute", integrals),
-                             Parameter("enable_save_specialized_at_iter", true)));
+  auto post = PST(&spatial, Parameters(Parameter("main_folder_path", "Saves"),
+                                       Parameter("calculation_path", "Morphology"),
+                                       Parameter("frequency", p.save_frequency),
+                                       Parameter("level_of_detail", 1),
+                                       Parameter("enable_compute_energies", true),
+                                       Parameter("integral_to_compute", integrals),
+                                       Parameter("enable_save_specialized_at_iter", true)));
 
   std::vector<SPA*> spatials{&spatial, &spatial, &spatial};
   OPE oper(spatials, {"AllenCahn"}, TimeScheme::EulerImplicit, "TimeDerivative");
   oper.overload_nl_solver(NLSolverType::NEWTON,
                           Parameters(Parameter("description", "Newton solver"),
-                                     Parameter("print_level", -1),
-                                     Parameter("iter_max", 100), Parameter("rel_tol", 1.e-10),
-                                     Parameter("abs_tol", 1.e-14)));
+                                     Parameter("print_level", -1), Parameter("iter_max", 100),
+                                     Parameter("rel_tol", 1.e-10), Parameter("abs_tol", 1.e-14)));
   PB problem("Morphology", oper, vars, {coefficients, coefficients, coefficients}, post);
   auto coupling = Coupling("Grain-boundary relaxation", problem);
   auto time = TimeDiscretization(

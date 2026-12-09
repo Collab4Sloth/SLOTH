@@ -1,7 +1,7 @@
 # test3sym — Half-cell symmetry for the 3D hexagonal polycrystal
 
-This case has its own driver, mesh scripts, and `coefficients.json`, initialized with the same
-thermodynamic parameters as [`test3`](../test3/README.md). It keeps
+This case has its own driver and mesh scripts; its coefficients are those of
+[`test3`](../test3/README.md) (`../generate_coefficients.py -ng 4 --preset aagesen`). It keeps
 `0 ≤ x ≤ Lx/2` and cuts along the yz plane at `x = Lx/2`. Both x faces have zero normal flux
 for the order parameters and chemical potentials. The original x-periodic cell, when reflected
 about its middle, also has a reflection plane at `x = 0`. The y and z faces remain periodic.

@@ -27,55 +27,39 @@
 
 #pragma once
 #include <algorithm>
-#include <cassert>
-#include <list>
-#include <memory>
-#include <mfem/general/error.hpp>
+#include <cstddef>
 #include <span>
-#include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
-#include "MAToolsProfiling/MATimersAPI.hxx"
-#include "Parameters/Parameter.hpp"
-#include "Parameters/Parameters.hpp"
-#include "Utils/Utils.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 /**
  * @brief Construct a new PhaseChangeSourceNLFormIntegrator object.
  *
- * @tparam VARS Template parameter defining the variables used
- *              in the integrator.
- *
- * @param u_old        Vector of previous time step solutions.
- * @param params       Paramters that can be used with the integrator.
- * @param auxvars      Auxiliary variables required by the inetgrator.
- * @param coefficients List of coefficients defining material properties.
- *
+ * @param geometry     Geometry of the problem (Cartesian, axisymmetric, ...).
+ * @param time_step    Current time step.
+ * @param u_old        Vector of previous-time-step solution fields.
+ * @param aux_old      Vector of previous-time-step auxiliary fields.
+ * @param params       Parameters that can be used with the integrator.
+ * @param auxvars      Auxiliary variables required by the integrator.
+ * @param coefficients List of coefficients defining the densities.
  */
 template <class VARS>
 PhaseChangeSourceNLFormIntegrator<VARS>::PhaseChangeSourceNLFormIntegrator(
     Geometry geometry, const double time_step, const std::vector<mfem::ParGridFunction>& u_old,
     const std::vector<mfem::ParGridFunction>& aux_old, const Parameters& params,
     std::vector<VARS*> auxvars, const std::vector<Coefficients>& coefficients)
-    : SlothNLFormIntegrator<VARS>(geometry, time_step, u_old, aux_old, params, auxvars,
+    : SlothNLFormIntegrator<VARS>(geometry, time_step, u_old, aux_old, params, std::move(auxvars),
                                   coefficients) {
   this->integrator_name_ = "PhaseChangeSource";
 }
 
 /**
- * @brief Initialize the integrator.
- *
- * @tparam VARS Template parameter defining the variables used
- *              in the integrator.
- *
- * @pre The integrator's 'expected_list_' is populated with the
- *      required coefficient types for this integrator.
- *
+ * @brief Initialize the integrator: check and store the coefficients, take ownership of the
+ * auxiliary grid functions at both time levels ([aux^{n+1}, aux^n], as LatentHeat).
  */
 template <class VARS>
 void PhaseChangeSourceNLFormIntegrator<VARS>::init() {
@@ -86,193 +70,225 @@ void PhaseChangeSourceNLFormIntegrator<VARS>::init() {
               "PhaseChangeSourceNLFormIntegrator: the number of auxiliary variables at the current "
               "and at the previous time step must be identical. Please check your data.");
 
-  for (std::size_t i = 0; i < this->aux_infos_.size(); ++i) {
+  this->nb_aux_ = this->aux_infos_.size();
+  // reserve: avoids reallocations (and thus copies of ParGridFunction) while filling
+  this->vaux_gf_.reserve(2 * this->nb_aux_);
+  for (std::size_t i = 0; i < this->nb_aux_; ++i) {
     this->vaux_gf_.emplace_back(std::move(this->aux_gf_[i]));
-    this->vaux_old_gf_.emplace_back(std::move(this->aux_old_gf_[i]));
+  }
+  for (std::size_t i = 0; i < this->nb_aux_; ++i) {
+    this->vaux_gf_.emplace_back(std::move(this->aux_old_gf_[i]));
   }
 }
 
 /**
- * @brief Assemble the element-level residual vector for the nonlinear problem.
+ * @brief Retrieve the Density coefficient (ID 0) of each block.
  *
- * The contribution of the phase change is built by finite difference of the density coefficient
- * between the current and the previous values of the auxiliary variables, at frozen solved
- * variables.
+ * Positional storage: density_[i] is the density of block i. Also flags the densities whose
+ * derivative can be non-zero (neither constant, explicit nor file-based), consistently with
+ * SlothNLFormIntegrator::eval_gradient_coefficient.
+ */
+template <class VARS>
+void PhaseChangeSourceNLFormIntegrator<VARS>::get_coefficients() {
+  this->has_derivative_.clear();
+  this->any_derivative_ = false;
+  for (unsigned int i = 0; i < this->nb_blk_; ++i) {
+    const auto coef = this->get_coefficient(i, GlossaryType::Density, 0);
+    MFEM_VERIFY(coef.has_value(),
+                "PhaseChangeSourceNLFormIntegrator: a Density coefficient (ID 0) is required for "
+                "every block.");
+    const bool has_derivative = !coef->is_scalar() && !coef->is_explicit() && !coef->is_file();
+    this->has_derivative_.push_back(has_derivative);
+    this->any_derivative_ = this->any_derivative_ || has_derivative;
+    this->density_.add(*coef);
+  }
+}
+
+/**
+ * @brief Integration rule shared by all blocks (exact for the highest-order block).
+ */
+template <class VARS>
+const mfem::IntegrationRule& PhaseChangeSourceNLFormIntegrator<VARS>::get_integration_rule(
+    const mfem::Array<const mfem::FiniteElement*>& el, const mfem::ElementTransformation& Tr) {
+  int order = 0;
+  for (int b = 0; b < el.Size(); ++b) {
+    order = std::max(order, el[b]->GetOrder());
+  }
+  return mfem::IntRules.Get(el[0]->GetGeomType(), 2 * order + Tr.OrderW());
+}
+
+/**
+ * @brief Element-level setup: size the work arrays and extract the local dofs of u_old once.
+ */
+template <class VARS>
+void PhaseChangeSourceNLFormIntegrator<VARS>::prepare_element(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr) {
+  const int nb = el.Size();
+  this->shape_.resize(nb);
+  this->u_old_dofs_.resize(nb);
+  this->u_values_.assign(2 * nb, 0.0);
+  this->aux_values_.assign(this->vaux_gf_.size(), 0.0);
+
+  for (int b = 0; b < nb; ++b) {
+    this->shape_[b].SetSize(el[b]->GetDof());
+    this->u_old_[b].GetElementDofValues(Tr.ElementNo, this->u_old_dofs_[b]);
+  }
+}
+
+/**
+ * @brief Evaluate, at ip, the shape functions of each block, the current and previous values of
+ * the unknowns, and the auxiliary fields at both time levels.
  *
- * @tparam VARS Template parameter defining the variables used in the integrator.
+ * @return The quadrature weight at ip (including the axisymmetric factor if needed).
+ */
+template <class VARS>
+double PhaseChangeSourceNLFormIntegrator<VARS>::evaluate_at_ip(
+    const mfem::Array<const mfem::FiniteElement*>& el,
+    const mfem::Array<const mfem::Vector*>& elfun, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationPoint& ip) {
+  this->set_int_point(Tr, ip);
+
+  const int nb = el.Size();
+  for (int b = 0; b < nb; ++b) {
+    el[b]->CalcShape(ip, this->shape_[b]);
+    this->u_values_[b] = (*elfun[b]) * this->shape_[b];
+    this->u_values_[b + nb] = this->u_old_dofs_[b] * this->shape_[b];
+  }
+  for (std::size_t k = 0; k < this->vaux_gf_.size(); ++k) {
+    this->aux_values_[k] = this->vaux_gf_[k].GetValue(Tr, ip);
+  }
+
+  double weight = ip.weight * Tr.Weight();
+  if (this->isAxisymmetric()) {
+    weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
+  }
+  return weight;
+}
+
+/**
+ * @brief Assemble the element-level residual vector:
+ * R_i = ( [rho_i(u, eta^{n+1}) - rho_i(u, eta^n)] / dt, psi_i ).
  *
- * @note It is called during the assembly of the global nonlinear form.
+ * @param el      Array of pointers to finite elements.
+ * @param Tr      Element transformation.
+ * @param elfun   Array of local finite element solution vectors.
+ * @param elvect  Array of vectors where the element residual contributions are stored.
  */
 template <class VARS>
 void PhaseChangeSourceNLFormIntegrator<VARS>::AssembleElementVector(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array<mfem::Vector*>& elvect) {
-  MFEM_VERIFY(this->time_step_ > 0., "PhaseChangeSource requires a positive time step.");
-  int num_blocks = el.Size();
-  std::vector<double> u_values(2 * num_blocks);
-  std::vector<double> vaux_gf_at_ip(this->nb_vaux_);
-  std::vector<double> vaux_old_gf_at_ip(this->nb_vaux_);
+  const int nb = el.Size();
+  this->prepare_element(el, Tr);
 
-  for (int blk = 0; blk < num_blocks; ++blk) {
-    int nd = el[blk]->GetDof();
-    Psi.SetSize(nd);
-    elvect[blk]->SetSize(nd);
-    *elvect[blk] = 0.;
+  for (int b = 0; b < nb; ++b) {
+    elvect[b]->SetSize(el[b]->GetDof());
+    *elvect[b] = 0.0;
+  }
 
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+  const std::span<const double> u(this->u_values_);
+  const std::span<const double> aux(this->aux_values_);
+  const auto aux_new = aux.first(this->nb_aux_);
+  const auto aux_old = aux.subspan(this->nb_aux_, this->nb_aux_);
+  const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
 
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      Tr.SetIntPoint(&ip);
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip);
 
-      for (size_t k = 0; k < this->nb_vaux_; ++k) {
-        vaux_gf_at_ip[k] = this->vaux_gf_[k].GetValue(Tr, ip);
-        vaux_old_gf_at_ip[k] = this->vaux_old_gf_[k].GetValue(Tr, ip);
-      }
-      for (int off_blk = 0; off_blk < num_blocks; ++off_blk) {
-        u_values[off_blk] = (*elfun[off_blk]) * Psi;
-        u_values[off_blk + num_blocks] = this->u_old_[off_blk].GetValue(Tr, ip);
-      }
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      const auto rate = this->get_rate_at_ip(blk, std::span<const double>(u_values),
-                                             std::span<const double>(vaux_gf_at_ip),
-                                             std::span<const double>(vaux_old_gf_at_ip)) *
-                        weight_coef;
-      add(*elvect[blk], rate, Psi, *elvect[blk]);
+    for (int b = 0; b < nb; ++b) {
+      const double rate = this->get_rate_at_ip(b, u, aux_new, aux_old);
+      elvect[b]->Add(rate * weight, this->shape_[b]);
     }
   }
 }
 
 /**
- * @brief Assemble the element-level Jacobian matrix for the nonlinear problem.
+ * @brief Assemble the element-level Jacobian:
+ * J_ij = ( [d rho_i/du_j(u, eta^{n+1}) - d rho_i/du_j(u, eta^n)] / dt phi_j, psi_i ).
  *
- * Only the derivative of the phase-change contribution with respect to the solved variable of the
- * block is assembled.
+ * All blocks (including off-diagonal ones) are sized and reset, so that no stale contribution
+ * left by another integrator in the shared elmats can be re-assembled. Rows whose density cannot
+ * depend on the current solution are skipped; if none can (explicit densities), no integration
+ * is performed.
  *
- * @remark All the blocks are sized and zeroed so that the integrator remains well defined when
- *         several variables are solved together, even though only the diagonal blocks are filled.
- *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- *
+ * @param el      Array of pointers to finite elements.
+ * @param Tr      Element transformation.
+ * @param elfun   Array of local finite element solution vectors.
+ * @param elmats  Array of dense matrices where the element Jacobian contributions are stored.
  */
 template <class VARS>
 void PhaseChangeSourceNLFormIntegrator<VARS>::AssembleElementGrad(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun,
     const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
-  MFEM_VERIFY(this->time_step_ > 0., "PhaseChangeSource requires a positive time step.");
-  int num_blocks = el.Size();
-  std::vector<double> u_values(2 * num_blocks);
-  std::vector<double> vaux_gf_at_ip(this->nb_vaux_);
-  std::vector<double> vaux_old_gf_at_ip(this->nb_vaux_);
+  const int nb = el.Size();
 
-  for (int blk = 0; blk < num_blocks; ++blk) {
-    const int nd = el[blk]->GetDof();
-    for (int jblk = 0; jblk < num_blocks; ++jblk) {
-      elmats(blk, jblk)->SetSize(nd, el[jblk]->GetDof());
-      *elmats(blk, jblk) = 0.0;
+  for (int i = 0; i < nb; ++i) {
+    for (int j = 0; j < nb; ++j) {
+      elmats(i, j)->SetSize(el[i]->GetDof(), el[j]->GetDof());
+      *elmats(i, j) = 0.0;
     }
   }
+  if (!this->any_derivative_) {
+    return;  // constant / explicit / file-based densities: zero Jacobian
+  }
 
-  for (int blk = 0; blk < num_blocks; ++blk) {
-    int nd = el[blk]->GetDof();
-    Psi.SetSize(nd);
+  this->prepare_element(el, Tr);
 
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+  const std::span<const double> u(this->u_values_);
+  const std::span<const double> aux(this->aux_values_);
+  const auto aux_new = aux.first(this->nb_aux_);
+  const auto aux_old = aux.subspan(this->nb_aux_, this->nb_aux_);
+  const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
 
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      Tr.SetIntPoint(&ip);
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip);
 
-      for (size_t k = 0; k < this->nb_vaux_; ++k) {
-        vaux_gf_at_ip[k] = this->vaux_gf_[k].GetValue(Tr, ip);
-        vaux_old_gf_at_ip[k] = this->vaux_old_gf_[k].GetValue(Tr, ip);
+    for (int i = 0; i < nb; ++i) {
+      if (!this->has_derivative_[i]) {
+        continue;
       }
-      for (int off_blk = 0; off_blk < num_blocks; ++off_blk) {
-        u_values[off_blk] = (*elfun[off_blk]) * Psi;
-        u_values[off_blk + num_blocks] = this->u_old_[off_blk].GetValue(Tr, ip);
+      for (int j = 0; j < nb; ++j) {
+        const double drate = this->get_rate_derivative_at_ip(i, j, u, aux_new, aux_old);
+        mfem::AddMult_a_VWt(drate * weight, this->shape_[i], this->shape_[j], *elmats(i, j));
       }
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      const double drate =
-          this->get_rate_derivative_at_ip(blk, std::span<const double>(u_values),
-                                          std::span<const double>(vaux_gf_at_ip),
-                                          std::span<const double>(vaux_old_gf_at_ip)) *
-          weight_coef;
-
-      AddMult_a_VVt(drate, Psi, *elmats(blk, blk));
     }
   }
 }
 
 /**
- * @brief Retrieve and store the coefficients required by the integrator.
- *
- * This method collects the coefficient of type `DefectDensity` of each block and adds it to the
- * internal storage. Only coefficients with ID 0 are considered for each block.
- *
- * @remark This method can be overridden in derived classes to provide
- *         custom behavior for retrieving coefficients.
- *
- * @tparam VARS Template parameter defining the variabls used in the integrator.
- *
- */
-template <class VARS>
-void PhaseChangeSourceNLFormIntegrator<VARS>::get_coefficients() {
-  for (unsigned int i = 0; i < this->nb_blk_; i++) {
-    const auto coefficient = this->get_coefficient(i, GlossaryType::DefectDensity, 0);
-    MFEM_VERIFY(coefficient.has_value(),
-                "PhaseChangeSource requires a DefectDensity with ID 0 for block " << i);
-    density.add(*coefficient);
-  }
-}
-
-/**
- * @brief Compute the phase-change contribution at an integration point.
- *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- *
- * @return The computed derivative at the integration point.
+ * @brief Phase-change rate of block blk at the current integration point:
+ * [rho(u, eta^{n+1}) - rho(u, eta^n)] / dt, dt being the physical time step.
  */
 template <class VARS>
 double PhaseChangeSourceNLFormIntegrator<VARS>::get_rate_at_ip(
     unsigned int blk, const std::span<const double>& values,
     const std::span<const double>& aux_values, const std::span<const double>& aux_old_values) {
-  const double density_value = this->compute_coefficient(density[blk], values, aux_values);
-  const double density_old_value = this->compute_coefficient(density[blk], values, aux_old_values);
-
-  return (density_value - density_old_value) / this->time_step_;
+  const double dt = this->get_physical_time_step();
+  MFEM_VERIFY(dt > 0., "PhaseChangeSourceNLFormIntegrator requires a positive time step.");
+  const int b = static_cast<int>(blk);
+  const double rho = this->eval_coefficient(this->density_[blk], values, aux_values, b);
+  const double rho_old = this->eval_coefficient(this->density_[blk], values, aux_old_values, b);
+  return (rho - rho_old) / dt;
 }
 
 /**
- * @brief Compute the derivative of the phase-change contribution with respect to the solved
- *        variable of the block, at an integration point.
- *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- *
- * @return The computed derivative at the integration point.
+ * @brief Derivative of the phase-change rate of block blk with respect to block jblk at the
+ * current integration point.
  */
 template <class VARS>
 double PhaseChangeSourceNLFormIntegrator<VARS>::get_rate_derivative_at_ip(
-    unsigned int blk, const std::span<const double>& values,
+    unsigned int blk, unsigned int jblk, const std::span<const double>& values,
     const std::span<const double>& aux_values, const std::span<const double>& aux_old_values) {
-  const double gradient_value =
-      this->compute_gradient_coefficient(density[blk], blk, values, aux_values);
-  const double gradient_old_value =
-      this->compute_gradient_coefficient(density[blk], blk, values, aux_old_values);
-
-  return (gradient_value - gradient_old_value) / this->time_step_;
+  const double dt = this->get_physical_time_step();
+  MFEM_VERIFY(dt > 0., "PhaseChangeSourceNLFormIntegrator requires a positive time step.");
+  const int b = static_cast<int>(blk);
+  const int j = static_cast<int>(jblk);
+  const double drho =
+      this->eval_gradient_coefficient(this->density_[blk], j, values, aux_values, b);
+  const double drho_old =
+      this->eval_gradient_coefficient(this->density_[blk], j, values, aux_old_values, b);
+  return (drho - drho_old) / dt;
 }

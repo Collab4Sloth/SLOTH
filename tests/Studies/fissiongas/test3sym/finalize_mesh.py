@@ -4,35 +4,14 @@
 import argparse
 import math
 from collections import defaultdict
+import sys
+from pathlib import Path
+
+# Shared reader of Gmsh MSH 2.2 files (tests/Studies/fissiongas/hex_cell.py)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from hex_cell import read_msh2  # noqa: E402
 
 TET, TRI = 4, 2
-
-
-def read_msh2(path):
-    nodes = {}
-    elems = []
-    with open(path) as f:
-        lines = f.read().splitlines()
-    i = 0
-    while i < len(lines):
-        s = lines[i].strip()
-        if s == "$Nodes":
-            n = int(lines[i + 1])
-            for k in range(n):
-                parts = lines[i + 2 + k].split()
-                nodes[int(parts[0])] = (float(parts[1]), float(parts[2]), float(parts[3]))
-            i += 2 + n
-        elif s == "$Elements":
-            n = int(lines[i + 1])
-            for k in range(n):
-                parts = lines[i + 2 + k].split()
-                etype, ntags = int(parts[1]), int(parts[2])
-                ens = [int(t) for t in parts[3 + ntags:]]
-                elems.append((etype, ens))
-            i += 2 + n
-        else:
-            i += 1
-    return nodes, elems
 
 
 def extrude_half_cell(base_nodes, triangles, ly, lz, nz):
@@ -82,8 +61,8 @@ def main():
     if not math.isfinite(args.lz) or args.lz <= 0 or args.nz < 3:
         ap.error("extrusion requires positive --lz and at least three --nz layers")
     nodes, elems = read_msh2(args.inp)
-    triangles = [n for kind, n in elems if kind == TRI]
-    assert triangles and all(kind != TET for kind, _ in elems), "expected a 2D triangle mesh"
+    triangles = [n for kind, _tags, n in elems if kind == TRI]
+    assert triangles and all(kind != TET for kind, _tags, _n in elems), "expected a 2D triangle mesh"
     lx, ly, lz = 1.5 * a, 2 * math.sqrt(3) * a, args.lz
     x, y, _ = zip(*nodes.values())
     assert math.isclose(max(x), lx, rel_tol=1e-6) and math.isclose(max(y), ly, rel_tol=1e-6), \

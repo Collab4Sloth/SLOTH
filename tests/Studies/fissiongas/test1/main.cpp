@@ -138,14 +138,13 @@ int main(int argc, char* argv[]) {
   const double vacancy_source = 4. * gas_source;
   const auto transport_coefficients = [&](const std::shared_ptr<FunctionCoefficient>& density,
                                           double source) {
-    return Coefficients(
-        Coefficient(Glossary::Concentration, 1.),
-        Coefficient(Glossary::Cp, Scheme::Implicit, FgSusceptibility()),
-        Coefficient(Glossary::Conductivity, Scheme::Implicit,
-                    FgSusceptibility(0.23 * diffusion_factor)),
-        Coefficient(Glossary::DefectDensity, Scheme::Explicit, density),
-        Coefficient(Glossary::Source, Scheme::Implicit, FgMatrixFraction(source * source_factor)),
-        Coefficient(Glossary::FreeEnergy, Scheme::Implicit, density));
+    return Coefficients(Coefficient(Glossary::Susceptibility, Scheme::Implicit, FgSusceptibility()),
+                        Coefficient(Glossary::Diffusivity, Scheme::Implicit,
+                                    FgSusceptibility(0.23 * diffusion_factor)),
+                        Coefficient(Glossary::Density, Scheme::Explicit, density),
+                        Coefficient(Glossary::SourceTerm, Scheme::Explicit,
+                                    FgMatrixFraction(source * source_factor)),
+                        Coefficient(Glossary::FreeEnergy, Scheme::Implicit, density));
   };
 
   const std::map<std::string, std::tuple<double, double>> integrals{
@@ -163,10 +162,10 @@ int main(int argc, char* argv[]) {
   const std::vector<SPA*> transport_spatials{&spatial};
 
   OPE order(order_spatials, {"AllenCahn"}, TimeScheme::EulerImplicit, "TimeDerivative");
-  OPE vacancy(transport_spatials, {"Fourier", "PhaseChangeSource", "MassSource"},
-              TimeScheme::EulerImplicit, "HeatTimeDerivative");
-  OPE gas(transport_spatials, {"Fourier", "PhaseChangeSource", "MassSource"},
-          TimeScheme::EulerImplicit, "HeatTimeDerivative");
+  OPE vacancy(transport_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
+              TimeScheme::EulerImplicit, "MassTimeDerivative");
+  OPE gas(transport_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
+          TimeScheme::EulerImplicit, "MassTimeDerivative");
 
   const auto newton = Parameters(
       Parameter("description", "Newton solver"), Parameter("print_level", verbose ? 1 : -1),

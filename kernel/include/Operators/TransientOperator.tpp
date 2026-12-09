@@ -1160,6 +1160,11 @@ SlothNLFormIntegrator<Variables<T, DIM>>* TransientOperator<T, DIM>::get_lhs_int
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
       break;
     }
+    case Integrators::MassTimeDerivative: {
+      return new MassTimeNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      break;
+    }
     case Integrators::SplitTimeDerivative: {
       return new TimeCHNLFormIntegrator<Variables<T, DIM>>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
