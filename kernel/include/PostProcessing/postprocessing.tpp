@@ -230,15 +230,22 @@ void PostProcessing<T, DC, DIM>::save_variables(Variables<T, DIM>& vars, const i
     this->dc_->Save();
   }
   // Restart
-  if (std::ranges::find(this->iterations_list_save_gf_, iter) !=
+  this->save_restart_files(vars, iter);
+}
+
+
+
+template <class T, class DC, int DIM>
+void PostProcessing<T, DC, DIM>::save_restart_files(Variables<T, DIM>& vars, const int& iter) {
+  if (std::ranges::find(this->iterations_list_save_gf_, iter) ==
       this->iterations_list_save_gf_.end()) {
-    std::map<std::string, mfem::ParGridFunction*> map_var = vars.get_map_gridfunction();
-    std::filesystem::path output_dir_path(this->gf_folder_path_);
-    for (auto& [name, gf_ptr] : map_var) {
-      std::filesystem::path filename = name + "_" + std::to_string(iter) + ".gf";
-      std::filesystem::path full_path = output_dir_path / filename;
-      gf_ptr->Save(full_path.string().c_str(), 16);
-    }
+    return;
+  }
+  std::map<std::string, mfem::ParGridFunction*> map_var = vars.get_map_gridfunction();
+  std::filesystem::path output_dir_path(this->gf_folder_path_);
+  for (auto& [name, gf_ptr] : map_var) {
+    std::filesystem::path filename = name + "_" + std::to_string(iter) + ".gf";
+    gf_ptr->Save((output_dir_path / filename).string().c_str(), 16);
   }
 }
 

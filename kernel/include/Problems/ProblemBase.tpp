@@ -472,6 +472,8 @@ void ProblemBase<VAR, PST>::post_processing(const int& iter, const double& curre
 
   if (!vtk_unified) {
     this->save_vtk(iter, current_time);
+  } else if (this->has_pst()) {
+    this->get_pst().save_restart_files(this->get_problem_variables(), iter);
   }
 }
 
