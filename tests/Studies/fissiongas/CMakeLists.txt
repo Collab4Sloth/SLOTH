@@ -30,6 +30,7 @@ endfunction()
 
 add_subdirectory(test0)
 add_subdirectory(test0gp)
+add_subdirectory(test0plate)
 add_subdirectory(test1)
 if(SLOTH_USE_VORO)
     add_subdirectory(test2)

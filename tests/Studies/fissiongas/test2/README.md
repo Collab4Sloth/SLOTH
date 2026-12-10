@@ -22,6 +22,11 @@ Options of the run:
   chemical potentials share the mesh and are transferred when it changes. The pre-refinement
   reprojects the initial fields and resets their time history. Outputs go to
   `Saves/KimVoroAMR` or `Saves/KimVoro`.
+- `-mono` / `-staged` (default): monolithic scheme (order parameters and chemical potentials in
+  one Newton, implicit Euler, exact conservation of the species up to the source; requires the
+  fully implicit free energy `-fi`) or staged scheme (CTest references). The AMR is driven by the
+  order parameters in both cases. Outputs of the monolithic scheme go to `SavesMono/...`, with the
+  inventories in the columns `rho_v_integral` and `rho_g_integral`.
 - `-seed N`: grain centroids drawn with the seed `N` instead of the fixed centroids of the
   reference (default, negative seed). `-seed 2019` gives the centroids of the former fixed-mesh
   test2.

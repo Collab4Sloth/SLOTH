@@ -33,7 +33,8 @@ The seven classes are:
     FgMatrixFraction  h_m
     SwitchingFunctionBubble  h_b (output)
 
-and, with --grain-fractions, g1 .. gN, gi = eta_i^2 / (sum_k eta_k^2 + eps) (output).
+and, with --grain-fractions, g1 .. gN, gi = eta_i^2 / (sum_k eta_k^2 + eps) (output); with
+--monolithic too, g1Mono .. gNMono, the same fractions with the unknowns of the monolithic scheme.
 
 With --monolithic, the classes of the monolithic scheme, whose variables are all the unknowns
 eta1 .. eta(N+1), muv, mug (no auxiliary variable), are added:
@@ -325,6 +326,14 @@ def build(nb_grains, prm, grain_fractions=False, monolithic=False):
                 "class_name": f"g{i}",
                 "outputfile": output_file,
             })
+            if monolithic:
+                entries.append({
+                    "expression": f"(eta[{i}]*eta[{i}])/{den}",
+                    "constants": constants(["eps"], prm),
+                    "variables": f"{eta_range},muv,mug",
+                    "class_name": f"g{i}Mono",
+                    "outputfile": output_file,
+                })
     return entries
 
 

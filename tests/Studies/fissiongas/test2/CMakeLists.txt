@@ -1,6 +1,6 @@
 # Voro++ polycrystal at the scale of Kim et al. (2022), five grains; Kelly AMR on the Allen-Cahn
 # problem (-amr, default) or fixed mesh (-noamr).
-fissiongas_coefficients(5 kim --grain-fractions)
+fissiongas_coefficients(5 kim --grain-fractions --monolithic)
 
 # Short AMR run. AMR is attached only to the OrderParameters/Allen-Cahn problem in main.cpp;
 # MuVac and MuGas share the mesh and are transferred when it changes.
@@ -8,6 +8,19 @@ set(CURRENT_EXE FissionGas2Dtest2)
 create_test("${CURRENT_EXE}" "${CURRENT_EXE}" FALSE "2D FISSIONGAS" 6
     -amr -elm_amr 1 -erm_amr 1e-3 -t 10 -dtmin 5 -dtmax 5)
 fissiongas_clean_saves("${CURRENT_EXE}")
+
+# Same run with the monolithic scheme (fully implicit free energy, outputs in SavesMono, no
+# reference yet): the AMR is driven by the order parameters, the chemical potentials are
+# transferred; the inventories of the species are in the columns rho_v_integral and
+# rho_g_integral of SavesMono/KimVoroAMR/Monolithic_time_specialized.csv.
+add_test(NAME ${CURRENT_EXE}mono
+         COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 6 ${MPIEXEC_PREFLAGS}
+                 $<TARGET_FILE:${CURRENT_EXE}> ${MPIEXEC_POSTFLAGS} -mono -fi -amr -elm_amr 1
+                 -erm_amr 1e-3 -t 10 -dtmin 5 -dtmax 5)
+set_tests_properties(${CURRENT_EXE}mono PROPERTIES LABELS "2D FISSIONGAS")
+add_test(NAME ${CURRENT_EXE}monoClean COMMAND ${CMAKE_COMMAND} -E remove_directory SavesMono)
+set_tests_properties(${CURRENT_EXE}monoClean PROPERTIES FIXTURES_SETUP ${CURRENT_EXE}monoSaves)
+set_tests_properties(${CURRENT_EXE}mono PROPERTIES FIXTURES_REQUIRED ${CURRENT_EXE}monoSaves)
 
 # Order parameters: bubble integral and average. AMR makes the mesh non-bit-reproducible,
 # so compare at a looser tolerance than the fixed-mesh references.
