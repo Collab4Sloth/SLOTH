@@ -5,6 +5,10 @@
  * Materials Theory 6:7 (2022), Figs. 3–4. Kelly AMR on the order parameters (-amr, default) or
  * fixed mesh (-noamr); fixed grain centroids (default) or drawn from -seed.
  *
+ * Staged scheme (order parameters, then mu_v, then mu_g; default, CTest references) or monolithic
+ * scheme (-mono: all the unknowns in one Newton, fully implicit free energy, see
+ * ../common/FissionGasMonolithic.hpp).
+ *
  * Model parameters are from Kim et al.'s 1800 K comparison. Lengths are in nm, time
  * in 0.1 s, and energy density in 64e9 J/m3.
  *
@@ -26,6 +30,7 @@
 #include <vector>
 
 #include "../common/FissionGasModel.hpp"
+#include "../common/FissionGasMonolithic.hpp"
 #include "./FissionGasCoefficients.hpp"
 #include "AnalyticalFunctions/AnalyticalFunctions.hpp"
 #include "Coefficients/Coefficient.hpp"
@@ -62,7 +67,9 @@ struct TestParameters : FissionGasRunParameters {
   double control_bubble_radius = 730.;
   // Seed of random grain centroids; negative: fixed_grain_seeds.
   int control_seed = -1;
-  double control_element_size = 160.;
+  double control_element_size = 640.;
+  // Staged scheme (CTest references) or monolithic scheme
+  bool control_monolithic = false;
 };
 
 void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
@@ -75,7 +82,11 @@ void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
                  "Approximate element size (nm).");
   args.AddOption(&p.control_seed, "-seed", "--seed",
                  "Seed of random grain centroids (negative: fixed centroids of the reference).");
+  args.AddOption(&p.control_monolithic, "-mono", "--monolithic", "-staged", "--staged",
+                 "Monolithic (eta, mu_v, mu_g) scheme, or staged scheme.");
   parse_run_options(args);
+  MFEM_VERIFY(!(p.control_monolithic && p.control_semi_implicit),
+              "The monolithic scheme uses the fully implicit free energy (-fi).");
 }
 
 std::vector<Edge> voronoi_edges() {
@@ -324,7 +335,12 @@ int main(int argc, char* argv[]) {
   mfem::ConstantCoefficient amr_coef{1.0};
   mfem::DiffusionIntegrator amr_integ{amr_coef};
   SlothErrorEstimators estimator(ErrorEstimatorType::KELLY, &amr_integ);
-  MultiVariableMaxAMR<VARS> amr(*spatial.get_mesh(), spatial.is_nc_simplices());
+  // Pilot variables: the order parameters (all the variables of the staged Allen-Cahn problem;
+  // the chemical potentials of the monolithic problem are only transferred).
+  std::vector<std::string> amr_pilots;
+  for (int i = 1; i <= NB_GRAINS; i++) amr_pilots.push_back("eta_g" + std::to_string(i));
+  amr_pilots.push_back("eta_b");
+  MultiVariableMaxAMR<VARS> amr(*spatial.get_mesh(), spatial.is_nc_simplices(), amr_pilots);
   amr.SetCriteria(&estimator,
                   Parameters(Parameter("max_elem_error", p.error_el_amr),
                              Parameter("amr_max_level", p.max_level_amr),
@@ -349,6 +365,75 @@ int main(int argc, char* argv[]) {
       Parameter("enable_save_specialized_at_iter", true));
   auto v_pst = PST(&spatial, v_p_pst);
 
+  auto user_time_step = time_step_law(p);
+  auto time_params =
+      Parameters(Parameter("initial_time", p.control_initial_time),
+                 Parameter("final_time", p.control_final_time), Parameter("vtk_unified", true));
+
+  if (p.control_monolithic) {
+    // ###########################################
+    //      Monolithic scheme                   //
+    // ###########################################
+    // Blocks: eta_g1 .. eta_g5, eta_b, mu_v, mu_g (order of the variables of the generated
+    // classes). The chemical potentials share the mesh of the order parameters.
+    const std::string calculation_path = p.control_amr ? "KimVoroAMR" : "KimVoro";
+    auto mono_pst =
+        PST(&spatial, Parameters(Parameter("main_folder_path", std::string("SavesMono")),
+                                 Parameter("calculation_path", calculation_path),
+                                 Parameter("frequency", frequency),
+                                 Parameter("level_of_detail", level_of_detail),
+                                 Parameter("enable_compute_energies", true),
+                                 Parameter("integral_to_compute", var_integral),
+                                 Parameter("enable_save_specialized_at_iter", true),
+                                 Parameter("csv_precision", 17)));
+
+    VARS mono_vars;
+    for (std::size_t i = 0; i < op_vars.get_variables_number(); i++) mono_vars.add(op_vars[i]);
+    mono_vars.add(muv_v);
+    mono_vars.add(mug_v);
+    std::vector<SPA*> mono_spatials(op_spatials);
+    mono_spatials.push_back(&spatial_muv);
+    mono_spatials.push_back(&spatial_mug);
+
+    std::vector<Coefficients> mono_coefs;
+    for (int i = 0; i < NB_OPS; i++) {
+      mono_coefs.push_back(monolithic_order_parameter_coefficients(kappa, mobility_value, i == 0));
+    }
+    mono_coefs.push_back(monolithic_species_coefficients(diffusivity, source_vac));
+    mono_coefs.push_back(monolithic_species_coefficients(diffusivity, source_gas));
+
+    OPE mono_oper(mono_spatials, {"AllenCahn", "SourceTerm"},
+                  Parameters(Parameter("species_number", 2)), TimeScheme::EulerImplicit,
+                  "GrandPotentialTimeDerivative");
+    set_monolithic_solvers(mono_oper, p);
+    PB mono_pb("Monolithic", mono_oper, mono_vars, mono_coefs, mono_pst);
+
+    auto outputs = monolithic_phase_fraction_outputs();
+    Coefficient g_1m(Glossary::PhaseField, Scheme::Implicit, g1Mono());
+    g_1m.set_name("g1");
+    Coefficient g_2m(Glossary::PhaseField, Scheme::Implicit, g2Mono());
+    g_2m.set_name("g2");
+    Coefficient g_3m(Glossary::PhaseField, Scheme::Implicit, g3Mono());
+    g_3m.set_name("g3");
+    Coefficient g_4m(Glossary::PhaseField, Scheme::Implicit, g4Mono());
+    g_4m.set_name("g4");
+    Coefficient g_5m(Glossary::PhaseField, Scheme::Implicit, g5Mono());
+    g_5m.set_name("g5");
+    outputs.insert(outputs.end(), {g_1m, g_2m, g_3m, g_4m, g_5m});
+    mono_pb.set_vtk_coefficients(outputs);
+    mono_pb.set_integral_coefficients(monolithic_inventories());
+
+    if (p.control_amr) mono_pb.set_amr(&amr);
+
+    auto cc = Coupling("Polycrystal intergranular fission gas bubbles", mono_pb);
+    auto time = TimeDiscretization(user_time_step, time_params, cc);
+    time.solve();
+
+    Profiling::getInstance().print();
+    MPI_Finalize();
+    return 0;
+  }
+
   // ####################
   //     operators     //
   // ####################
@@ -357,13 +442,13 @@ int main(int argc, char* argv[]) {
 
   // Chemical potentials: diffusion, phase change and production (see species_coefficients).
   std::vector<SPA*> mu_spatials{&spatial_muv};
-  OPE muv_oper(mu_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
-               TimeScheme::EulerImplicit, "MassTimeDerivative");
+  OPE muv_oper(mu_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"}, TimeScheme::EulerImplicit,
+               "MassTimeDerivative");
   set_solvers(muv_oper, p);
 
   std::vector<SPA*> mug_spatials{&spatial_mug};
-  OPE mug_oper(mug_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
-               TimeScheme::EulerImplicit, "MassTimeDerivative");
+  OPE mug_oper(mug_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"}, TimeScheme::EulerImplicit,
+               "MassTimeDerivative");
   set_solvers(mug_oper, p);
 
   // ####################
@@ -386,11 +471,6 @@ int main(int argc, char* argv[]) {
   // ###########################################
   //            Time-integration              //
   // ###########################################
-  auto user_time_step = time_step_law(p);
-
-  auto time_params =
-      Parameters(Parameter("initial_time", p.control_initial_time),
-                 Parameter("final_time", p.control_final_time), Parameter("vtk_unified", true));
   auto time = TimeDiscretization(user_time_step, time_params, cc);
 
   time.solve();

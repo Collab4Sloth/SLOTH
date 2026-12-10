@@ -157,7 +157,8 @@ int main(int argc, char* argv[]) {
                                        Parameter("level_of_detail", 1),
                                        Parameter("enable_compute_energies", true),
                                        Parameter("integral_to_compute", integrals),
-                                       Parameter("enable_save_specialized_at_iter", true)));
+                                       Parameter("enable_save_specialized_at_iter", true),
+                                       Parameter("csv_precision", 17)));
 
   // Divergence (||r_k|| > 100 ||r_0||) or no convergence within 20 iterations: the time step is
   // rejected and cut back (TimeStepFailure) instead of iterating on a diverging Newton.

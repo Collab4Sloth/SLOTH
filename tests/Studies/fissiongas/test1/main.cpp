@@ -182,7 +182,8 @@ int main(int argc, char* argv[]) {
                        Parameter("calculation_path", "Bubbles"), Parameter("frequency", frequency),
                        Parameter("level_of_detail", 1), Parameter("enable_compute_energies", true),
                        Parameter("integral_to_compute", integrals),
-                       Parameter("enable_save_specialized_at_iter", true)));
+                       Parameter("enable_save_specialized_at_iter", true),
+                       Parameter("csv_precision", 17)));
 
     auto mono_vars = VARS(eta1, eta2, eta_b, muv, mug);
     const std::vector<SPA*> mono_spatials(5, &spatial);
