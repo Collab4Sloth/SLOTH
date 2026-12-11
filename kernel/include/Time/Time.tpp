@@ -268,18 +268,19 @@ template <class... Args>
 void TimeDiscretization<Args...>::post_processing(const int& iter) {
   Catch_Time_Section("TimeDiscretization::post_processing");
 
-  const auto& current_time = this->current_time_;
-  auto all_vars = this->CollectAllVariables();
+const auto& current_time = this->current_time_;
+auto all_vars = this->CollectAllVariables();
 
-  std::apply(
-      [this, iter, current_time, all_vars](auto&... coupling) {
-        (coupling.post_processing(iter, current_time, this->vtk_unified_, all_vars), ...);
-      },
-      couplings_);
+std::apply([all_vars](auto&... coupling) { (coupling.amr_step(all_vars), ...); }, couplings_);
 
-  if (this->vtk_unified_) {
-    this->save_vtk_unified(iter, current_time);
-  }
+std::apply(
+    [this, iter, current_time](auto&... coupling) {
+      (coupling.post_processing(iter, current_time, this->vtk_unified_), ...);
+    },
+    couplings_);
+
+if (this->vtk_unified_) {
+  this->save_vtk_unified(iter, current_time);
 }
 
 /**

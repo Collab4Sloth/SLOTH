@@ -83,8 +83,8 @@ class Coupling {
   void restore_state();
   int get_nonlinear_iterations() const;
   double get_max_time_step_ratio() const;
-  void post_processing(const int& iter, const double& current_time, bool vtk_unified,
-                       std::vector<VAR*> all_vars);
+  void post_processing(const int& iter, const double& current_time, bool vtk_unified);
+  void amr_step(std::vector<VAR*> all_vars);
   void finalize();
 
   std::vector<std::tuple<std::string, std::vector<std::tuple<std::string, bool, double>>>>

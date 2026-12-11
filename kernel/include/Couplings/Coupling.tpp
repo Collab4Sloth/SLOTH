@@ -385,13 +385,17 @@ double Coupling<Args...>::get_max_time_step_ratio() const {
  */
 template <class... Args>
 void Coupling<Args...>::post_processing(const int& iter, const double& current_time,
-                                        bool vtk_unified, std::vector<VAR*> all_vars) {
+                                        bool vtk_unified) {
   std::apply(
-      [iter, current_time, vtk_unified, all_vars](auto&... problem) {
+      [iter, current_time, vtk_unified](auto&... problem) {
         (problem.post_processing(iter, current_time, vtk_unified), ...);
-        (problem.save_amr(all_vars), ...);
       },
       problems_);
+}
+
+template <class... Args>
+void Coupling<Args...>::amr_step(std::vector<VAR*> all_vars) {
+  std::apply([all_vars](auto&... problem) { (problem.save_amr(all_vars), ...); }, problems_);
 }
 
 /**
