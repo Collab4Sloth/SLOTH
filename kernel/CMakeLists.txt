@@ -168,7 +168,10 @@ if(SLOTH_USE_VORO)
     endif()
 
     target_link_libraries(Sloth PUBLIC ${VORO_LIBRARY})
-    
+
+    # Code using Voro++ (e.g. PreProcessing/Microstructure) is compiled only with this definition
+    target_compile_definitions(Sloth PUBLIC SLOTH_USE_VORO=1)
+
     message(STATUS "Sloth use Voro++ library")
 endif(SLOTH_USE_VORO)
 

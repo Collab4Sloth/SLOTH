@@ -183,6 +183,7 @@ sloth_add_unit_test(NAME PostProcessing
 
 sloth_add_unit_test(NAME PreProcessing
                     SOURCES PreProcessing/test_TabulatedFunction.cpp
+                            PreProcessing/test_Microstructure.cpp
                     NPROCS 1)
 
 sloth_add_unit_test(NAME Problems
