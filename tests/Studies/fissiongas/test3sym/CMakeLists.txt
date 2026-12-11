@@ -1,27 +1,19 @@
 # Half cell of test3 with reflection-symmetric initial bubbles (see README.md).
 set(CURRENT_EXE FissionGas3Dtest3sym)
-find_program(TEST3SYM_GMSH gmsh)
-if(NOT TEST3SYM_GMSH)
-    message(STATUS "${CURRENT_EXE}: gmsh is required to generate the half-cell mesh")
-    return()
-endif()
-
-add_custom_command(
-    OUTPUT hex_sym.msh
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/make_hex_geo.py
-    COMMAND ${TEST3SYM_GMSH} hex_sym.geo -2 -format msh2 -setnumber Mesh.SaveAll 1 -o hex_sym_raw.msh
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/finalize_mesh.py
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/make_hex_geo.py ${CMAKE_CURRENT_SOURCE_DIR}/finalize_mesh.py
-            ${FISSIONGAS_DIR}/hex_cell.py
-    BYPRODUCTS hex_sym.geo hex_sym_raw.msh
-    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    VERBATIM
-)
-add_custom_target(${CURRENT_EXE}Mesh DEPENDS hex_sym.msh)
-
-fissiongas_coefficients(4 aagesen)
+# Box of hexahedra built by SLOTH, periodic in y and z (no mesh file).
+fissiongas_coefficients(4 aagesen --monolithic)
 
 # One fixed-mesh time step.
 create_test("${CURRENT_EXE}" "${CURRENT_EXE}" FALSE "3D FISSIONGAS" 2 -noamr -t 1 -dtmin 1 -dtmax 1)
-add_dependencies(${CURRENT_EXE} ${CURRENT_EXE}Mesh)
 fissiongas_clean_saves("${CURRENT_EXE}")
+
+# Same run with the monolithic scheme (fully implicit free energy, outputs in SavesMono, no
+# reference): inventories in the columns rho_v_integral and rho_g_integral of
+# SavesMono/Hex3DSym/time_specialized.csv.
+add_test(NAME ${CURRENT_EXE}mono
+         COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+                 $<TARGET_FILE:${CURRENT_EXE}> ${MPIEXEC_POSTFLAGS} -mono -fi -noamr -t 1 -dtmin 1 -dtmax 1)
+set_tests_properties(${CURRENT_EXE}mono PROPERTIES LABELS "3D FISSIONGAS")
+add_test(NAME ${CURRENT_EXE}monoClean COMMAND ${CMAKE_COMMAND} -E remove_directory SavesMono)
+set_tests_properties(${CURRENT_EXE}monoClean PROPERTIES FIXTURES_SETUP ${CURRENT_EXE}monoSaves)
+set_tests_properties(${CURRENT_EXE}mono PROPERTIES FIXTURES_REQUIRED ${CURRENT_EXE}monoSaves)

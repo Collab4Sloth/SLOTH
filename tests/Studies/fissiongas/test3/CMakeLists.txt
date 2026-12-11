@@ -1,12 +1,9 @@
 # 3D hexagonal polycrystal of Aagesen et al., Comput. Mater. Sci. 161 (2019): four-grain
 # coefficients.json with Table 1 parameters and a common free-energy curvature of 2.57e9 J/m3.
-fissiongas_coefficients(4 aagesen)
+fissiongas_coefficients(4 aagesen --monolithic)
 
-# The hexagonal 3D mesh comes from generate_mesh.sh (make_hex_geo.py + gmsh -3 + finalize_mesh.py):
-# see README.md in this directory. hex.msh has one physical volume "grain_1..4" per grain, a
-# physical surface "box" on the outer faces, and a $Periodic section (after $Elements) pairing
-# the opposite box faces in x, y and z; box size passed to the run with the -lx/-ly/-lz defaults.
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/hex.msh ${CMAKE_CURRENT_BINARY_DIR}/hex.msh COPYONLY)
+# The mesh is a periodic box of hexahedra built by SLOTH (no mesh file); the grains are initial
+# fields of the ideal honeycomb (see main.cpp).
 
 # Short run: 10 steps of dt=5 (AMR off, the estimator dominates the cost; use -amr for production
 # runs). Registered only when the machine has enough cores for the 12-rank run; the executable is
@@ -17,6 +14,17 @@ if(NB_CORES GREATER_EQUAL 12)
     create_test("${CURRENT_EXE}" "${CURRENT_EXE}" FALSE "3D FISSIONGAS" 12
         -noamr -t 50 -dtmin 5 -dtmax 5)
     fissiongas_clean_saves("${CURRENT_EXE}")
+
+    # Same run with the monolithic scheme (fully implicit free energy, outputs in SavesMono, no
+    # reference): inventories in the columns rho_v_integral and rho_g_integral of
+    # SavesMono/Hex3D/time_specialized.csv.
+    add_test(NAME ${CURRENT_EXE}mono
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 12 ${MPIEXEC_PREFLAGS}
+                     $<TARGET_FILE:${CURRENT_EXE}> ${MPIEXEC_POSTFLAGS} -mono -fi -noamr -t 50 -dtmin 5 -dtmax 5)
+    set_tests_properties(${CURRENT_EXE}mono PROPERTIES LABELS "3D FISSIONGAS")
+    add_test(NAME ${CURRENT_EXE}monoClean COMMAND ${CMAKE_COMMAND} -E remove_directory SavesMono)
+    set_tests_properties(${CURRENT_EXE}monoClean PROPERTIES FIXTURES_SETUP ${CURRENT_EXE}monoSaves)
+    set_tests_properties(${CURRENT_EXE}mono PROPERTIES FIXTURES_REQUIRED ${CURRENT_EXE}monoSaves)
 
     # Compare the bubble fraction with a relative tolerance of 0.01%.
     create_col_comparison("Compare${CURRENT_EXE}" "op_time_specialized.csv"

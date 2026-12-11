@@ -1,0 +1,14 @@
+[
+    {
+        "expression": "1.0 + c*c",
+        "variables": "c",
+        "class_name": "PeriodicMobility",
+        "outputfile": "PeriodicCoefficients"
+    },
+    {
+        "expression": "c",
+        "variables": "c",
+        "class_name": "PeriodicValue",
+        "outputfile": "PeriodicCoefficients"
+    }
+]

@@ -20,19 +20,19 @@ cmake --build build --target FissionGas3Dtest3 -j 4
 (cd build && ctest -R '^(FissionGas3Dtest3|CompareFissionGas3Dtest3(Gas)?)$' --output-on-failure)
 ```
 
-CTest uses the supplied `hex.msh`, clears the case's previous `Saves/` directory, and runs ten
+CTest clears the case's previous `Saves/` directory, and runs ten
 steps on 12 MPI ranks (registered only on a machine with at least 12 cores) with AMR disabled (`-noamr -t 50 -dtmin 5 -dtmax 5`). It checks the mean
 bubble order parameter and gas density against `ref/`, with relative tolerances of 0.01% and 1%,
 respectively.
 
-To check pre-refinement and the first timestep on the supplied mesh, run the following from the
+To check pre-refinement and the first timestep, run the following from the
 repository root. Manual runs use a fresh directory because the CSV files are appended to.
 
 ```bash
 case_dir="$PWD/build/tests/Studies/fissiongas/test3"
 run_dir=$(mktemp -d)
 cd "$run_dir"
-mpirun -np 12 "$case_dir/FissionGas3Dtest3" -m "$case_dir/hex.msh" \
+mpirun -np 12 "$case_dir/FissionGas3Dtest3" \
   -amr -elm_amr 1 -erm_amr 0.03 -t 1 -dtmin 1 -dtmax 1 -freq 1 -v
 ```
 
@@ -65,24 +65,13 @@ refinement depth (default 2). Two levels take an element from about 40 nm to abo
 
 ## Mesh and custom geometry
 
-CMake copies the supplied `hex.msh` into the build directory for this case. The base mesh has
-41,328 tetrahedra, generated with a target size of 40 nm and seven extrusion layers.
-
-`generate_mesh.sh` regenerates the mesh in the source case directory:
-
-1. `make_hex_geo.py` clips the honeycomb to `[0, 3a] × [0, 2√3a]`, with `a` the hexagon
-   circumradius, pairs opposite edges with `Periodic Line`, and extrudes the cell in z. The
-   honeycomb geometry is shared with `test3sym` in `../hex_cell.py`.
-2. Gmsh produces a conforming tetrahedral mesh in MSH 2.2 format.
-3. `finalize_mesh.py` tags the four grain volumes (`grain_1` through `grain_4`) and the box surface
-   (`box`). It checks conformity and appends `$Periodic` after `$Elements` so MFEM 4.9 applies
-   the node pairs in x, y, and z after reading the elements.
-
-For a custom mesh, set `-m`, `-lx`, `-ly`, and `-lz` to match a box starting at the origin,
-with `Ly = 2√3 Lx / 3`. The executable checks the dimensions against the mesh. Pass the same
-`-layout` as the scripts' `--layout`: `center` places a full grain in the middle of the box,
-while `corner` places a grain center at a corner. Use `-np` with a nonperiodic mesh for zero
-flux at the box faces.
+The mesh is a periodic box of hexahedra built by SLOTH (`InlineSquareWithHexaedres` with the
+translations of the cell), of size `-dx` (30 nm by default). The grains are not meshed: the
+initial grain fields are diffuse profiles (width 30 nm) of the signed distance to the hexagons of
+each grain of the ideal honeycomb, periodic and defined everywhere, so that they do not depend on
+the MPI partition (grain numbering of `../hex_cell.py`). Set `-lx`, `-ly`, and `-lz` for a custom
+box, with `Ly = 2√3 Lx / 3`. `-layout center` places a full grain in the middle of the box,
+`corner` a grain center at a corner.
 
 ## Output
 
@@ -92,3 +81,12 @@ flux at the box faces.
 under `Saves/Hex3D/`.
 
 [aagesen]: https://www.sciencedirect.com/science/article/pii/S0927025619300229
+
+## Monolithic scheme
+
+`-mono` (with `-fi`, fully implicit free energy) solves the order parameters and the two
+chemical potentials in one Newton (implicit Euler, exact conservation of the species up to the
+source, see `../common/FissionGasMonolithic.hpp`). The AMR is driven by the order parameters, the
+chemical potentials are transferred. Outputs go to `SavesMono/...`, with the inventories in the
+columns `rho_v_integral` and `rho_g_integral` of `time_specialized.csv`. The default remains the
+staged scheme (`-staged`), used by the CTest references.

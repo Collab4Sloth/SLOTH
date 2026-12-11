@@ -5,6 +5,10 @@
  * Aagesen et al., Comput. Mater. Sci. 161 (2019) 35–45, Fig. 3. The x faces at 0 and Lx/2
  * have zero normal flux; y and z are periodic. The initial bubbles are mirrored in x.
  *
+ * The mesh is a box of hexahedra built by SLOTH ("InlineSquareWithHexaedres", periodic in y and
+ * z by translations). The grains are not meshed: the initial grain fields are diffuse profiles
+ * of the signed distance to the hexagons of the ideal honeycomb (see main).
+ *
  * Lengths are in nm, time is in 0.1 s, and energy density is in 64e9 J/m3.
  * The Aagesen parameters use a single curvature of 2.57e9 J/m3 for both
  * species and phases in this case. See generate_coefficients.py (preset aagesen).
@@ -23,13 +27,13 @@
 #include <memory>
 #include <numbers>
 #include <random>
-#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include "../common/FissionGasModel.hpp"
+#include "../common/FissionGasMonolithic.hpp"
 #include "./FissionGasCoefficients.hpp"
 #include "AnalyticalFunctions/AnalyticalFunctions.hpp"
 #include "Coefficients/Coefficient.hpp"
@@ -38,9 +42,8 @@
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 
-// Number of grains of the hexagonal cell = number of grain order parameters. Must match the
-// number of "grain_k" attribute sets of hex.msh (and the -ng argument of
-// generate_coefficients.py): 4 hexagons in the periodic cell of Aagesen et al. Fig. 3.
+// Number of grains of the hexagonal cell = number of grain order parameters. Must match the -ng
+// argument of generate_coefficients.py: 4 hexagons in the periodic cell of Aagesen et al. Fig. 3.
 constexpr int NB_GRAINS = 4;
 constexpr int NB_OPS = NB_GRAINS + 1;  // grains + bubble
 
@@ -55,14 +58,16 @@ struct TestParameters : FissionGasRunParameters {
   int control_nb_gb_bubbles = 23;
   int control_nb_tj_per_line = 2;
   double control_bubble_radius = 44.;
-  std::string control_mesh_file = "hex_sym.msh";
+  // Approximate size of the hexahedra (nm).
+  double control_element_size = 30.;
   // Dimensions of the reflected full cell, used for minimum-image distances.
   double control_lx = 1039.2304845413264;
   double control_ly = 1200.;
   double control_lz = 280.;
-  // Honeycomb layout of the mesh: "center" (one grain centered in the box, Fig. 3 of the paper)
-  // or "corner". Must match the --layout used to generate the mesh.
+  // Honeycomb layout: "center" (one grain centered in the box, Fig. 3 of the paper) or "corner".
   std::string control_layout = "center";
+  // Staged scheme (default) or monolithic scheme
+  bool control_monolithic = false;
 };
 
 void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
@@ -73,8 +78,8 @@ void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
                  "Number of initial bubbles on each of the eight triple lines.");
   args.AddOption(&p.control_bubble_radius, "-r", "--bubble_radius",
                  "Initial radius of all bubbles.");
-  args.AddOption(&p.control_mesh_file, "-m", "--mesh_file",
-                 "Gmsh half-cell mesh with x symmetry faces and y/z periodicity.");
+  args.AddOption(&p.control_element_size, "-dx", "--element_size",
+                 "Approximate size of the hexahedra (nm).");
   args.AddOption(&p.control_lx, "-lx", "--box_lx", "Full cell size in x (twice the mesh width).");
   args.AddOption(&p.control_ly, "-ly", "--box_ly",
                  "Box size in y (periodic images of the bubbles).");
@@ -82,7 +87,11 @@ void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
                  "Box size in z (periodic images of the bubbles).");
   args.AddOption(&p.control_layout, "-layout", "--layout",
                  "Honeycomb layout of the mesh: center or corner (bubble placement).");
+  args.AddOption(&p.control_monolithic, "-mono", "--monolithic", "-staged", "--staged",
+                 "Monolithic (eta, mu_v, mu_g) scheme, or staged scheme.");
   parse_run_options(args);
+  MFEM_VERIFY(!(p.control_monolithic && p.control_semi_implicit),
+              "The monolithic scheme uses the fully implicit free energy (-fi).");
 }
 
 /// Geometry of the ideal honeycomb (used for the initial bubbles, so that they lie exactly on
@@ -186,36 +195,37 @@ int main(int argc, char* argv[]) {
   // ###########################################
   //         Spatial Discretization           //
   // ###########################################
-  const std::string& mesh_file = p.control_mesh_file;
   const int order_fe = 1;
   const int refinement_level = p.control_refinement_level;
 
-  // MFEM loads the y/z periodic topology. SLOTH still applies BCs on the two x faces.
-  SPA spatial("GMSH", order_fe, refinement_level, mesh_file, false, true, true);
+  // Half cell [0, Lx/2] x [0, Ly] x [0, Lz] of hexahedra, periodic in y and z (translations),
+  // enable_nc_mesh = true so that AMR can refine non-conformingly.
+  MFEM_VERIFY(p.control_element_size > 0., "The element size must be positive.");
   const std::array<double, DIM> mesh_lengths{Lx / 2., Ly, Lz};
-  mfem::Vector lower, upper;
-  spatial.get_mesh()->GetBoundingBox(lower, upper, 1);
-  for (int axis = 0; axis < DIM; ++axis) {
-    const double tolerance = 1.e-6 * mesh_lengths[axis];
-    MFEM_VERIFY(std::abs(lower[axis]) <= tolerance &&
-                    std::abs(upper[axis] - mesh_lengths[axis]) <= tolerance,
-                "Mesh bounds do not match -lx/-ly/-lz (test3sym uses half of -lx).");
+  std::array<int, DIM> n_elements;
+  for (std::size_t axis = 0; axis < DIM; ++axis) {
+    n_elements[axis] =
+        std::max(3, static_cast<int>(std::round(mesh_lengths[axis] / p.control_element_size)));
   }
-  SPA spatial_muv(spatial.get_mesh(), order_fe, false);
-  SPA spatial_mug(spatial.get_mesh(), order_fe, false);
+  const std::vector<mfem::Vector> translations{mfem::Vector({0., Ly, 0.}),
+                                               mfem::Vector({0., 0., Lz})};
+  SPA spatial("InlineSquareWithHexaedres", order_fe, refinement_level,
+              std::make_tuple(n_elements[0], n_elements[1], n_elements[2], mesh_lengths[0], Ly,
+                              Lz),
+              translations, true);
+  // The shared-mesh constructor does not inherit the periodic flag: pass it explicitly.
+  SPA spatial_muv(spatial.get_mesh(), order_fe, true);
+  SPA spatial_mug(spatial.get_mesh(), order_fe, true);
   // One spatial discretization per grain order parameter, all sharing the mesh.
   std::vector<std::unique_ptr<SPA>> grain_spas;
   for (int i = 0; i < NB_GRAINS; i++) {
-    grain_spas.push_back(std::make_unique<SPA>(spatial.get_mesh(), order_fe, false));
+    grain_spas.push_back(std::make_unique<SPA>(spatial.get_mesh(), order_fe, true));
   }
   // ##############################
   //     Boundary conditions     //
   // ##############################
-  MFEM_VERIFY(spatial.get_max_bdr_attributes() == 1 &&
-                  spatial.get_bdr_attribute_sets().AttributeSetExists("symmetry"),
-              "The half-cell mesh must have boundary attribute 1 named symmetry on the x faces.");
-  // The periodic y/z seams are interior faces. Both physical x faces have zero normal flux.
-  const auto boundaries = {Boundary("symmetry", 0, "Neumann")};
+  // Periodic in y and z (as test1 in y); the two x faces keep the natural zero normal flux.
+  const std::vector<Boundary> boundaries{Boundary("periodic", 0, "Periodic")};
   auto op_bcs = BoundaryConditions<FECollection, DIM>(&spatial, boundaries);
   auto muv_bcs = BoundaryConditions<FECollection, DIM>(&spatial_muv, boundaries);
   auto mug_bcs = BoundaryConditions<FECollection, DIM>(&spatial_mug, boundaries);
@@ -318,7 +328,7 @@ int main(int argc, char* argv[]) {
   }
   const auto elements = spatial.get_mesh()->GetGlobalNE();
   if (mfem::Mpi::WorldRank() == 0) {
-    std::cout << "Hexagonal half-cell " << mesh_file << ": " << elements << " tetrahedra on "
+    std::cout << "Hexagonal half-cell: " << elements << " hexahedra on "
               << mesh_lengths[0] << " x " << Ly << " x " << Lz << " nm.\n";
     std::cout << "Full-cell geometry: " << NB_GRAINS << " grains, 12 grain faces"
               << " (AGB = " << gb_area << " nm2), " << hc.triple_lines.size() << " triple lines, "
@@ -343,13 +353,50 @@ int main(int argc, char* argv[]) {
       [bubble_field](const mfem::Vector& x, [[maybe_unused]] double time) {
         return bubble_field(x);
       });
-  // Grain i: 1 inside grain i (attribute set "grain_i"), cut by the bubbles, 0 elsewhere. The
-  // attribute-based initial condition projects the function on "grain_i" only and leaves the
-  // rest of the domain at zero.
-  auto ic_grain = std::function<double(const mfem::Vector&, double)>(
-      [bubble_field](const mfem::Vector& x, [[maybe_unused]] double time) {
-        return 1. - bubble_field(x);
-      });
+  // Grain i: diffuse profile of the signed distance to the boundary of the hexagons of grain i,
+  // cut by the bubbles. The hexagons are the Voronoi cells of the honeycomb centers, numbered as
+  // in ../hex_cell.py (grain_of): centers (m, n) = (off_m + 3i, off_n + 2j + i % 2) in lattice
+  // units x = m a / 2, y = n sqrt(3) a / 2, grain (i % 2) + 2 (j % 2) + 1. The field is defined
+  // everywhere and periodic (x is first brought back into the cell), hence the same on every rank
+  // and at the periodic images (an initial condition projected on the attribute sets "grain_i"
+  // depends on the partition at the shared dofs).
+  struct Site {
+    double x;
+    double y;
+    int grain;
+  };
+  std::vector<Site> sites;
+  const bool centered = p.control_layout == "center";
+  const int off_m = centered ? 3 : 0;
+  const int off_n = centered ? 2 : 0;
+  for (int i = -2; i < 4; ++i) {
+    for (int j = -2; j < 4; ++j) {
+      const int pi = ((i % 2) + 2) % 2;
+      const int pj = ((j % 2) + 2) % 2;
+      const int m = off_m + 3 * i;
+      const int n = off_n + 2 * j + pi;
+      sites.push_back({0.5 * m * hc.a, 0.5 * std::sqrt(3.) * n * hc.a, pi + 2 * pj + 1});
+    }
+  }
+  const auto grain_distance = [sites, Lx, Ly](const mfem::Vector& x, const int grain) {
+    const double px = x[0] - Lx * std::floor(x[0] / Lx);
+    const double py = x[1] - Ly * std::floor(x[1] / Ly);
+    const auto dist2 = [px, py](const Site& c) {
+      return (px - c.x) * (px - c.x) + (py - c.y) * (py - c.y);
+    };
+    // Nearest center of the grain, then the closest bisector with the centers of the other grains
+    const Site* own = nullptr;
+    for (const auto& c : sites) {
+      if (c.grain == grain && (own == nullptr || dist2(c) < dist2(*own))) own = &c;
+    }
+    double distance = std::numeric_limits<double>::infinity();
+    for (const auto& c : sites) {
+      if (c.grain == grain) continue;
+      const double length = std::hypot(c.x - own->x, c.y - own->y);
+      distance = std::min(distance, (dist2(c) - dist2(*own)) / (2. * length));
+    }
+    return distance;
+  };
 
   VARS op_vars;
   std::vector<SPA*> op_spatials;
@@ -357,9 +404,11 @@ int main(int argc, char* argv[]) {
     SPA* s = grain_spas[i - 1].get();
     auto bcs = BoundaryConditions<FECollection, DIM>(s, boundaries);
     const std::string name = "eta_g" + std::to_string(i);
-    const std::set<std::string> attr = {"grain_" + std::to_string(i)};
-    op_vars.add(
-        VAR(s, bcs, name, Glossary::PhaseField, 2, AnalyticalFunctions<DIM>(ic_grain), attr));
+    const auto ic_grain = AnalyticalFunctions<DIM>(
+        [bubble_field, grain_distance, width, i](const mfem::Vector& x, double) {
+          return (1. - bubble_field(x)) * 0.5 * (1. + std::tanh(2. * grain_distance(x, i) / width));
+        });
+    op_vars.add(VAR(s, bcs, name, Glossary::PhaseField, 2, ic_grain));
     op_vars.get_variable(name).set_additional_information("eta");
     op_spatials.push_back(s);
   }
@@ -388,7 +437,12 @@ int main(int argc, char* argv[]) {
   mfem::ConstantCoefficient amr_coef{1.0};
   mfem::DiffusionIntegrator amr_integ{amr_coef};
   SlothErrorEstimators estimator(ErrorEstimatorType::KELLY, &amr_integ);
-  MultiVariableMaxAMR<VARS> amr(*spatial.get_mesh(), spatial.is_nc_simplices());
+  // Pilot variables: the order parameters (all the variables of the staged Allen-Cahn problem;
+  // the chemical potentials of the monolithic problem are only transferred).
+  std::vector<std::string> amr_pilots;
+  for (int i = 1; i <= NB_GRAINS; i++) amr_pilots.push_back("eta_g" + std::to_string(i));
+  amr_pilots.push_back("eta_b");
+  MultiVariableMaxAMR<VARS> amr(*spatial.get_mesh(), spatial.is_nc_simplices(), amr_pilots);
   amr.SetCriteria(&estimator, Parameters(Parameter("max_elem_error", p.error_el_amr),
                                          Parameter("amr_max_level", p.max_level_amr),
                                          Parameter("max_preref_cycles", 3),
@@ -411,6 +465,62 @@ int main(int argc, char* argv[]) {
       Parameter("enable_compute_energies", true), Parameter("integral_to_compute", var_integral),
       Parameter("enable_save_specialized_at_iter", true));
   auto v_pst = PST(&spatial, v_p_pst);
+
+  auto user_time_step = time_step_law(p);
+  auto time_params =
+      Parameters(Parameter("initial_time", p.control_initial_time),
+                 Parameter("final_time", p.control_final_time), Parameter("vtk_unified", true));
+
+  if (p.control_monolithic) {
+    // ###########################################
+    //      Monolithic scheme                   //
+    // ###########################################
+    // Blocks: eta_g1 .. eta_g4, eta_b, mu_v, mu_g (order of the variables of the generated
+    // classes, see ../common/FissionGasMonolithic.hpp). The chemical potentials share the mesh
+    // of the order parameters.
+    auto mono_pst = PST(
+        &spatial,
+        Parameters(Parameter("main_folder_path", std::string("SavesMono")),
+                   Parameter("calculation_path", std::string("Hex3DSym")),
+                   Parameter("frequency", frequency), Parameter("level_of_detail", level_of_detail),
+                   Parameter("enable_compute_energies", true),
+                   Parameter("integral_to_compute", var_integral),
+                   Parameter("enable_save_specialized_at_iter", true),
+                   Parameter("csv_precision", 17)));
+
+    VARS mono_vars;
+    for (std::size_t i = 0; i < op_vars.get_variables_number(); i++) mono_vars.add(op_vars[i]);
+    mono_vars.add(muv_v);
+    mono_vars.add(mug_v);
+    std::vector<SPA*> mono_spatials(op_spatials);
+    mono_spatials.push_back(&spatial_muv);
+    mono_spatials.push_back(&spatial_mug);
+
+    std::vector<Coefficients> mono_coefs;
+    for (int i = 0; i < NB_OPS; i++) {
+      mono_coefs.push_back(monolithic_order_parameter_coefficients(kappa, mobility_value, i == 0));
+    }
+    mono_coefs.push_back(monolithic_species_coefficients(diffusivity, source_vac));
+    mono_coefs.push_back(monolithic_species_coefficients(diffusivity, source_gas));
+
+    OPE mono_oper(mono_spatials, {"AllenCahn", "SourceTerm"},
+                  Parameters(Parameter("species_number", 2)), TimeScheme::EulerImplicit,
+                  "GrandPotentialTimeDerivative");
+    set_monolithic_solvers(mono_oper, p);
+    PB mono_pb("Monolithic", mono_oper, mono_vars, mono_coefs, mono_pst);
+    mono_pb.set_vtk_coefficients(monolithic_phase_fraction_outputs());
+    mono_pb.set_integral_coefficients(monolithic_inventories());
+
+    if (p.control_amr) mono_pb.set_amr(&amr);
+
+    auto cc = Coupling("Fission gas bubbles in a symmetric 3D hexagonal half-cell", mono_pb);
+    auto time = TimeDiscretization(user_time_step, time_params, cc);
+    time.solve();
+
+    Profiling::getInstance().print();
+    MPI_Finalize();
+    return 0;
+  }
 
   // ####################
   //     operators     //
@@ -448,11 +558,6 @@ int main(int argc, char* argv[]) {
   // ###########################################
   //            Time-integration              //
   // ###########################################
-  auto user_time_step = time_step_law(p);
-
-  auto time_params =
-      Parameters(Parameter("initial_time", p.control_initial_time),
-                 Parameter("final_time", p.control_final_time), Parameter("vtk_unified", true));
   auto time = TimeDiscretization(user_time_step, time_params, cc);
 
   time.solve();

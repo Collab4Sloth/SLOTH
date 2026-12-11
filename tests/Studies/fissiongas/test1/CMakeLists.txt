@@ -8,7 +8,7 @@ fissiongas_clean_saves("FissionGas2Dtest1")
 
 # Same run with the monolithic scheme (outputs in SavesMono, no reference yet): the inventories of
 # the species are in the columns rho_v_integral and rho_g_integral of
-# SavesMono/Bubbles/Monolithic_time_specialized.csv.
+# SavesMono/Bubbles/time_specialized.csv.
 add_test(NAME FissionGas2Dtest1mono
          COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
                  $<TARGET_FILE:FissionGas2Dtest1> ${MPIEXEC_POSTFLAGS} -mono -t 100 -dtmin 10

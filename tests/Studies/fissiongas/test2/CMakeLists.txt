@@ -12,7 +12,7 @@ fissiongas_clean_saves("${CURRENT_EXE}")
 # Same run with the monolithic scheme (fully implicit free energy, outputs in SavesMono, no
 # reference yet): the AMR is driven by the order parameters, the chemical potentials are
 # transferred; the inventories of the species are in the columns rho_v_integral and
-# rho_g_integral of SavesMono/KimVoroAMR/Monolithic_time_specialized.csv.
+# rho_g_integral of SavesMono/KimVoroAMR/time_specialized.csv.
 add_test(NAME ${CURRENT_EXE}mono
          COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 6 ${MPIEXEC_PREFLAGS}
                  $<TARGET_FILE:${CURRENT_EXE}> ${MPIEXEC_POSTFLAGS} -mono -fi -amr -elm_amr 1
