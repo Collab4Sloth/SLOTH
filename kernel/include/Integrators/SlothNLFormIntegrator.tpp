@@ -1188,7 +1188,9 @@ void SlothNLFormIntegrator<VARS>::prepare_quadrature_points(
     mesh_values.u_uold.SetSize(0);
     mesh_values.aux.SetSize(0);
   }
-  if (std::ranges::none_of(this->mesh_values_, [](const MeshValues& v) { return v.used; })) {
+  const bool values_used =
+      std::ranges::any_of(this->mesh_values_, [](const MeshValues& v) { return v.used; });
+  if (!values_used) {
     return;  // nothing to prepare for this assembly
   }
 
