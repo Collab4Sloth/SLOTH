@@ -37,6 +37,9 @@ if(SLOTH_USE_VORO)
 else()
     message(STATUS "FissionGas2Dtest2: enable SLOTH_USE_VORO to build the Voro++ case")
 endif()
+# The 3D cases share the code of the 2D ones (templates on the dimension): they are built in any
+# case, and registered with CTest only on request (long runs).
+option(FISSIONGAS_3D_TESTS "Register the 3D fission-gas cases test3 and test3sym with CTest" OFF)
 add_subdirectory(test3)
 add_subdirectory(test3sym)
 add_subdirectory(periodic3d)

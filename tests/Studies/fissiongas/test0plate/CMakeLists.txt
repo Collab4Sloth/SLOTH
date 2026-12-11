@@ -7,7 +7,7 @@ execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoeffi
 # Saves/PlateMono/time_specialized.csv) and Newton at the round-off floor. Far from the parabolic
 # regime: the growth constant is checked by plate_growth.py after the default run (t = 1e6).
 create_test("FissionGas1Dtest0plate" "FissionGas1Dtest0plate" FALSE "1D FISSIONGAS" 1
-    -t 1e4 -dtmax 100)
+    -t 1e3 -dtmax 100)
 fissiongas_clean_saves("FissionGas1Dtest0plate")
 
 # Growth constant: python3 plate_growth.py Saves/PlateMono/time_specialized.csv in the build

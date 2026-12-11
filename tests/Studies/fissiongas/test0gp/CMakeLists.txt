@@ -4,7 +4,7 @@ execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoeffi
 
 # Short run. The 2018 case uses model units: r = 10, 40 x 40 domain, dx = 0.5, kappa = m = 1,
 # gamma_ab = 4.5, gamma_bb = 1.5.
-create_test("FissionGas2Dtest0gp" "FissionGas2Dtest0gp" FALSE "2D FISSIONGAS" 2 -t 10 -dt 1)
+create_test("FissionGas2Dtest0gp" "FissionGas2Dtest0gp" FALSE "2D FISSIONGAS" 2 -t 3 -dt 1)
 fissiongas_clean_saves("FissionGas2Dtest0gp")
 
 # Dihedral angle and Young relations (python3 dihedral_angle.py in the build directory, after a

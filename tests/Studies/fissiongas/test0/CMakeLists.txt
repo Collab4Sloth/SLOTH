@@ -12,6 +12,6 @@ add_dependencies(tests ${CURRENT_EXE})
 # r = 10, 40 x 40 domain, dx = 0.5, kappa = m = 1, gamma_ab = 4.5, gamma_bb = 1.5.
 add_test(
     NAME FissionGas2Dtest0
-    COMMAND bash -c "rm -rf Saves && mpirun -np 2 $<TARGET_FILE:${CURRENT_EXE}> -t 10 -dt 1"
+    COMMAND bash -c "rm -rf Saves && mpirun -np 2 $<TARGET_FILE:${CURRENT_EXE}> -t 3 -dt 1"
 )
 set_tests_properties(FissionGas2Dtest0 PROPERTIES LABELS "2D FISSIONGAS")

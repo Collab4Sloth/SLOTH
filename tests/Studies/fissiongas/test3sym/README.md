@@ -19,7 +19,8 @@ The mesh is a box `[0, Lx/2] × [0, Ly] × [0, Lz]` of hexahedra built by SLOTH,
 z, of size `-dx` (30 nm by default). The grains are initial fields of the ideal honeycomb (see
 [`test3`](../test3/README.md)).
 
-From the repository root, with SLOTH configured in `build/`:
+From the repository root, with SLOTH configured in `build/` with `-DFISSIONGAS_3D_TESTS=ON` (otherwise
+the executable is built but the run is not registered with CTest):
 
 ```bash
 cmake --build build --target FissionGas3Dtest3sym -j 4

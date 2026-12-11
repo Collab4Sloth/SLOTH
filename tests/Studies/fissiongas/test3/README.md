@@ -20,8 +20,8 @@ cmake --build build --target FissionGas3Dtest3 -j 4
 (cd build && ctest -R '^(FissionGas3Dtest3|CompareFissionGas3Dtest3(Gas)?)$' --output-on-failure)
 ```
 
-CTest clears the case's previous `Saves/` directory, and runs ten
-steps on 12 MPI ranks (registered only on a machine with at least 12 cores) with AMR disabled (`-noamr -t 50 -dtmin 5 -dtmax 5`). It checks the mean
+CTest clears the case's previous `Saves/` directory, and runs two
+steps on 2 MPI ranks (registered only when CMake is configured with `-DFISSIONGAS_3D_TESTS=ON`) with AMR disabled (`-noamr -t 10 -dtmin 5 -dtmax 5`). It checks the mean
 bubble order parameter and gas density against `ref/`, with relative tolerances of 0.01% and 1%,
 respectively.
 

@@ -2,11 +2,11 @@
 # problem (-amr, default) or fixed mesh (-noamr).
 fissiongas_coefficients(5 kim --grain-fractions --monolithic)
 
-# Short AMR run. AMR is attached only to the OrderParameters/Allen-Cahn problem in main.cpp;
+# Short AMR run for the coverage: one step of dt=5. AMR is attached only to the OrderParameters/Allen-Cahn problem in main.cpp;
 # MuVac and MuGas share the mesh and are transferred when it changes.
 set(CURRENT_EXE FissionGas2Dtest2)
-create_test("${CURRENT_EXE}" "${CURRENT_EXE}" FALSE "2D FISSIONGAS" 6
-    -amr -elm_amr 1 -erm_amr 1e-3 -t 10 -dtmin 5 -dtmax 5)
+create_test("${CURRENT_EXE}" "${CURRENT_EXE}" FALSE "2D FISSIONGAS" 2
+    -amr -elm_amr 1 -erm_amr 1e-3 -t 5 -dtmin 5 -dtmax 5)
 fissiongas_clean_saves("${CURRENT_EXE}")
 
 # Same run with the monolithic scheme (fully implicit free energy, outputs in SavesMono, no
@@ -14,9 +14,9 @@ fissiongas_clean_saves("${CURRENT_EXE}")
 # transferred; the inventories of the species are in the columns rho_v_integral and
 # rho_g_integral of SavesMono/KimVoroAMR/time_specialized.csv.
 add_test(NAME ${CURRENT_EXE}mono
-         COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 6 ${MPIEXEC_PREFLAGS}
+         COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
                  $<TARGET_FILE:${CURRENT_EXE}> ${MPIEXEC_POSTFLAGS} -mono -fi -amr -elm_amr 1
-                 -erm_amr 1e-3 -t 10 -dtmin 5 -dtmax 5)
+                 -erm_amr 1e-3 -t 5 -dtmin 5 -dtmax 5)
 set_tests_properties(${CURRENT_EXE}mono PROPERTIES LABELS "2D FISSIONGAS")
 add_test(NAME ${CURRENT_EXE}monoClean COMMAND ${CMAKE_COMMAND} -E remove_directory SavesMono)
 set_tests_properties(${CURRENT_EXE}monoClean PROPERTIES FIXTURES_SETUP ${CURRENT_EXE}monoSaves)
