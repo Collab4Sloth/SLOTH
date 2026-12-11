@@ -243,6 +243,11 @@ TEST_CASE("SumCoefficient", "[Coefficients]") {
     CHECK_FALSE(sum.uses_coordinates());
     CHECK_NOTHROW(sum.set_coordinates(std::vector{0.1, 0.2}));
   }
+  SECTION("terms given as a std::vector (number of terms known at run time)") {
+    const std::vector<SumTerm> terms{{&w, Scheme::Implicit}, {&h, Scheme::Implicit}};
+    SumCoefficient from_vector(terms);
+    CHECK(from_vector.eval_f(x, 1) == sum.eval_f(x, 1));
+  }
 }
 
 TEST_CASE("ProductCoefficient", "[Coefficients]") {

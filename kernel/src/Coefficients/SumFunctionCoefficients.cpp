@@ -91,7 +91,16 @@ SumCoefficient::SumCoefficient(std::initializer_list<FunctionCoefficient*> coeff
  *
  * @param terms Terms of the sum with their scheme
  */
-SumCoefficient::SumCoefficient(std::initializer_list<SumTerm> terms) {
+SumCoefficient::SumCoefficient(std::initializer_list<SumTerm> terms)
+    : SumCoefficient(std::vector<SumTerm>(terms)) {}
+
+/**
+ * @brief Build a FunctionCoefficient as the summation of several FunctionCoefficients, each one
+ * with its own scheme (see SumTerm), when the number of terms is known at run time only
+ *
+ * @param terms Terms of the sum with their scheme
+ */
+SumCoefficient::SumCoefficient(const std::vector<SumTerm>& terms) {
   for (const auto& term : terms) {
     this->vect_coefficients_.push_back(term.coefficient);
     this->vect_schemes_.push_back(term.scheme);

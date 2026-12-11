@@ -77,6 +77,8 @@ class SumCoefficient : public FunctionCoefficient {
  public:
   explicit SumCoefficient(std::initializer_list<FunctionCoefficient*> coeffs);
   explicit SumCoefficient(std::initializer_list<SumTerm> terms);
+  /// Same as above, with a number of terms known at run time only
+  explicit SumCoefficient(const std::vector<SumTerm>& terms);
   SumCoefficient() = default;
 
   virtual ~SumCoefficient() = default;
