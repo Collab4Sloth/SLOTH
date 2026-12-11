@@ -700,6 +700,28 @@ double SlothNLFormIntegrator<VARS>::get_physical_time_step() const {
 }
 
 /**
+ * @brief Set the history of the multistep scheme of the current step (BDF2 with a previous
+ * step): u^{n+1} - a u^n + b u^{n-1} = beta dt_n f(u^{n+1}), beta dt_n being time_step_.
+ *
+ * Stored only: an integrator needing the history (e.g. a conservative time derivative) reads
+ * multistep_history_ during the assembly.
+ *
+ * @tparam VARS Type representing the problem variables.
+ * @param u_n u^n of each block
+ * @param u_nm1 u^{n-1} of each block
+ * @param a coefficient of u^n
+ * @param b coefficient of u^{n-1}
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::set_multistep_history(std::vector<mfem::ParGridFunction> u_n,
+                                                        std::vector<mfem::ParGridFunction> u_nm1,
+                                                        const double a, const double b) {
+  MFEM_VERIFY(u_n.size() == u_nm1.size(),
+              "SlothNLFormIntegrator: multistep history with different numbers of blocks.");
+  this->multistep_history_ = MultistepHistory{std::move(u_n), std::move(u_nm1), a, b};
+}
+
+/**
  * @brief Set the weight of the theta-scheme (see theta_)
  *
  * @tparam VAR Type representing the problem variables.
@@ -1818,6 +1840,40 @@ std::vector<double> SlothNLFormIntegrator<VARS>::coefficient_integrals(
     }
   }
   return integrals;
+}
+
+/**
+ * @brief Coefficient at the integration points of an element for given element dofs, e.g. those
+ * of a previous state (multistep schemes), with the values {u, u} (ValuesAt::Current).
+ *
+ * The tables of prepare_element_values hold the values of the assembly for this element: they
+ * are invalidated, so that the coefficient is evaluated with elfun. They are prepared again by
+ * the next call to prepare_element_values.
+ *
+ * @remark coef must not be declared with prepare_on_mesh for ValuesAt::Current: its prepared
+ * values (those of the assembly) would be read instead.
+ *
+ * @param coef Coefficient to evaluate
+ * @param var_blk Block of the variable of a coefficient of one variable (see eval_coefficient)
+ * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
+ * @param fe Finite element of the blocks
+ * @param Tr Transformation of the element
+ * @param ir Integration rule
+ * @param elfun Element dofs of each block
+ * @param aux_gf Auxiliary fields
+ * @param out Values at the points
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::eval_coefficient_with_dofs(
+    Coefficient& coef, const int var_blk, const unsigned int outputs, const mfem::FiniteElement& fe,
+    mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+    const mfem::Array<const mfem::Vector*>& elfun, const std::vector<mfem::ParGridFunction>& aux_gf,
+    CoefficientAtPoints& out) {
+  // Tables of prepare_element_values: values of the assembly, not valid for these dofs
+  this->ipv_ir_ = nullptr;
+  this->ipv_element_ = -1;
+  this->eval_coefficient_at_points(coef, var_blk, outputs, fe, Tr, ir, elfun, aux_gf, out,
+                                   ValuesAt::Current);
 }
 
 /**

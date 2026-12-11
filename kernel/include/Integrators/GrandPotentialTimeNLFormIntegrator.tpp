@@ -102,13 +102,21 @@ void GrandPotentialTimeNLFormIntegrator<VARS>::init() {
               "minus one.");
   this->first_species_blk_ = nb_blk - this->species_number_;
 
-  // Conservative form (rho(u_old + dt k) - rho(u_old)) / dt: implicit Euler only. With BDF2 or
-  // SDIRK, u_old is not the previous state and the form is neither conservative nor second order.
+  // Conservative form: (rho(u_old + dt k) - rho(u_old)) / dt with implicit Euler,
+  // (rho(u_old + dt k) - rho*) / dt with BDF2 (multistep history, dt = beta dt_n). With SDIRK,
+  // u_old is not the previous state and the form is neither conservative nor of the scheme order.
   // |dt|: the integrator is also built at the initialization, with the time step of
   // TimeDiscretization (-1 if given by a time-step function)
   const double dt = this->time_step_;
-  MFEM_VERIFY(std::abs(dt - this->get_physical_time_step()) <= 1.e-12 * std::abs(dt),
-              "GrandPotentialTime: implicit Euler only.");
+  const bool bdf2 = this->multistep_history_.has_value();
+  MFEM_VERIFY(bdf2 || std::abs(dt - this->get_physical_time_step()) <= 1.e-12 * std::abs(dt),
+              "GrandPotentialTime: implicit Euler or BDF2 only.");
+  if (bdf2) {
+    const auto& history = *this->multistep_history_;
+    MFEM_VERIFY(history.u_n.size() == this->nb_blk_ && history.u_nm1.size() == this->nb_blk_,
+                "GrandPotentialTime: multistep history inconsistent with the blocks.");
+    this->rho_star_.assign(static_cast<std::size_t>(history.u_n[0].ParFESpace()->GetNE()), {});
+  }
 
   this->get_coefficients();
 
@@ -125,7 +133,73 @@ void GrandPotentialTimeNLFormIntegrator<VARS>::init() {
   const unsigned int second = SlothNLBase::CoefSecondDerivative;
   const auto end_of_step = SlothNLBase::ValuesAt::EndOfStep;
   this->prepare_on_mesh(*this->omega_, 0, first, second, this->vaux_gf_, end_of_step);
-  this->prepare_on_mesh(*this->omega_old_, 0, first, 0u, this->vaux_gf_, end_of_step);
+  // rho_s(u_old): implicit Euler only (BDF2: rho*, see rho_star)
+  if (!bdf2) {
+    this->prepare_on_mesh(*this->omega_old_, 0, first, 0u, this->vaux_gf_, end_of_step);
+  }
+}
+
+/**
+ * @brief BDF2: rho*_s = a rho_s(u^n) - b rho_s(u^{n-1}) at the integration points of the element,
+ * computed at the first assembly of the element in the step and kept for the Newton iterations.
+ *
+ * @remark Called before prepare_element_values: the evaluation at u^n and u^{n-1} invalidates its
+ * tables (see eval_coefficient_with_dofs).
+ *
+ * @return rho* at point q for species s: [q species_number + s]
+ */
+template <class VARS>
+const std::vector<double>& GrandPotentialTimeNLFormIntegrator<VARS>::rho_star(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir) {
+  const auto elem = static_cast<std::size_t>(Tr.ElementNo);
+  MFEM_VERIFY(elem < this->rho_star_.size(), "GrandPotentialTime: element out of the mesh.");
+  std::vector<double>& values = this->rho_star_[elem];
+  if (!values.empty()) return values;
+
+  const auto& history = *this->multistep_history_;
+  const auto np = static_cast<std::size_t>(ir.GetNPoints());
+  values.assign(np * static_cast<std::size_t>(this->species_number_), 0.);
+  this->add_rho_at_state(history.u_n, history.a, el, Tr, ir, values);
+  this->add_rho_at_state(history.u_nm1, -history.b, el, Tr, ir, values);
+  return values;
+}
+
+/**
+ * @brief rho += factor rho_s(state) at the integration points of the element, rho_s being
+ * -d omega / d mu_s evaluated with the explicit copy of omega and the element dofs of the state
+ * (as mfem::BlockNonlinearForm).
+ */
+template <class VARS>
+void GrandPotentialTimeNLFormIntegrator<VARS>::add_rho_at_state(
+    const std::vector<mfem::ParGridFunction>& state, const double factor,
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, std::vector<double>& rho) {
+  const int num_blocks = el.Size();
+  this->state_dofs_.resize(static_cast<std::size_t>(num_blocks));
+  mfem::Array<const mfem::Vector*> elfun(num_blocks);
+  mfem::DofTransformation doftrans;
+  for (int blk = 0; blk < num_blocks; ++blk) {
+    const auto ublk = static_cast<std::size_t>(blk);
+    const mfem::ParGridFunction& gf = state[ublk];
+    mfem::Vector& dofs = this->state_dofs_[ublk];
+    gf.ParFESpace()->GetElementVDofs(Tr.ElementNo, this->state_vdofs_, doftrans);
+    gf.GetSubVector(this->state_vdofs_, dofs);
+    doftrans.InvTransformPrimal(dofs);
+    elfun[blk] = &dofs;
+  }
+
+  // derivative of the explicit copy: energy_derivative (derivative returns zero)
+  this->eval_coefficient_with_dofs(*this->omega_old_, 0, SlothNLBase::CoefFirstDerivative, *el[0],
+                                   Tr, ir, elfun, this->vaux_gf_, this->omega_state_at_points_);
+  const auto ns = static_cast<std::size_t>(this->species_number_);
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    for (int s = 0; s < this->species_number_; ++s) {
+      const double rho_s = -this->omega_state_at_points_.energy_derivative(
+          q, this->first_species_blk_ + s);
+      rho[static_cast<std::size_t>(q) * ns + static_cast<std::size_t>(s)] += factor * rho_s;
+    }
+  }
 }
 
 /**
@@ -155,7 +229,8 @@ double GrandPotentialTimeNLFormIntegrator<VARS>::shapes_at_point(
 /**
  * @brief Element residual, with k = du/dt the unknown and u = u_old + dt k:
  *   - order parameter blk: (k_blk, psi);
- *   - species blk: ((rho_s(u) - rho_s(u_old)) / dt, psi), rho_s = -d omega / d u_blk.
+ *   - species blk: ((rho_s(u) - rho_s(u_old)) / dt, psi), rho_s = -d omega / d u_blk, rho_s(u_old)
+ *     being replaced by rho*_s with BDF2 (see rho_star).
  *
  * @remark omega is evaluated once per element with the integration rule of block 0: all the
  * blocks share the same finite element (checked).
@@ -170,17 +245,22 @@ void GrandPotentialTimeNLFormIntegrator<VARS>::AssembleElementVector(
               "GrandPotentialTime: all the blocks must share the same finite element.");
   const int num_blocks = el.Size();
   const mfem::IntegrationRule& ir = this->integration_rule(*el[0], Tr);
+  // BDF2: rho* before prepare_element_values (its evaluation invalidates the element tables)
+  const bool bdf2 = this->multistep_history_.has_value();
+  const std::vector<double>* rho_star_elem = bdf2 ? &this->rho_star(el, Tr, ir) : nullptr;
   if (!this->values_prepared_on_mesh(Tr.ElementNo, ir)) {
     this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir);
   }
 
-  // rho_s at the end of the step and at u_old: first derivatives of omega
+  // rho_s at the end of the step and, with implicit Euler, at u_old: first derivatives of omega
   const unsigned int first = SlothNLBase::CoefFirstDerivative;
   const auto end_of_step = SlothNLBase::ValuesAt::EndOfStep;
   this->eval_coefficient_at_points(*this->omega_, 0, first, *el[0], Tr, ir, elfun, this->vaux_gf_,
                                    this->omega_at_points_, end_of_step);
-  this->eval_coefficient_at_points(*this->omega_old_, 0, first, *el[0], Tr, ir, elfun,
-                                   this->vaux_gf_, this->omega_old_at_points_, end_of_step);
+  if (!bdf2) {
+    this->eval_coefficient_at_points(*this->omega_old_, 0, first, *el[0], Tr, ir, elfun,
+                                     this->vaux_gf_, this->omega_old_at_points_, end_of_step);
+  }
 
   for (int blk = 0; blk < num_blocks; ++blk) {
     elvect[blk]->SetSize(el[blk]->GetDof());
@@ -198,7 +278,10 @@ void GrandPotentialTimeNLFormIntegrator<VARS>::AssembleElementVector(
       } else {
         // derivative of the explicit copy: energy_derivative (derivative returns zero)
         const double rho = -this->omega_at_points_.derivative(i, blk);
-        const double rho_old = -this->omega_old_at_points_.energy_derivative(i, blk);
+        const double rho_old =
+            bdf2 ? (*rho_star_elem)[static_cast<std::size_t>(i * this->species_number_ + blk -
+                                                              this->first_species_blk_)]
+                 : -this->omega_old_at_points_.energy_derivative(i, blk);
         rate = (rho - rho_old) / dt;
       }
       elvect[blk]->Add(rate * weight, psi);

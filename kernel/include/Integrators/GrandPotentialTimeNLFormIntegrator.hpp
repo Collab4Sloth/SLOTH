@@ -53,8 +53,15 @@
  * through an explicit copy, at u_old: rho_s(u_old) is then computed at the same quadrature
  * points, so that the species inventory is conserved exactly with implicit Euler.
  *
- * @remark Implicit Euler only. With BDF2, u_old is the extrapolation a u^n - b u^{n-1} and the
- * form (rho_s(u) - rho_s(u_old)) / dt is neither conservative nor second order.
+ * BDF2 (history given by TransientOperator, see SlothNLFormIntegrator::multistep_history_):
+ * dt is beta dt_n and u_old is the extrapolation a u^n - b u^{n-1}, so that rho_s(u_old) is
+ * replaced by rho*_s = a rho_s(u^n) - b rho_s(u^{n-1}), evaluated at the same quadrature points:
+ *   (rho_s(u) - a rho_s(u^n) + b rho_s(u^{n-1})) / (beta dt_n).
+ * Since a - b = 1, the inventory is conserved exactly. The Jacobian is unchanged.
+ *
+ * @remark Implicit Euler and BDF2 only (SDIRK: the stages are not conservative).
+ * @remark The auxiliary fields of rho_s(u^n) and rho_s(u^{n-1}) are those given to the
+ * integrator (t^n).
  *
  * @tparam VARS Template parameter defining the variables used in the integrator.
  */
@@ -74,6 +81,23 @@ class GrandPotentialTimeNLFormIntegrator : public TimeNLFormIntegrator<VARS> {
   std::optional<Coefficient> omega_, omega_old_;
   /// Grand potential at the integration points of the current element
   typename SlothNLBase::CoefficientAtPoints omega_at_points_, omega_old_at_points_;
+
+  /// BDF2: rho*_s = a rho_s(u^n) - b rho_s(u^{n-1}) at the integration points of each element
+  /// (point q, species s: [q species_number + s]), computed at the first assembly of the element
+  std::vector<std::vector<double>> rho_star_;
+  /// Work data of add_rho_at_state
+  typename SlothNLBase::CoefficientAtPoints omega_state_at_points_;
+  mfem::Array<int> state_vdofs_;
+  std::vector<mfem::Vector> state_dofs_;
+  /// rho* at the integration points of the element (computed once per step)
+  const std::vector<double>& rho_star(const mfem::Array<const mfem::FiniteElement*>& el,
+                                      mfem::ElementTransformation& Tr,
+                                      const mfem::IntegrationRule& ir);
+  /// rho += factor rho_s(state) at the integration points of the element
+  void add_rho_at_state(const std::vector<mfem::ParGridFunction>& state, const double factor,
+                        const mfem::Array<const mfem::FiniteElement*>& el,
+                        mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+                        std::vector<double>& rho);
 
   /// Shape functions of each block at the current integration point
   std::vector<mfem::Vector> shapes_;

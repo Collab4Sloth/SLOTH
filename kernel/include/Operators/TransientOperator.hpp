@@ -91,6 +91,7 @@ class TransientOperator : public OperatorBase<T, DIM>, public SlothTimeDependent
   void set_default_mass_solver();
   SlothNLFormIntegrator<Variables<T, DIM>>* set_lhs_nlfi_ptr(const double dt,
                                                              const std::vector<mfem::Vector>& u);
+  void set_multistep_history(SlothNLFormIntegrator<Variables<T, DIM>>& lhs, const double dt);
 
   SlothNLFormIntegrator<Variables<T, DIM>>* get_lhs_integrator(
       const double dt, const std::string integrator, const std::vector<mfem::ParGridFunction>& vun,
