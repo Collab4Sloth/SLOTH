@@ -22,6 +22,21 @@ add_test(NAME ${CURRENT_EXE}monoClean COMMAND ${CMAKE_COMMAND} -E remove_directo
 set_tests_properties(${CURRENT_EXE}monoClean PROPERTIES FIXTURES_SETUP ${CURRENT_EXE}monoSaves)
 set_tests_properties(${CURRENT_EXE}mono PROPERTIES FIXTURES_REQUIRED ${CURRENT_EXE}monoSaves)
 
+# Monolithic scheme with the conservative BDF2 scheme (-mbdf2, implicit production rates): two
+# steps (implicit Euler, then BDF2 with the history transferred by the AMR). Outputs in
+# SavesMonoBDF2.
+add_test(NAME ${CURRENT_EXE}monoBDF2
+         COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+                 $<TARGET_FILE:${CURRENT_EXE}> ${MPIEXEC_POSTFLAGS} -mono -mbdf2 -fi -amr
+                 -elm_amr 1 -erm_amr 1e-3 -t 10 -dtmin 5 -dtmax 5)
+set_tests_properties(${CURRENT_EXE}monoBDF2 PROPERTIES LABELS "2D FISSIONGAS")
+add_test(NAME ${CURRENT_EXE}monoBDF2Clean
+         COMMAND ${CMAKE_COMMAND} -E remove_directory SavesMonoBDF2)
+set_tests_properties(${CURRENT_EXE}monoBDF2Clean PROPERTIES
+                     FIXTURES_SETUP ${CURRENT_EXE}monoBDF2Saves)
+set_tests_properties(${CURRENT_EXE}monoBDF2 PROPERTIES
+                     FIXTURES_REQUIRED ${CURRENT_EXE}monoBDF2Saves)
+
 # Order parameters: bubble integral and average. AMR makes the mesh non-bit-reproducible,
 # so compare at a looser tolerance than the fixed-mesh references.
 create_col_comparison("Compare${CURRENT_EXE}" "op_time_specialized.csv"

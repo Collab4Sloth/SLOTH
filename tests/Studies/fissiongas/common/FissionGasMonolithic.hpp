@@ -15,17 +15,20 @@
  * eta1 .. eta(N+1) (the bubble last), mu_v, mu_g.
  *
  * Operator: {"AllenCahn", "SourceTerm"} + "GrandPotentialTimeDerivative" (parameter
- * species_number = 2), implicit Euler.
+ * species_number = 2), implicit Euler or conservative BDF2 (-mbdf2, see monolithic_time_scheme).
  * - AllenCahn on every block: L (kappa grad eta . grad psi + d omega/d eta psi) for the order
  *   parameters; M_s grad mu_s . grad psi for mu_v and mu_g (Capillary 1, FreeEnergy 0,
  *   Mobility M_s = D chi);
- * - SourceTerm: production s_s^0 h_m (explicit) for mu_v and mu_g, zero for the order parameters;
+ * - SourceTerm: production s_s^0 h_m for mu_v and mu_g (explicit with implicit Euler, implicit
+ *   with BDF2), zero for the order parameters;
  * - GrandPotentialTimeDerivative: d eta/dt for the order parameters,
  *   (rho_s(u) - rho_s(u_old)) / dt for mu_v and mu_g, rho_s = -d omega/d mu_s (omega:
- *   "GrandPotential" of block 0), exact discrete conservation of the species up to the source.
+ *   "GrandPotential" of block 0), exact discrete conservation of the species up to the source
+ *   (BDF2: rho_s(u_old) replaced by a rho_s(u^n) - b rho_s(u^{n-1})).
  */
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "FissionGasCoefficients.hpp"  // generated in the build directory of the case
@@ -53,15 +56,35 @@ inline Coefficients monolithic_order_parameter_coefficients(const double kappa,
 }
 
 /**
- * @brief Coefficients of one chemical potential in the monolithic scheme: mobility D chi and
- *        production rate source h_m (explicit).
+ * @brief Time scheme of the monolithic scheme: implicit Euler, or conservative BDF2.
  */
-inline Coefficients monolithic_species_coefficients(const double diffusivity,
-                                                    const double source) {
+inline TimeScheme::value monolithic_time_scheme(const bool bdf2) {
+  return bdf2 ? TimeScheme::BDF2 : TimeScheme::EulerImplicit;
+}
+
+/**
+ * @brief Coefficients of one chemical potential in the monolithic scheme: mobility D chi and
+ *        production rate source h_m.
+ *
+ * @param implicit_source h_m at the end of the step (BDF2: evaluated at the extrapolation
+ *        a u^n - b u^{n-1}, an explicit source would limit the scheme to the first order), or at
+ *        the beginning of the step (implicit Euler, default).
+ */
+inline Coefficients monolithic_species_coefficients(const double diffusivity, const double source,
+                                                    const bool implicit_source = false) {
+  const Scheme source_scheme = implicit_source ? Scheme::Implicit : Scheme::Explicit;
   return Coefficients(
       Coefficient(Glossary::FreeEnergy, 0.), Coefficient(Glossary::Capillary, 1.),
       Coefficient(Glossary::Mobility, Scheme::Implicit, FgSusceptibilityMono(diffusivity)),
-      Coefficient(Glossary::SourceTerm, Scheme::Explicit, FgMatrixFractionMono(source)));
+      Coefficient(Glossary::SourceTerm, source_scheme, FgMatrixFractionMono(source)));
+}
+
+/**
+ * @brief Output folder of the monolithic problem (SavesMonoBDF2 with BDF2, so that it can run
+ *        next to the implicit Euler case).
+ */
+inline std::string monolithic_saves_folder(const bool bdf2) {
+  return bdf2 ? "SavesMonoBDF2" : "SavesMono";
 }
 
 /**

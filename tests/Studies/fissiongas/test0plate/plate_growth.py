@@ -17,7 +17,8 @@ c_alpha)), K1 = 1.13.
 With several files (e.g. runs at constant time steps -noadapt -dt ...), one line per file: the
 error on alpha1 then measures the convergence in dt.
 
-Usage: python3 plate_growth.py [--start T_START] [--check TOL] file1.csv [file2.csv ...]
+Usage: python3 plate_growth.py [--start T_START] [--check TOL] [--check-inventory TOL]
+                             file1.csv [file2.csv ...]
 """
 import argparse
 import csv
@@ -83,6 +84,9 @@ def main():
     parser.add_argument("--diffusivity", type=float, default=1.)
     parser.add_argument("--check", type=float, default=None,
                         help="fail if the relative error on alpha1 exceeds CHECK")
+    parser.add_argument("--check-inventory", type=float, default=None,
+                        help="fail if the relative drift of the inventory (column rho_integral) "
+                             "exceeds CHECK_INVENTORY")
     args = parser.parse_args()
 
     exact, zener = reference_alpha()
@@ -91,6 +95,7 @@ def main():
     print(f"{'file':<50} {'points':>6} {'T(end)':>9} {'a1 sqrt(D)':>18} {'error':>9} "
           f"{'intercept':>9} {'inventory drift':>15}")
     failed = False
+    failed_inventory = False
     for path in args.files:
         t, T, inventory = read(path)
         start = args.start if args.start is not None else 0.5 * t[-1]
@@ -103,13 +108,20 @@ def main():
         error = alpha / exact - 1.
         drift = "-"
         if inventory:
-            drift = f"{max(abs(i - inventory[0]) for i in inventory) / abs(inventory[0]):.2e}"
+            relative_drift = max(abs(i - inventory[0]) for i in inventory) / abs(inventory[0])
+            drift = f"{relative_drift:.2e}"
+            if args.check_inventory is not None and relative_drift > args.check_inventory:
+                failed_inventory = True
+        elif args.check_inventory is not None:
+            sys.exit(f"{path}: no column rho_integral for --check-inventory")
         print(f"{path:<50} {len(window):>6} {T[-1]:>9.3f} {slope:>9.5f}+-{slope_error:.1e} "
               f"{error:>+9.2e} {intercept:>9.3f} {drift:>15}")
         if args.check is not None and abs(error) > args.check:
             failed = True
     if failed:
         sys.exit(f"relative error on alpha1 above {args.check}")
+    if failed_inventory:
+        sys.exit(f"relative drift of the inventory above {args.check_inventory}")
 
 
 if __name__ == "__main__":

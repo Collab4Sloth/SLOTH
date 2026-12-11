@@ -10,7 +10,39 @@ create_test("FissionGas1Dtest0plate" "FissionGas1Dtest0plate" FALSE "1D FISSIONG
     -t 1e3 -dtmax 100)
 fissiongas_clean_saves("FissionGas1Dtest0plate")
 
+# Same short run with the conservative BDF2 scheme (-mbdf2): conservation of the species (column
+# rho_integral of SavesBDF2/PlateMono/time_specialized.csv).
+fissiongas_bdf2_test("FissionGas1Dtest0plate" 1 -t 1e3 -dtmax 100)
+
 # Growth constant: python3 plate_growth.py Saves/PlateMono/time_specialized.csv in the build
 # directory, after the default run (not registered with CTest).
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/plate_growth.py ${CMAKE_CURRENT_BINARY_DIR}/plate_growth.py
     COPYONLY)
+
+# Long run (FISSIONGAS_LONG_TESTS): default run (t = 1e6, adaptive time step) of the monolithic
+# scheme with the conservative BDF2 scheme, as in the paper (BDF2 and adaptive time stepping), in
+# the subdirectory long (outputs long/SavesBDF2, apart from the short runs). Then plate_growth.py:
+# growth constant compared with the exact solution (--check: relative error) and inventory of the
+# species (--check-inventory: relative drift). Measured (dx = 1, 1027 steps): relative error on
+# alpha1 -2.6e-5 (implicit Euler: +1.4e-4), inventory drift 1.5e-13.
+if(FISSIONGAS_LONG_TESTS)
+    set(long_dir ${CMAKE_CURRENT_BINARY_DIR}/long)
+    file(MAKE_DIRECTORY ${long_dir})
+    set(long_test FissionGas1Dtest0plateBDF2Long)
+    add_test(NAME ${long_test}Clean COMMAND ${CMAKE_COMMAND} -E remove_directory SavesBDF2
+             WORKING_DIRECTORY ${long_dir})
+    add_test(NAME ${long_test}
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${MPIEXEC_PREFLAGS}
+                     $<TARGET_FILE:FissionGas1Dtest0plate> ${MPIEXEC_POSTFLAGS} -mbdf2
+             WORKING_DIRECTORY ${long_dir})
+    add_test(NAME ${long_test}Check
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_BINARY_DIR}/plate_growth.py
+                     --check 1e-4 --check-inventory 1e-11
+                     SavesBDF2/PlateMono/time_specialized.csv
+             WORKING_DIRECTORY ${long_dir})
+    set_tests_properties(${long_test}Clean PROPERTIES FIXTURES_SETUP ${long_test}Saves)
+    set_tests_properties(${long_test} PROPERTIES FIXTURES_REQUIRED ${long_test}Saves
+                         FIXTURES_SETUP ${long_test}Run)
+    set_tests_properties(${long_test}Check PROPERTIES FIXTURES_REQUIRED ${long_test}Run)
+    set_tests_properties(${long_test} ${long_test}Check PROPERTIES LABELS "1D FISSIONGAS LONG")
+endif()

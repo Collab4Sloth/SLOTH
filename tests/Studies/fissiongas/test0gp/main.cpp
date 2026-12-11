@@ -34,6 +34,8 @@ struct TestParameters {
   bool adaptive = true;
   // Monolithic (eta, mu) scheme, implicit Euler, or staged scheme (order parameters then mu)
   bool monolithic = true;
+  // Time scheme of the monolithic scheme: implicit Euler (default) or conservative BDF2
+  bool mono_bdf2 = false;
   double time_step_max = 2.;
   double radius = 10.;
   double lx = 40.;
@@ -59,7 +61,9 @@ int main(int argc, char* argv[]) {
   args.AddOption(&p.adaptive, "-adapt", "--adaptive", "-noadapt", "--no_adaptive",
                  "Adaptive time step (number of Newton iterations) or constant time step.");
   args.AddOption(&p.monolithic, "-mono", "--monolithic", "-staged", "--staged",
-                 "Monolithic (eta, mu) scheme with implicit Euler, or staged scheme.");
+                 "Monolithic (eta, mu) scheme, or staged scheme.");
+  args.AddOption(&p.mono_bdf2, "-mbdf2", "--mono_bdf2", "-meuler", "--mono_euler_implicit",
+                 "Time scheme of the monolithic scheme: conservative BDF2 or implicit Euler.");
   args.AddOption(&p.time_step_max, "-dtmax", "--time_step_max", "Largest adaptive time step.");
   args.AddOption(&p.radius, "-r", "--radius", "Initial particle radius.");
   args.AddOption(&p.lx, "-lx", "--lx", "Domain width.");
@@ -151,7 +155,9 @@ int main(int argc, char* argv[]) {
 
   const std::map<std::string, std::tuple<double, double>> integrals{{"eta_a", {-1.1, 1.1}},
                                                                     {"mu", {-1.e6, 1.e6}}};
-  auto post = PST(&spatial, Parameters(Parameter("main_folder_path", "Saves"),
+  // Conservative BDF2: outputs in SavesBDF2, so that it can run next to the default case (CTest)
+  const std::string main_folder_path = p.monolithic && p.mono_bdf2 ? "SavesBDF2" : "Saves";
+  auto post = PST(&spatial, Parameters(Parameter("main_folder_path", main_folder_path),
                                        Parameter("calculation_path", "Morphology"),
                                        Parameter("frequency", p.save_frequency),
                                        Parameter("level_of_detail", 1),
@@ -179,7 +185,7 @@ int main(int argc, char* argv[]) {
 
   if (p.monolithic) {
     // Monolithic scheme: eta_a, eta_b1, eta_b2 and mu solved together (one Newton), implicit
-    // Euler.
+    // Euler or conservative BDF2 (-mbdf2).
     // - AllenCahn on the four blocks: L (kappa grad eta . grad psi + d omega/d eta psi) for the
     //   order parameters; M grad mu . grad psi for mu (Capillary 1, FreeEnergy 0, Mobility
     //   M = D chi);
@@ -203,8 +209,10 @@ int main(int argc, char* argv[]) {
 
     auto mono_vars = VARS(eta_a, eta_b1, eta_b2, mu);
     std::vector<SPA*> mono_spatials{&spatial, &spatial, &spatial, &spatial};
-    OPE oper(mono_spatials, {"AllenCahn"}, Parameters(Parameter("species_number", 1)),
-             TimeScheme::EulerImplicit, "GrandPotentialTimeDerivative");
+    const TimeScheme::value mono_scheme =
+        p.mono_bdf2 ? TimeScheme::BDF2 : TimeScheme::EulerImplicit;
+    OPE oper(mono_spatials, {"AllenCahn"}, Parameters(Parameter("species_number", 1)), mono_scheme,
+             "GrandPotentialTimeDerivative");
     // Round-off floor of the mu rows (u = u_old + dt k): stop on the Newton correction
     oper.overload_nl_solver(NLSolverType::NEWTON, newton + Parameter("abs_tol", 1.e-14) +
                                                       Parameter("round_off_control", true));

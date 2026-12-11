@@ -377,8 +377,9 @@ int main(int argc, char* argv[]) {
     // Blocks: eta_g1 .. eta_g5, eta_b, mu_v, mu_g (order of the variables of the generated
     // classes). The chemical potentials share the mesh of the order parameters.
     const std::string calculation_path = p.control_amr ? "KimVoroAMR" : "KimVoro";
+    const std::string saves_folder = monolithic_saves_folder(p.control_mono_bdf2);
     auto mono_pst =
-        PST(&spatial, Parameters(Parameter("main_folder_path", std::string("SavesMono")),
+        PST(&spatial, Parameters(Parameter("main_folder_path", saves_folder),
                                  Parameter("calculation_path", calculation_path),
                                  Parameter("frequency", frequency),
                                  Parameter("level_of_detail", level_of_detail),
@@ -399,11 +400,14 @@ int main(int argc, char* argv[]) {
     for (int i = 0; i < NB_OPS; i++) {
       mono_coefs.push_back(monolithic_order_parameter_coefficients(kappa, mobility_value, i == 0));
     }
-    mono_coefs.push_back(monolithic_species_coefficients(diffusivity, source_vac));
-    mono_coefs.push_back(monolithic_species_coefficients(diffusivity, source_gas));
+    mono_coefs.push_back(
+        monolithic_species_coefficients(diffusivity, source_vac, p.control_mono_bdf2));
+    mono_coefs.push_back(
+        monolithic_species_coefficients(diffusivity, source_gas, p.control_mono_bdf2));
 
     OPE mono_oper(mono_spatials, {"AllenCahn", "SourceTerm"},
-                  Parameters(Parameter("species_number", 2)), TimeScheme::EulerImplicit,
+                  Parameters(Parameter("species_number", 2)),
+                  monolithic_time_scheme(p.control_mono_bdf2),
                   "GrandPotentialTimeDerivative");
     set_monolithic_solvers(mono_oper, p);
     PB mono_pb("Monolithic", mono_oper, mono_vars, mono_coefs, mono_pst);

@@ -52,6 +52,9 @@ int main(int argc, char* argv[]) {
   // Staged scheme (order parameters, then mu_v, then mu_g; CTest references) or monolithic
   // scheme (all the unknowns in one Newton, fully implicit order-parameter free energy)
   bool monolithic = false;
+  // Time scheme of the monolithic scheme: implicit Euler (default) or conservative BDF2, with
+  // implicit production rates (explicit, they would limit BDF2 to the first order)
+  bool mono_bdf2 = false;
   mfem::OptionsParser args(argc, argv);
   args.AddOption(&model.final_time, "-t", "--final_time", "Final time (units of 0.1 s).");
   args.AddOption(&dt_min, "-dtmin", "--time_step_min", "Minimum time step.");
@@ -70,6 +73,8 @@ int main(int argc, char* argv[]) {
   args.AddOption(&verbose, "-v", "--verbose", "-q", "--quiet", "Print solver diagnostics.");
   args.AddOption(&monolithic, "-mono", "--monolithic", "-staged", "--staged",
                  "Monolithic scheme (one Newton for eta and mu) or staged scheme.");
+  args.AddOption(&mono_bdf2, "-mbdf2", "--mono_bdf2", "-meuler", "--mono_euler_implicit",
+                 "Time scheme of the monolithic scheme: conservative BDF2 or implicit Euler.");
   args.AddOption(&model.separation, "-sep", "--bubble_separation",
                  "Center-to-center distance of the two bubbles (nm).");
   args.AddOption(&source_factor, "-sf", "--source_factor", "Scale both production rates.");
@@ -172,13 +177,14 @@ int main(int argc, char* argv[]) {
                           Coefficient(Glossary::Capillary, 1.),
                           Coefficient(Glossary::Mobility, Scheme::Implicit,
                                       FgSusceptibilityMono(0.23 * diffusion_factor)),
-                          Coefficient(Glossary::SourceTerm, Scheme::Explicit,
+                          Coefficient(Glossary::SourceTerm,
+                                      mono_bdf2 ? Scheme::Implicit : Scheme::Explicit,
                                       FgMatrixFractionMono(source * source_factor)));
     };
 
     auto post_mono =
         PST(&spatial,
-            Parameters(Parameter("main_folder_path", "SavesMono"),
+            Parameters(Parameter("main_folder_path", mono_bdf2 ? "SavesMonoBDF2" : "SavesMono"),
                        Parameter("calculation_path", "Bubbles"), Parameter("frequency", frequency),
                        Parameter("level_of_detail", 1), Parameter("enable_compute_energies", true),
                        Parameter("integral_to_compute", integrals),
@@ -188,7 +194,8 @@ int main(int argc, char* argv[]) {
     auto mono_vars = VARS(eta1, eta2, eta_b, muv, mug);
     const std::vector<SPA*> mono_spatials(5, &spatial);
     OPE oper(mono_spatials, {"AllenCahn", "SourceTerm"}, Parameters(Parameter("species_number", 2)),
-             TimeScheme::EulerImplicit, "GrandPotentialTimeDerivative");
+             mono_bdf2 ? TimeScheme::BDF2 : TimeScheme::EulerImplicit,
+             "GrandPotentialTimeDerivative");
     // The species rows hold (rho(u) - rho(u_old)) / dt with rho ~ c_eq / Va: the residual has a
     // round-off floor (~1e-11 at dt = 10, ~1e-10 at dt = 1) above abs_tol. Stop when the residual
     // stagnates below 1e-6 ||r_0|| (round_off_control, see NewtonRoundOffController)

@@ -39,6 +39,8 @@ struct FissionGasRunParameters {
   double control_mobility_factor = 1.;
   // Semi-implicit treatment of the products of distinct order parameters.
   bool control_semi_implicit = true;
+  // Time scheme of the monolithic scheme: implicit Euler (default) or conservative BDF2.
+  bool control_mono_bdf2 = false;
   // Levels of uniform refinement of the mesh.
   int control_refinement_level = 0;
   // AMR on the order-parameter problem (the bubble/grain-boundary problem).
@@ -74,6 +76,8 @@ inline void add_run_options(mfem::OptionsParser& args, FissionGasRunParameters& 
                  "Scaling applied to the mobility of the order parameters.");
   args.AddOption(&p.control_semi_implicit, "-si", "--semi_implicit", "-fi", "--fully_implicit",
                  "Treat the products of distinct order parameters semi-implicitly.");
+  args.AddOption(&p.control_mono_bdf2, "-mbdf2", "--mono_bdf2", "-meuler", "--mono_euler_implicit",
+                 "Time scheme of the monolithic scheme: conservative BDF2 or implicit Euler.");
   args.AddOption(&p.control_refinement_level, "-l", "--refinement_level",
                  "Number of levels of uniform refinement of the mesh.");
   args.AddOption(&p.control_amr, "-amr", "--amr", "-noamr", "--no_amr",

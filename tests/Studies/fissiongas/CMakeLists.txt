@@ -28,6 +28,25 @@ function(fissiongas_clean_saves test_name)
     set_tests_properties(${test_name} PROPERTIES FIXTURES_REQUIRED ${test_name}Saves)
 endfunction()
 
+# Long runs compared with the reference solutions (e.g. growth constant of test0plate): registered
+# with CTest only on request.
+option(FISSIONGAS_LONG_TESTS "Register the long fission-gas runs compared with references" OFF)
+
+# Run test_name<BDF2> of the executable exe_name on nb_procs processes with the conservative BDF2
+# scheme of the monolithic scheme (-mbdf2, outputs in SavesBDF2, removed before the run), the
+# remaining arguments being the options of the run.
+function(fissiongas_bdf2_test exe_name nb_procs)
+    set(test_name ${exe_name}BDF2)
+    add_test(NAME ${test_name}
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${nb_procs} ${MPIEXEC_PREFLAGS}
+                     $<TARGET_FILE:${exe_name}> ${MPIEXEC_POSTFLAGS} -mbdf2 ${ARGN})
+    get_test_property(${exe_name} LABELS labels)
+    set_tests_properties(${test_name} PROPERTIES LABELS "${labels}")
+    add_test(NAME ${test_name}Clean COMMAND ${CMAKE_COMMAND} -E remove_directory SavesBDF2)
+    set_tests_properties(${test_name}Clean PROPERTIES FIXTURES_SETUP ${test_name}Saves)
+    set_tests_properties(${test_name} PROPERTIES FIXTURES_REQUIRED ${test_name}Saves)
+endfunction()
+
 add_subdirectory(test0)
 add_subdirectory(test0gp)
 add_subdirectory(test0plate)

@@ -7,6 +7,10 @@ execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoeffi
 create_test("FissionGas2Dtest0gp" "FissionGas2Dtest0gp" FALSE "2D FISSIONGAS" 2 -t 3 -dt 1)
 fissiongas_clean_saves("FissionGas2Dtest0gp")
 
+# Same short run with the conservative BDF2 scheme of the monolithic scheme (-mbdf2): first step
+# with implicit Euler, then BDF2. Outputs in SavesBDF2.
+fissiongas_bdf2_test("FissionGas2Dtest0gp" 2 -t 3 -dt 1)
+
 # Dihedral angle and Young relations (python3 dihedral_angle.py in the build directory, after a
 # run long enough to reach equilibrium, e.g. the default -t 100): not registered with CTest, the
 # short run above is far from equilibrium.
