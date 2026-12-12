@@ -640,12 +640,6 @@ double Tessellation<DIM>::signed_distance(const mfem::Vector& x, const int grain
 }
 
 /**
- * @brief
- *
- * @tparam DIM
- * @param path
- */
-/**
  * @brief Seeds written one per line, "x y [z] radius grain" (17 digits), readable by from_file
  * with with_radius (the grain column is then ignored) and by scripts/plot_microstructure.py
  *

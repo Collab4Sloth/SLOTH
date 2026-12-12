@@ -73,7 +73,7 @@ The mesh is a periodic box of hexahedra built by SLOTH (`InlineSquareWithHexaedr
 translations of the cell), of size `-dx` (30 nm by default). The grains are not meshed: the
 initial grain fields are diffuse profiles (width 30 nm) of the signed distance to the hexagons of
 each grain of the ideal honeycomb, periodic and defined everywhere, so that they do not depend on
-the MPI partition (grain numbering of `../hex_cell.py`). Set `-lx`, `-ly`, and `-lz` for a custom
+the MPI partition (grain numbering of `../common/Honeycomb.hpp`). Set `-lx`, `-ly`, and `-lz` for a custom
 box, with `Ly = 2√3 Lx / 3`. `-layout center` places a full grain in the middle of the box,
 `corner` a grain center at a corner.
 

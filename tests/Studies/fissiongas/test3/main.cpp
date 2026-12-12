@@ -212,16 +212,15 @@ int main(int argc, char* argv[]) {
   const double width = 30.;
   const double radius = p.control_bubble_radius;
 
-  // Initial conditions of Section 3.1 of the paper (Fig. 3): spherical bubbles of radius 44 nm,
-  // two on each of the eight triple lines at spacing lTJ = Lz/2, and nGB = NGB * AGB bubbles
-  // placed uniformly at random on the grain faces (NGB = 20/um2), centres at least 2r apart
-  // (periodic images included). The geometry is the ideal honeycomb (../common/Honeycomb.hpp,
-  // grain numbering of ../hex_cell.py), not the mesh, so the bubbles lie exactly on the grain
-  // faces and edges. The kernel generator (PreProcessing/Microstructure.hpp) places the bubbles
-  // with a portable fixed seed (same on every rank, between runs and platforms) and gives the
-  // fields: grain i, tanh profile of the signed distance to its hexagons times (1 - eta_b);
-  // bubbles, tanh union of spheres. Both are periodic and defined everywhere, hence independent
-  // of the partition.
+  // Initial conditions of Section 3.1 of the paper (Fig. 3): spherical bubbles of radius 44 nm, two
+  // on each of the eight triple lines at spacing lTJ = Lz/2, and nGB = NGB * AGB bubbles placed
+  // uniformly at random on the grain faces (NGB = 20/um2), centres at least 2r apart (periodic
+  // images included). The geometry is the ideal honeycomb (../common/Honeycomb.hpp), not the mesh,
+  // so the bubbles lie exactly on the grain faces and edges. The kernel generator
+  // (PreProcessing/Microstructure.hpp) places the bubbles with a portable fixed seed (same on every
+  // rank, between runs and platforms) and gives the fields: grain i, tanh profile of the signed
+  // distance to its hexagons times (1 - eta_b); bubbles, tanh union of spheres. Both are periodic
+  // and defined everywhere, hence independent of the partition.
   const HoneycombCell hc = honeycomb_cell(Lx, Lz, p.control_layout == "center");
   // Numbers of bubbles from the densities: nGB = NGB AGB on the 12 faces (a x Lz, a = Lx/3) of
   // the full cell, and NTJ Lz on each triple line

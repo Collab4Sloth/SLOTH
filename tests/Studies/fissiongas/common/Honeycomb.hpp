@@ -29,9 +29,9 @@
  *
  * @details Layout "center": grain centers (3a/2, sqrt(3) a), (0, 3 sqrt(3) a/2), (3a/2, 0),
  * (0, sqrt(3) a/2), one full grain in the middle of the cell; layout "corner": (0, 0),
- * (3a/2, sqrt(3) a/2), (0, sqrt(3) a), (3a/2, 3 sqrt(3) a/2). Grain g + 1 of ../hex_cell.py is
- * the grain g of the tessellation. The topology is filled by hand (no Voro++): the 12 vertical
- * grain faces (rectangles a x Lz) and the 8 vertical triple lines, no corner.
+ * (3a/2, sqrt(3) a/2), (0, sqrt(3) a), (3a/2, 3 sqrt(3) a/2). The topology is filled by hand
+ * (no Voro++): the 12 vertical grain faces (rectangles a x Lz) and the 8 vertical triple lines,
+ * no corner.
  */
 struct HoneycombCell {
   Tessellation<3> tessellation;
