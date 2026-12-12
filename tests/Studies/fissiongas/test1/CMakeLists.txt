@@ -6,17 +6,13 @@ create_test("FissionGas2Dtest1" "FissionGas2Dtest1" FALSE "2D FISSIONGAS" 2
     -t 100 -dtmin 10 -dtmax 10)
 fissiongas_clean_saves("FissionGas2Dtest1")
 
-# Same run with the monolithic scheme (outputs in SavesMono, no reference yet): the inventories of
-# the species are in the columns rho_v_integral and rho_g_integral of
-# SavesMono/Bubbles/time_specialized.csv.
-add_test(NAME FissionGas2Dtest1mono
-         COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
-                 $<TARGET_FILE:FissionGas2Dtest1> ${MPIEXEC_POSTFLAGS} -mono -t 100 -dtmin 10
-                 -dtmax 10)
-set_tests_properties(FissionGas2Dtest1mono PROPERTIES LABELS "2D FISSIONGAS")
-add_test(NAME FissionGas2Dtest1monoClean COMMAND ${CMAKE_COMMAND} -E remove_directory SavesMono)
-set_tests_properties(FissionGas2Dtest1monoClean PROPERTIES FIXTURES_SETUP FissionGas2Dtest1monoSaves)
-set_tests_properties(FissionGas2Dtest1mono PROPERTIES FIXTURES_REQUIRED FissionGas2Dtest1monoSaves)
+# Same run with the monolithic scheme (outputs in SavesMono): integral of eta_b and inventories of
+# the species (columns rho_v_integral and rho_g_integral, gas produced: not conserved).
+fissiongas_variant_test(FissionGas2Dtest1mono FissionGas2Dtest1 2 SavesMono
+    -mono -t 100 -dtmin 10 -dtmax 10)
+create_col_comparison("CompareFissionGas2Dtest1mono" "mono_time_specialized.csv"
+    "SavesMono/Bubbles/time_specialized.csv" "2;3;11;12" relativeEpsilon 1e-6 FALSE
+    "FissionGas2Dtest1mono" "2D FISSIONGAS")
 
 # Order parameters: bubble integral and average.
 create_col_comparison("CompareFissionGas2Dtest1" "op_time_specialized.csv"

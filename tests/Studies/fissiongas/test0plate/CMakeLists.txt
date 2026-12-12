@@ -1,23 +1,39 @@
 # Aagesen et al., Phys. Rev. E 98, 023309 (2018), Sec. III.C kinetics verification: 1D growth of a
 # beta plate into a supersaturated alpha matrix.
-execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoefficient.py -r -f ${CMAKE_CURRENT_SOURCE_DIR}/coefficients.json
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoefficient.py -r -f
+            ${CMAKE_CURRENT_SOURCE_DIR}/coefficients.json
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
-# Short run of the monolithic scheme (default): conservation of the species (column rho_integral of
-# Saves/PlateMono/time_specialized.csv) and Newton at the round-off floor. Far from the parabolic
-# regime: the growth constant is checked by plate_growth.py after the default run (t = 1e6).
+# Short run of the monolithic scheme (default), Newton at the round-off floor. Far from the
+# parabolic regime: the growth constant is checked by plate_growth.py after the default run
+# (t = 1e6).
 create_test("FissionGas1Dtest0plate" "FissionGas1Dtest0plate" FALSE "1D FISSIONGAS" 1
     -t 1e3 -dtmax 100)
 fissiongas_clean_saves("FissionGas1Dtest0plate")
 
-# Same short run with the conservative BDF2 scheme (-mbdf2): conservation of the species (column
-# rho_integral of SavesBDF2/PlateMono/time_specialized.csv).
+# Same short run with the conservative BDF2 scheme (-mbdf2, outputs in SavesBDF2).
 fissiongas_bdf2_test("FissionGas1Dtest0plate" 1 -t 1e3 -dtmax 100)
+
+# Half-thickness of the plate (integral of eta_b) and integral of the chemical potential, for both
+# schemes.
+create_col_comparison("CompareFissionGas1Dtest0plate" "time_specialized.csv"
+    "Saves/PlateMono/time_specialized.csv" "2;3;5" relativeEpsilon 1e-6 FALSE
+    "FissionGas1Dtest0plate" "1D FISSIONGAS")
+create_col_comparison("CompareFissionGas1Dtest0plateBDF2" "bdf2_time_specialized.csv"
+    "SavesBDF2/PlateMono/time_specialized.csv" "2;3;5" relativeEpsilon 1e-6 FALSE
+    "FissionGas1Dtest0plateBDF2" "1D FISSIONGAS")
+
+# Conservation of the species (column rho_integral), without reference.
+fissiongas_inventory_check("FissionGas1Dtest0plateInventory" "FissionGas1Dtest0plate"
+    "Saves/PlateMono/time_specialized.csv" rho_integral 1e-11)
+fissiongas_inventory_check("FissionGas1Dtest0plateBDF2Inventory" "FissionGas1Dtest0plateBDF2"
+    "SavesBDF2/PlateMono/time_specialized.csv" rho_integral 1e-11)
 
 # Growth constant: python3 plate_growth.py Saves/PlateMono/time_specialized.csv in the build
 # directory, after the default run (not registered with CTest).
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/plate_growth.py ${CMAKE_CURRENT_BINARY_DIR}/plate_growth.py
-    COPYONLY)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/plate_growth.py
+               ${CMAKE_CURRENT_BINARY_DIR}/plate_growth.py COPYONLY)
 
 # Long run (FISSIONGAS_LONG_TESTS): default run (t = 1e6, adaptive time step) of the monolithic
 # scheme with the conservative BDF2 scheme, as in the paper (BDF2 and adaptive time stepping), in

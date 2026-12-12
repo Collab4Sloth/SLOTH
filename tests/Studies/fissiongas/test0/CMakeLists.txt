@@ -1,7 +1,9 @@
 # Aagesen et al., Phys. Rev. E 98, 023309 (2018), Sec. III.A morphology verification.
 # FissionGasCoefficients.hpp is generated in the build directory of the case (included by
 # create_test), never in the source tree.
-execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoefficient.py -r -f ${CMAKE_CURRENT_SOURCE_DIR}/coefficients.json
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoefficient.py -r -f
+            ${CMAKE_CURRENT_SOURCE_DIR}/coefficients.json
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 # Short smoke run in a clean output directory. The 2018 case uses model units:
