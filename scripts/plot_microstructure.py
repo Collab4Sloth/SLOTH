@@ -18,16 +18,21 @@ Usage:
 
 In 3D, several values of --slice give one panel per slice.
 
-Only numpy and matplotlib are required.
+3D views (optional):
+  --vti micro.vti      VTK image (numpy only) with, at each voxel, the grain, the distance to the
+                       nearest grain boundary and the signed distance to the bubbles (negative
+                       inside) with their phase: in ParaView, a contour of "boundary_distance" at
+                       a small value gives the grain boundaries, a contour of "bubble_distance" at
+                       0 the bubbles; set their opacity, clip by a plane...
+  --render view.png    3D view with transparent grain boundaries and bubbles, rendered off screen
+                       with PyVista (only needed for this option).
+  --voxels N           voxels along x for --vti and --render (default 128).
+
+Required: numpy (and matplotlib for the slices); PyVista only for --render.
 """
 import argparse
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-from matplotlib.patches import Circle  # noqa: E402
+import numpy as np
 
 
 def read_columns(path, min_columns):
@@ -69,8 +74,117 @@ def grain_map(points, seeds, weights, grains, length, periodic):
     return owner
 
 
+def voxel_fields(seeds, weights, grains, bubbles, origin, length, periodic, nx):
+    """Grain, distance to the nearest grain boundary and signed distance to the bubbles (with the
+    phase of the nearest bubble) at the centres of the voxels of the box (3D)."""
+    n = [nx, max(1, int(round(nx * length[1] / length[0]))),
+         max(1, int(round(nx * length[2] / length[0])))]
+    spacing = length / np.array(n)
+    axes = [origin[k] + (np.arange(n[k]) + 0.5) * spacing[k] for k in range(3)]
+    zz, yy, xx = np.meshgrid(axes[2], axes[1], axes[0], indexing="ij")  # x fastest (VTK order)
+    points = np.stack([xx.ravel(), yy.ravel(), zz.ravel()], axis=1)
+
+    # Seed of smallest power (the cell)
+    best = np.full(points.shape[0], np.inf)
+    owner = np.zeros(points.shape[0], dtype=int)
+    for i, (s, w) in enumerate(zip(seeds, weights)):
+        d = minimum_image(points - s, length, periodic)
+        power = np.einsum("ij,ij->i", d, d) - w
+        closer = power < best
+        best[closer] = power[closer]
+        owner[closer] = i
+    # Distance to the nearest plane of equal power with a seed of another grain
+    own = seeds[owner]
+    boundary = np.full(points.shape[0], np.inf)
+    for j, (s, w) in enumerate(zip(seeds, weights)):
+        other = grains[owner] != grains[j]
+        if not np.any(other):
+            continue
+        d = minimum_image(points[other] - s, length, periodic)
+        power = np.einsum("ij,ij->i", d, d) - w
+        t = minimum_image(s - own[other], length, periodic)
+        norm = np.linalg.norm(t, axis=1)
+        valid = norm > 0.
+        candidate = np.full(norm.shape, np.inf)
+        candidate[valid] = (power[valid] - best[other][valid]) / (2. * norm[valid])
+        boundary[other] = np.minimum(boundary[other], candidate)
+
+    bubble = np.full(points.shape[0], np.inf)
+    phase = np.full(points.shape[0], -1, dtype=np.int32)
+    if bubbles is not None:
+        centers, radii, phases = bubbles
+        for c, r, ph in zip(centers, radii, phases):
+            d = minimum_image(points - c, length, periodic)
+            distance = np.sqrt(np.einsum("ij,ij->i", d, d)) - r
+            closer = distance < bubble
+            bubble[closer] = distance[closer]
+            phase[closer] = ph
+    big = 10. * float(np.max(length))
+    fields = {"grain": grains[owner].astype(np.int32),
+              "boundary_distance": np.minimum(boundary, big),
+              "bubble_distance": np.minimum(bubble, big),
+              "bubble_phase": phase}
+    return n, spacing, fields
+
+
+def write_vti(path, n, origin, spacing, fields):
+    """VTK XML image, point data at the voxel centres, raw appended binary (no dependency)."""
+    types = {np.dtype(np.float64): "Float64", np.dtype(np.int32): "Int32"}
+    arrays, offset, blocks = [], 0, []
+    for name, values in fields.items():
+        data = np.ascontiguousarray(values)
+        arrays.append(f'      <DataArray type="{types[data.dtype]}" Name="{name}" '
+                      f'format="appended" offset="{offset}"/>')
+        raw = data.tobytes()
+        blocks.append(np.uint64(len(raw)).tobytes() + raw)
+        offset += 8 + len(raw)
+    corner = [origin[k] + 0.5 * spacing[k] for k in range(3)]
+    extent = f"0 {n[0] - 1} 0 {n[1] - 1} 0 {n[2] - 1}"
+    header = ('<?xml version="1.0"?>\n'
+              '<VTKFile type="ImageData" version="1.0" byte_order="LittleEndian" '
+              'header_type="UInt64">\n'
+              f'  <ImageData WholeExtent="{extent}" '
+              f'Origin="{corner[0]} {corner[1]} {corner[2]}" '
+              f'Spacing="{spacing[0]} {spacing[1]} {spacing[2]}">\n'
+              f'  <Piece Extent="{extent}">\n'
+              '    <PointData>\n' + "\n".join(arrays) + '\n    </PointData>\n'
+              '  </Piece>\n  </ImageData>\n  <AppendedData encoding="raw">\n   _')
+    with open(path, "wb") as stream:
+        stream.write(header.encode())
+        for block in blocks:
+            stream.write(block)
+        stream.write(b"\n  </AppendedData>\n</VTKFile>\n")
+    print(f"{path} written")
+
+
+def render(path, n, origin, spacing, fields, boundary_width):
+    """3D view: transparent grain boundaries, bubbles coloured by phase (PyVista, off screen)."""
+    try:
+        import pyvista as pv
+    except ImportError:
+        raise SystemExit("--render needs PyVista (pip install pyvista); --vti needs only numpy")
+    grid = pv.ImageData(dimensions=n, spacing=spacing,
+                        origin=[origin[k] + 0.5 * spacing[k] for k in range(3)])
+    for name, values in fields.items():
+        grid.point_data[name] = values
+    plotter = pv.Plotter(off_screen=True, window_size=(1200, 900))
+    plotter.add_mesh(grid.outline(), color="black")
+    boundaries = grid.contour([boundary_width], scalars="boundary_distance")
+    if boundaries.n_points:
+        plotter.add_mesh(boundaries, color="lightsteelblue", opacity=0.25, smooth_shading=True)
+    if np.any(fields["bubble_phase"] >= 0):
+        bubbles = grid.contour([0.], scalars="bubble_distance")
+        if bubbles.n_points:
+            plotter.add_mesh(bubbles, scalars="bubble_phase", cmap="Set1", opacity=0.9,
+                             show_scalar_bar=False, smooth_shading=True)
+    plotter.view_isometric()
+    plotter.screenshot(path)
+    print(f"{path} written")
+
+
 def plot_slice(ax, z, dim, seeds, radii, grains, bubbles, origin, length, periodic, nx):
     """Grains, boundaries, seeds and bubbles of the plane z (2D: the box)."""
+    from matplotlib.patches import Circle
     ny = max(1, int(round(nx * length[1] / length[0])))
     x = origin[0] + (np.arange(nx) + 0.5) * length[0] / nx
     y = origin[1] + (np.arange(ny) + 0.5) * length[1] / ny
@@ -113,7 +227,7 @@ def plot_slice(ax, z, dim, seeds, radii, grains, bubbles, origin, length, period
                 ax.add_patch(Circle((cx + sx, cy + sy), r, fill=False, color="k", lw=0.5,
                                     ls="--"))
     if bubbles is not None:
-        for (cx, cy), rb in zip(*in_slice(*bubbles)):
+        for (cx, cy), rb in zip(*in_slice(*bubbles[:2])):
             for sx, sy in shifts:
                 ax.add_patch(Circle((cx + sx, cy + sy), rb, color="w", ec="k", lw=0.5))
 
@@ -138,7 +252,14 @@ def main():
     parser.add_argument("--slice", type=float, nargs="+", default=None,
                         help="z of the slice(s) (3D, default: middle of the box)")
     parser.add_argument("--resolution", type=int, default=600, help="pixels along x")
-    parser.add_argument("-o", "--output", default="microstructure.png")
+    parser.add_argument("-o", "--output", default=None,
+                        help="slices (default microstructure.png if no 3D output is asked)")
+    parser.add_argument("--vti", default=None, help="VTK image of the fields (3D)")
+    parser.add_argument("--render", default=None, help="3D view rendered with PyVista (3D)")
+    parser.add_argument("--voxels", type=int, default=128, help="voxels along x (3D outputs)")
+    parser.add_argument("--boundary-width", type=float, default=None,
+                        help="contour value of the boundary distance for --render "
+                             "(default: one voxel)")
     args = parser.parse_args()
 
     dim = len(args.box)
@@ -160,7 +281,26 @@ def main():
     if args.bubbles:
         rows = read_columns(args.bubbles, dim + 1)
         bubbles = (np.array([[float(v) for v in row[:dim]] for row in rows]),
-                   np.array([float(row[dim]) for row in rows]))
+                   np.array([float(row[dim]) for row in rows]),
+                   np.array([int(row[dim + 1]) if len(row) > dim + 1 else 0 for row in rows]))
+
+    if (args.vti or args.render) and dim != 3:
+        raise SystemExit("--vti and --render: 3D only (--box Lx Ly Lz)")
+    if args.vti or args.render:
+        n, spacing, fields = voxel_fields(seeds, radii ** 2, grains, bubbles, origin, length,
+                                          periodic, args.voxels)
+        if args.vti:
+            write_vti(args.vti, n, origin, spacing, fields)
+        if args.render:
+            width = spacing[0] if args.boundary_width is None else args.boundary_width
+            render(args.render, n, origin, spacing, fields, width)
+        if args.output is None:
+            return
+    output = args.output or "microstructure.png"
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
 
     slices = [None]
     if dim == 3:
@@ -171,8 +311,8 @@ def main():
     for ax, z in zip(axes[0], slices):
         plot_slice(ax, z, dim, seeds, radii, grains, bubbles, origin, length, periodic,
                    args.resolution)
-    fig.savefig(args.output, dpi=150, bbox_inches="tight")
-    print(f"{args.output} written")
+    fig.savefig(output, dpi=150, bbox_inches="tight")
+    print(f"{output} written")
 
 
 if __name__ == "__main__":
