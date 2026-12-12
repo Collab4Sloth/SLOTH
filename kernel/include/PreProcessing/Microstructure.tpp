@@ -153,20 +153,19 @@ typename Box<DIM>::Point Box<DIM>::wrap(const Point& a) const {
 namespace microstructure_detail {
 /**
  * @brief Spheres of a CSV file of Merope (printCSV): first line, the box lengths (checked against
- * the box); then one sphere per line, "x , y , z , r , phase" (z = 0 in 2D), coordinates relative
- * to the box origin. Separators: commas or spaces.
+ * the box); then one sphere per line, "x , y , z , r , phase" (z = 0 in 2D; phase 0 if absent),
+ * coordinates relative to the box origin. Separators: commas or spaces.
  *
  * @tparam DIM Spatial dimension
  * @param path CSV file
  * @param box Box of the spheres
- * @return std::vector<std::pair<std::array<double, DIM>, double>> Centers and radii
+ * @return std::vector<Bubble<DIM>> Centers, radii and phases of the spheres
  */
 template <int DIM>
-std::vector<std::pair<std::array<double, DIM>, double>> read_merope_csv(const std::string& path,
-                                                                        const Box<DIM>& box) {
+std::vector<Bubble<DIM>> read_merope_csv(const std::string& path, const Box<DIM>& box) {
   std::ifstream in(path);
   MFEM_VERIFY(in, "Microstructure: cannot open the Merope file " << path << ".");
-  std::vector<std::pair<std::array<double, DIM>, double>> spheres;
+  std::vector<Bubble<DIM>> spheres;
   std::string line;
   int line_number = 0;
   bool header = true;
@@ -182,8 +181,8 @@ std::vector<std::pair<std::array<double, DIM>, double>> read_merope_csv(const st
         iss >> length;
         MFEM_VERIFY(!iss.fail(), "Microstructure: cannot read the box lengths in " << path << ".");
         MFEM_VERIFY(std::abs(length - box.length[k]) <= 1.e-9 * box.length[k],
-                    "Microstructure: box length " << length << " of " << path
-                                                  << " different from " << box.length[k] << ".");
+                    "Microstructure: box length " << length << " of " << path << " different from "
+                                                  << box.length[k] << ".");
       }
       header = false;
       continue;
@@ -195,11 +194,30 @@ std::vector<std::pair<std::array<double, DIM>, double>> read_merope_csv(const st
     iss >> radius;
     MFEM_VERIFY(!iss.fail(),
                 "Microstructure: cannot read line " << line_number << " of " << path << ".");
-    std::array<double, DIM> center;
-    for (int k = 0; k < DIM; ++k) center[k] = box.origin[k] + coordinates[k];
-    spheres.emplace_back(center, radius);
+    Bubble<DIM> sphere;
+    for (int k = 0; k < DIM; ++k) sphere.center[k] = box.origin[k] + coordinates[k];
+    sphere.radius = radius;
+    int phase = 0;
+    if (iss >> phase) sphere.phase = phase;
+    spheres.push_back(sphere);
   }
   return spheres;
+}
+
+/**
+ * @brief Point of the first DIM coordinates of x
+ *
+ * @tparam DIM Spatial dimension
+ * @param x Coordinates (at least DIM)
+ * @return std::array<double, DIM> Point
+ */
+template <int DIM>
+std::array<double, DIM> to_point(const mfem::Vector& x) {
+  MFEM_VERIFY(x.Size() >= DIM,
+              "Microstructure: point of dimension " << x.Size() << " < " << DIM << ".");
+  std::array<double, DIM> p;
+  for (int k = 0; k < DIM; ++k) p[k] = x[k];
+  return p;
 }
 }  // namespace microstructure_detail
 
@@ -307,7 +325,8 @@ Tessellation<DIM> Tessellation<DIM>::from_file(const std::string& path, const Bo
 /**
  * @brief Spheres of a CSV file of Merope (printCSV): first line, the box lengths (checked against
  * the box); then one sphere per line, "x , y , z , r , phase" (z = 0 in 2D), coordinates relative
- * to the box origin. Separators: commas or spaces. Laguerre weight r^2, grain = index of the sphere.
+ * to the box origin. Separators: commas or spaces. Laguerre weight r^2, grain = index of the
+ * sphere.
  *
  * @tparam DIM Spatial dimension
  * @param path CSV file
@@ -317,8 +336,8 @@ Tessellation<DIM> Tessellation<DIM>::from_file(const std::string& path, const Bo
 template <int DIM>
 Tessellation<DIM> Tessellation<DIM>::from_merope_csv(const std::string& path, const Box<DIM>& box) {
   std::vector<Seed<DIM>> seeds;
-  for (const auto& [center, radius] : microstructure_detail::read_merope_csv(path, box)) {
-    seeds.push_back({center, radius * radius, static_cast<int>(seeds.size())});
+  for (const auto& sphere : microstructure_detail::read_merope_csv(path, box)) {
+    seeds.push_back({sphere.center, sphere.radius * sphere.radius, static_cast<int>(seeds.size())});
   }
   return Tessellation(box, std::move(seeds));
 }
@@ -663,18 +682,20 @@ inline double RadiusLaw::draw(PortableRandom& rng) const {
 
 /**
  * @brief Construct a new Bubbles object. The centers are brought back into the box in the
- * periodic directions.
+ * periodic directions. Number of phases: largest phase + 1, at least 1 (also without bubble).
  *
  * @tparam DIM Spatial dimension
  * @param box Box, periodic or not in each direction
- * @param bubbles Bubbles (positive radii)
+ * @param bubbles Bubbles (positive radii, non-negative phases)
  */
 template <int DIM>
 Bubbles<DIM>::Bubbles(const Box<DIM>& box, std::vector<Bubble<DIM>> bubbles)
     : box_(box), bubbles_(std::move(bubbles)) {
   for (auto& bubble : this->bubbles_) {
     MFEM_VERIFY(bubble.radius > 0., "Bubbles: the radii must be positive.");
+    MFEM_VERIFY(bubble.phase >= 0, "Bubbles: the phases must be non-negative.");
     bubble.center = this->box_.wrap(bubble.center);
+    this->nb_phases_ = std::max(this->nb_phases_, bubble.phase + 1);
   }
 }
 
@@ -688,7 +709,8 @@ Bubbles<DIM>::Bubbles(const Box<DIM>& box, std::vector<Bubble<DIM>> bubbles)
  * (simplex with a probability proportional to its length or area, then uniform point in it).
  * With mirror planes, each bubble comes with its mirror images (all the combinations of the
  * planes): a center on a plane gives one bubble, a center whose image overlaps it is rejected.
- * count is the number of bubbles drawn, the images not included. In the non-periodic directions,
+ * count is the number of bubbles drawn, the images not included. The bubbles of all the
+ * placements (and phases) avoid each other. In the non-periodic directions,
  * the centers stay at wall_distance from the walls. Throws if a placement cannot be completed.
  *
  * @tparam DIM Spatial dimension
@@ -750,13 +772,14 @@ Bubbles<DIM> Bubbles<DIM>::place(const Box<DIM>& box,
     }
     return true;
   };
-  const auto add = [&](const std::vector<Point>& group, const double r) {
-    for (const auto& center : group) placed.push_back({center, r});
+  const auto add = [&](const std::vector<Point>& group, const double r, const int phase) {
+    for (const auto& center : group) placed.push_back({center, r, phase});
   };
 
   for (const auto& placement : placements) {
     const auto& sites = placement.sites;
     MFEM_VERIFY(placement.count >= 0, "Bubbles: negative number of bubbles.");
+    MFEM_VERIFY(placement.phase >= 0, "Bubbles: negative phase.");
     if (placement.count == 0) continue;
     MFEM_VERIFY(sites.points.empty() != sites.simplices.empty(),
                 "Bubbles: a placement needs either points or simplices.");
@@ -769,19 +792,17 @@ Bubbles<DIM> Bubbles<DIM>::place(const Box<DIM>& box,
       std::vector<std::size_t> order(sites.points.size());
       for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
       for (std::size_t i = order.size(); i > 1; --i) {
-        const auto j = std::min(static_cast<std::size_t>(rng.uniform() * static_cast<double>(i)),
-                                i - 1);
+        const auto j =
+            std::min(static_cast<std::size_t>(rng.uniform() * static_cast<double>(i)), i - 1);
         std::swap(order[i - 1], order[j]);
       }
       for (const double r : radii) {
-        const auto site = std::ranges::find_if(order, [&](const std::size_t i) {
-          return fits(images(sites.points[i]), r);
-        });
-        MFEM_VERIFY(site != order.end(), "Bubbles: cannot place " << placement.count
-                                                                  << " bubbles on "
-                                                                  << sites.points.size()
-                                                                  << " sites without overlap.");
-        add(images(sites.points[*site]), r);
+        const auto site = std::ranges::find_if(
+            order, [&](const std::size_t i) { return fits(images(sites.points[i]), r); });
+        MFEM_VERIFY(site != order.end(), "Bubbles: cannot place "
+                                             << placement.count << " bubbles on "
+                                             << sites.points.size() << " sites without overlap.");
+        add(images(sites.points[*site]), r, placement.phase);
         order.erase(site);
       }
       continue;
@@ -802,8 +823,8 @@ Bubbles<DIM> Bubbles<DIM>::place(const Box<DIM>& box,
         vv += v[k] * v[k];
         uv += u[k] * v[k];
       }
-      total += simplex.size() == 2 ? std::sqrt(uu)
-                                   : 0.5 * std::sqrt(std::max(uu * vv - uv * uv, 0.));
+      total +=
+          simplex.size() == 2 ? std::sqrt(uu) : 0.5 * std::sqrt(std::max(uu * vv - uv * uv, 0.));
       cumulative.push_back(total);
     }
     MFEM_VERIFY(total > 0., "Bubbles: the simplices have no length or area.");
@@ -812,9 +833,8 @@ Bubbles<DIM> Bubbles<DIM>::place(const Box<DIM>& box,
       for (int attempt = 0; attempt < 1000 && !done; ++attempt) {
         const double target = total * rng.uniform();
         const auto it = std::ranges::upper_bound(cumulative, target);
-        const auto& simplex =
-            sites.simplices[std::min(static_cast<std::size_t>(it - cumulative.begin()),
-                                     sites.simplices.size() - 1)];
+        const auto& simplex = sites.simplices[std::min(
+            static_cast<std::size_t>(it - cumulative.begin()), sites.simplices.size() - 1)];
         Point center;
         if (simplex.size() == 2) {
           const double t = rng.uniform();
@@ -825,13 +845,13 @@ Bubbles<DIM> Bubbles<DIM>::place(const Box<DIM>& box,
           const double s = std::sqrt(rng.uniform());
           const double t = rng.uniform();
           for (int k = 0; k < DIM; ++k) {
-            center[k] = (1. - s) * simplex[0][k] + s * (1. - t) * simplex[1][k] +
-                        s * t * simplex[2][k];
+            center[k] =
+                (1. - s) * simplex[0][k] + s * (1. - t) * simplex[1][k] + s * t * simplex[2][k];
           }
         }
         const auto group = images(center);
         if (fits(group, r)) {
-          add(group, r);
+          add(group, r, placement.phase);
           done = true;
         }
       }
@@ -844,8 +864,9 @@ Bubbles<DIM> Bubbles<DIM>::place(const Box<DIM>& box,
 }
 
 /**
- * @brief Bubbles read from a text file: one bubble per line, DIM coordinates then the radius;
- * other columns ignored, empty lines and lines starting with '#' skipped
+ * @brief Bubbles read from a text file: one bubble per line, DIM coordinates, the radius, then
+ * the phase if present (0 otherwise); other columns ignored, empty lines and lines starting with
+ * '#' skipped
  *
  * @tparam DIM Spatial dimension
  * @param path Bubble file
@@ -868,13 +889,16 @@ Bubbles<DIM> Bubbles<DIM>::from_file(const std::string& path, const Box<DIM>& bo
     for (int k = 0; k < DIM; ++k) iss >> bubble.center[k];
     iss >> bubble.radius;
     MFEM_VERIFY(!iss.fail(), "Bubbles: cannot read line " << line_number << " of " << path << ".");
+    int phase = 0;
+    if (iss >> phase) bubble.phase = phase;
     bubbles.push_back(bubble);
   }
   return Bubbles(box, std::move(bubbles));
 }
 
 /**
- * @brief Bubbles of a CSV file of Merope (printCSV), e.g. intragranular bubbles of a sphere packing
+ * @brief Bubbles of a CSV file of Merope (printCSV), e.g. intragranular bubbles of a sphere
+ * packing; the phase column of the file gives the phase of the bubbles
  *
  * @tparam DIM Spatial dimension
  * @param path CSV file
@@ -883,11 +907,7 @@ Bubbles<DIM> Bubbles<DIM>::from_file(const std::string& path, const Box<DIM>& bo
  */
 template <int DIM>
 Bubbles<DIM> Bubbles<DIM>::from_merope_csv(const std::string& path, const Box<DIM>& box) {
-  std::vector<Bubble<DIM>> bubbles;
-  for (const auto& [center, radius] : microstructure_detail::read_merope_csv(path, box)) {
-    bubbles.push_back({center, radius});
-  }
-  return Bubbles(box, std::move(bubbles));
+  return Bubbles(box, microstructure_detail::read_merope_csv(path, box));
 }
 
 /**
@@ -910,6 +930,17 @@ const Box<DIM>& Bubbles<DIM>::box() const {
 template <int DIM>
 const std::vector<Bubble<DIM>>& Bubbles<DIM>::bubbles() const {
   return this->bubbles_;
+}
+
+/**
+ * @brief Number of phases of bubbles: largest phase + 1, at least 1
+ *
+ * @tparam DIM Spatial dimension
+ * @return int Number of phases
+ */
+template <int DIM>
+int Bubbles<DIM>::nb_phases() const {
+  return this->nb_phases_;
 }
 
 /**
@@ -941,15 +972,35 @@ double Bubbles<DIM>::signed_distance(const Point& x) const {
  */
 template <int DIM>
 double Bubbles<DIM>::signed_distance(const mfem::Vector& x) const {
-  MFEM_VERIFY(x.Size() >= DIM, "Bubbles: point of dimension " << x.Size() << " < " << DIM << ".");
-  Point p;
-  for (int k = 0; k < DIM; ++k) p[k] = x[k];
-  return this->signed_distance(p);
+  return this->signed_distance(microstructure_detail::to_point<DIM>(x));
 }
 
 /**
- * @brief Bubbles written one per line, "x y [z] radius" (17 digits), readable by from_file and by
- * scripts/plot_microstructure.py (--bubbles)
+ * @brief Signed distance of x to the nearest bubble surface of the phase (see the Point overload)
+ *
+ * @tparam DIM Spatial dimension
+ * @param x Point
+ * @param phase Phase of the bubbles
+ * @return double Signed distance (+infinity without bubble of the phase)
+ */
+template <int DIM>
+double Bubbles<DIM>::signed_distance(const Point& x, const int phase) const {
+  MFEM_VERIFY(phase >= 0 && phase < this->nb_phases_,
+              "Bubbles: phase " << phase << " out of range.");
+  double distance = std::numeric_limits<double>::infinity();
+  for (const auto& bubble : this->bubbles_) {
+    if (bubble.phase != phase) continue;
+    const Point d = this->box_.difference(x, bubble.center);
+    double d2 = 0.;
+    for (const double c : d) d2 += c * c;
+    distance = std::min(distance, std::sqrt(d2) - bubble.radius);
+  }
+  return distance;
+}
+
+/**
+ * @brief Bubbles written one per line, "x y [z] radius phase" (17 digits), readable by from_file
+ * and by scripts/plot_microstructure.py (--bubbles)
  *
  * @tparam DIM Spatial dimension
  * @param path Output file
@@ -959,11 +1010,11 @@ void Bubbles<DIM>::write(const std::string& path) const {
   std::ofstream out(path);
   MFEM_VERIFY(out, "Bubbles: cannot write " << path << ".");
   out << "# " << DIM << "D bubbles, " << this->bubbles_.size() << " bubbles: x y"
-      << (DIM == 3 ? " z" : "") << " radius\n";
+      << (DIM == 3 ? " z" : "") << " radius phase\n";
   out << std::setprecision(17);
   for (const auto& bubble : this->bubbles_) {
     for (int k = 0; k < DIM; ++k) out << bubble.center[k] << " ";
-    out << bubble.radius << "\n";
+    out << bubble.radius << " " << bubble.phase << "\n";
   }
 }
 
@@ -982,8 +1033,8 @@ void Bubbles<DIM>::write(const std::string& path) const {
 template <int DIM>
 Microstructure<DIM>::Microstructure(Tessellation<DIM> tessellation, Bubbles<DIM> bubbles,
                                     const double width)
-    : data_(std::make_shared<const Data>(
-          Data{std::move(tessellation), std::move(bubbles), width})) {
+    : data_(
+          std::make_shared<const Data>(Data{std::move(tessellation), std::move(bubbles), width})) {
   MFEM_VERIFY(width >= 0., "Microstructure: the interface width must be non-negative.");
 }
 
@@ -1036,7 +1087,49 @@ double Microstructure<DIM>::profile(const double distance, const double width) {
 }
 
 /**
- * @brief Field of the grain g at x: (1 - eta_b) 1/2 (1 + tanh(2 d_g / width))
+ * @brief Number of phases of bubbles
+ *
+ * @tparam DIM Spatial dimension
+ * @return int Number of phases (at least 1)
+ */
+template <int DIM>
+int Microstructure<DIM>::nb_bubble_phases() const {
+  return this->data_->bubbles.nb_phases();
+}
+
+/**
+ * @brief Fields of the bubble phases at x, eta_{b,k} = 1/2 (1 - tanh(2 d_k / width))
+ *
+ * @tparam DIM Spatial dimension
+ * @param data Data of the microstructure
+ * @param x Point
+ * @return std::vector<double> Field of each phase
+ */
+template <int DIM>
+std::vector<double> Microstructure<DIM>::bubble_fractions(const Data& data, const Point& x) {
+  std::vector<double> fractions(static_cast<std::size_t>(data.bubbles.nb_phases()));
+  for (std::size_t k = 0; k < fractions.size(); ++k) {
+    fractions[k] = profile(-data.bubbles.signed_distance(x, static_cast<int>(k)), data.width);
+  }
+  return fractions;
+}
+
+/**
+ * @brief Fraction of the matrix (the grains), max(0, 1 - sum_k eta_{b,k})
+ *
+ * @tparam DIM Spatial dimension
+ * @param fractions Fields of the bubble phases
+ * @return double Fraction of the matrix
+ */
+template <int DIM>
+double Microstructure<DIM>::matrix_fraction(const std::vector<double>& fractions) {
+  double sum = 0.;
+  for (const double f : fractions) sum += f;
+  return std::max(0., 1. - sum);
+}
+
+/**
+ * @brief Field of the grain g at x: max(0, 1 - sum_k eta_{b,k}) 1/2 (1 + tanh(2 d_g / width))
  *
  * @tparam DIM Spatial dimension
  * @param x Point
@@ -1045,20 +1138,43 @@ double Microstructure<DIM>::profile(const double distance, const double width) {
  */
 template <int DIM>
 double Microstructure<DIM>::grain(const Point& x, const int g) const {
-  return (1. - this->bubble(x)) *
-         profile(this->data_->tessellation.signed_distance(x, g), this->data_->width);
+  const Data& data = *this->data_;
+  return matrix_fraction(bubble_fractions(data, x)) *
+         profile(data.tessellation.signed_distance(x, g), data.width);
 }
 
 /**
- * @brief Field of the bubble phase at x: 1/2 (1 - tanh(2 d_b / width))
+ * @brief Field of the bubble phase at x: 1/2 (1 - tanh(2 d_phase / width))
  *
  * @tparam DIM Spatial dimension
  * @param x Point
- * @return double Field of the bubbles
+ * @param phase Phase of the bubbles
+ * @return double Field of the bubble phase
  */
 template <int DIM>
-double Microstructure<DIM>::bubble(const Point& x) const {
-  return profile(-this->data_->bubbles.signed_distance(x), this->data_->width);
+double Microstructure<DIM>::bubble(const Point& x, const int phase) const {
+  return profile(-this->data_->bubbles.signed_distance(x, phase), this->data_->width);
+}
+
+/**
+ * @brief Mixture of a value in the matrix and of values in the bubble phases at x:
+ * max(0, 1 - sum_k eta_{b,k}) v_m + sum_k eta_{b,k} v_k
+ *
+ * @tparam DIM Spatial dimension
+ * @param x Point
+ * @param matrix_value Value in the matrix (the grains)
+ * @param phase_values Value in each bubble phase (nb_bubble_phases values)
+ * @return double Mixture
+ */
+template <int DIM>
+double Microstructure<DIM>::mixture(const Point& x, const double matrix_value,
+                                    const std::vector<double>& phase_values) const {
+  MFEM_VERIFY(static_cast<int>(phase_values.size()) == this->nb_bubble_phases(),
+              "Microstructure: " << this->nb_bubble_phases() << " phase values expected.");
+  const auto fractions = bubble_fractions(*this->data_, x);
+  double value = matrix_fraction(fractions) * matrix_value;
+  for (std::size_t k = 0; k < fractions.size(); ++k) value += fractions[k] * phase_values[k];
+  return value;
 }
 
 /**
@@ -1074,8 +1190,9 @@ AnalyticalFunctions<DIM> Microstructure<DIM>::grain_function(const int g) const 
   MFEM_VERIFY(g >= 0 && g < this->nb_grains(), "Microstructure: grain " << g << " out of range.");
   return AnalyticalFunctions<DIM>(std::function<double(const mfem::Vector&, double)>(
       [data = this->data_, g](const mfem::Vector& x, [[maybe_unused]] double time) {
-        const double eta_b = profile(-data->bubbles.signed_distance(x), data->width);
-        return (1. - eta_b) * profile(data->tessellation.signed_distance(x, g), data->width);
+        const auto p = microstructure_detail::to_point<DIM>(x);
+        return matrix_fraction(bubble_fractions(*data, p)) *
+               profile(data->tessellation.signed_distance(p, g), data->width);
       }));
 }
 
@@ -1084,12 +1201,41 @@ AnalyticalFunctions<DIM> Microstructure<DIM>::grain_function(const int g) const 
  * data of the microstructure
  *
  * @tparam DIM Spatial dimension
+ * @param phase Phase of the bubbles
  * @return AnalyticalFunctions<DIM> Initial condition
  */
 template <int DIM>
-AnalyticalFunctions<DIM> Microstructure<DIM>::bubble_function() const {
+AnalyticalFunctions<DIM> Microstructure<DIM>::bubble_function(const int phase) const {
+  MFEM_VERIFY(phase >= 0 && phase < this->nb_bubble_phases(),
+              "Microstructure: bubble phase " << phase << " out of range.");
   return AnalyticalFunctions<DIM>(std::function<double(const mfem::Vector&, double)>(
-      [data = this->data_](const mfem::Vector& x, [[maybe_unused]] double time) {
-        return profile(-data->bubbles.signed_distance(x), data->width);
+      [data = this->data_, phase](const mfem::Vector& x, [[maybe_unused]] double time) {
+        const auto p = microstructure_detail::to_point<DIM>(x);
+        return profile(-data->bubbles.signed_distance(p, phase), data->width);
+      }));
+}
+
+/**
+ * @brief Mixture of a value in the matrix and of values in the bubble phases as an initial
+ * condition (see mixture), e.g. for a chemical potential or a concentration; the function shares
+ * the data of the microstructure
+ *
+ * @tparam DIM Spatial dimension
+ * @param matrix_value Value in the matrix (the grains)
+ * @param phase_values Value in each bubble phase (nb_bubble_phases values)
+ * @return AnalyticalFunctions<DIM> Initial condition
+ */
+template <int DIM>
+AnalyticalFunctions<DIM> Microstructure<DIM>::mixture_function(
+    const double matrix_value, std::vector<double> phase_values) const {
+  MFEM_VERIFY(static_cast<int>(phase_values.size()) == this->nb_bubble_phases(),
+              "Microstructure: " << this->nb_bubble_phases() << " phase values expected.");
+  return AnalyticalFunctions<DIM>(std::function<double(const mfem::Vector&, double)>(
+      [data = this->data_, matrix_value, values = std::move(phase_values)](
+          const mfem::Vector& x, [[maybe_unused]] double time) {
+        const auto fractions = bubble_fractions(*data, microstructure_detail::to_point<DIM>(x));
+        double value = matrix_fraction(fractions) * matrix_value;
+        for (std::size_t k = 0; k < fractions.size(); ++k) value += fractions[k] * values[k];
+        return value;
       }));
 }

@@ -445,3 +445,100 @@ TEST_CASE("Microstructure: fields of the grains and of the bubbles", "[PreProces
     CHECK_THAT(f(x, 0.), WithinAbs(1., 1.e-12));
   }
 }
+
+TEST_CASE("Bubbles: several phases", "[PreProcessing]") {
+  const auto box = square(10., true);
+
+  SECTION("signed distance restricted to a phase") {
+    const Bubbles<2> bubbles(box, {{{2., 5.}, 1., 0}, {{6., 5.}, 0.5, 1}});
+    CHECK(bubbles.nb_phases() == 2);
+    CHECK_THAT(bubbles.signed_distance({4., 5.}), WithinAbs(1., 1.e-14));     // both phases
+    CHECK_THAT(bubbles.signed_distance({4., 5.}, 0), WithinAbs(1., 1.e-14));  // phase 0
+    CHECK_THAT(bubbles.signed_distance({4., 5.}, 1), WithinAbs(1.5, 1.e-14));
+    SLOTH_CHECK_MFEM_ERROR(bubbles.signed_distance({4., 5.}, 2));
+    // Without bubble: one phase, infinite distance
+    const Bubbles<2> none(box, {});
+    CHECK(none.nb_phases() == 1);
+    CHECK(none.signed_distance({1., 1.}, 0) == std::numeric_limits<double>::infinity());
+  }
+  SECTION("placement of two phases without overlap between them") {
+    BubblePlacement<2> large;
+    large.sites.points = {{2., 2.}, {7., 2.}, {2., 7.}, {7., 7.}};
+    large.count = 4;
+    large.radius = RadiusLaw::constant(1.);
+    BubblePlacement<2> small;
+    small.sites.simplices = {{{0., 2.}, {10., 2.}}, {{0., 7.}, {10., 7.}}};
+    small.count = 6;
+    small.radius = RadiusLaw::constant(0.3);
+    small.phase = 1;
+    PlacementOptions<2> options;
+    options.gap = 0.1;
+    options.rng_seed = 4;
+    const auto bubbles = Bubbles<2>::place(box, {large, small}, options);
+    REQUIRE(bubbles.bubbles().size() == 10);
+    CHECK(bubbles.nb_phases() == 2);
+    for (std::size_t i = 0; i < 10; ++i) CHECK(bubbles.bubbles()[i].phase == (i < 4 ? 0 : 1));
+    // The small bubbles avoid the large ones
+    for (std::size_t i = 4; i < 10; ++i) {
+      CHECK(bubbles.signed_distance(bubbles.bubbles()[i].center, 0) >= 0.3 + 0.1 - 1.e-12);
+    }
+  }
+  SECTION("files: phase column") {
+    const Bubbles<2> bubbles(box, {{{1., 1.}, 0.5, 0}, {{5., 5.}, 1., 2}});
+    const sloth_unit::TemporaryFile out("bubbles_phases.txt", "");
+    bubbles.write(out.path());
+    const auto read = Bubbles<2>::from_file(out.path(), box);
+    REQUIRE(read.bubbles().size() == 2);
+    CHECK(read.bubbles()[1].phase == 2);
+    CHECK(read.nb_phases() == 3);
+
+    const sloth_unit::TemporaryFile csv("bubbles_phases.csv",
+                                        "10 , 10\n1 , 2 , 0 , 0.5 , 0\n5 , 5 , 0 , 1 , 1\n");
+    CHECK(Bubbles<2>::from_merope_csv(csv.path(), box).nb_phases() == 2);
+  }
+}
+
+TEST_CASE("Microstructure: bubble phases and mixture", "[PreProcessing]") {
+  // Two vertical stripes in the periodic box [0, 2]^2, a bubble of each phase
+  const auto box = square(2., true);
+  const Tessellation<2> tess(box, {{{0.5, 1.}, 0., 0}, {{1.5, 1.}, 0., 1}});
+  const Bubbles<2> bubbles(box, {{{0.5, 1.}, 0.3, 0}, {{1.5, 1.}, 0.3, 1}});
+  const double width = 0.02;
+  const Microstructure<2> micro(tess, bubbles, width);
+  REQUIRE(micro.nb_bubble_phases() == 2);
+
+  // In the bubble of the phase 1, in the grain 1
+  CHECK_THAT(micro.bubble({1.5, 1.}, 1), WithinAbs(1., 1.e-12));
+  CHECK_THAT(micro.bubble({1.5, 1.}, 0), WithinAbs(0., 1.e-12));
+  CHECK_THAT(micro.grain({1.5, 1.}, 1), WithinAbs(0., 1.e-12));
+  // Grains and bubbles sum to 1 (two grains: d_1 = -d_0)
+  for (const auto& x : std::vector<std::array<double, 2>>{{0.7, 1.1}, {1.29, 0.9}, {1., 0.2}}) {
+    const double sum = micro.grain(x, 0) + micro.grain(x, 1) + micro.bubble(x, 0) +
+                       micro.bubble(x, 1);
+    CHECK_THAT(sum, WithinAbs(1., 1.e-12));
+  }
+
+  SECTION("mixture") {
+    const std::vector<double> values{10., 20.};
+    CHECK_THAT(micro.mixture({1., 0.2}, 1., values), WithinAbs(1., 1.e-12));   // matrix
+    CHECK_THAT(micro.mixture({0.5, 1.}, 1., values), WithinAbs(10., 1.e-12));  // phase 0
+    CHECK_THAT(micro.mixture({1.5, 1.}, 1., values), WithinAbs(20., 1.e-12));  // phase 1
+    // Across the bubble surface of the phase 1: 1 + (20 - 1) eta_{b,1}
+    const double eta = micro.bubble({1.81, 1.}, 1);
+    CHECK_THAT(micro.mixture({1.81, 1.}, 1., values), WithinAbs(1. + 19. * eta, 1.e-12));
+    const auto f = micro.mixture_function(1., values).getFunction();
+    mfem::Vector x(2);
+    x[0] = 1.81;
+    x[1] = 1.;
+    CHECK_THAT(f(x, 0.), WithinAbs(micro.mixture({1.81, 1.}, 1., values), 1.e-15));
+    SLOTH_CHECK_MFEM_ERROR(micro.mixture_function(1., {10.}));
+  }
+  SECTION("functions of the phases") {
+    const auto f1 = micro.bubble_function(1).getFunction();
+    mfem::Vector x(2);
+    x[0] = 1.5;
+    x[1] = 1.;
+    CHECK_THAT(f1(x, 0.), WithinAbs(1., 1.e-12));
+    SLOTH_CHECK_MFEM_ERROR(micro.bubble_function(2));
+  }
+}

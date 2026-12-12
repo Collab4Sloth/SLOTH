@@ -164,6 +164,8 @@ template <int DIM>
 struct Bubble {
   std::array<double, DIM> center{};
   double radius = 0.;
+  /// Phase of the bubble (field eta_{b,phase} of Microstructure), e.g. gas bubbles and pores
+  int phase = 0;
 };
 
 /**
@@ -186,6 +188,8 @@ struct BubblePlacement {
   BubbleSites<DIM> sites;
   int count = 0;
   RadiusLaw radius;
+  /// Phase of the bubbles placed
+  int phase = 0;
 };
 
 /**
@@ -217,7 +221,9 @@ struct PlacementOptions {
  *
  * The bubbles are given, read from a file, or placed on sites (Bubbles::place) without overlap
  * across the periodic boundaries. The placement is deterministic (PortableRandom): the same on
- * every MPI rank and on every platform.
+ * every MPI rank and on every platform. Each bubble belongs to a phase (0 .. nb_phases - 1, at
+ * least one phase): the bubbles of all the phases are placed together, without overlap between
+ * phases, and the signed distance may be restricted to one phase.
  */
 template <int DIM>
 class Bubbles {
@@ -233,23 +239,33 @@ class Bubbles {
 
   const Box<DIM>& box() const;
   const std::vector<Bubble<DIM>>& bubbles() const;
+  int nb_phases() const;
 
   double signed_distance(const Point& x) const;
   double signed_distance(const mfem::Vector& x) const;
+  double signed_distance(const Point& x, const int phase) const;
 
   void write(const std::string& path) const;
 
  private:
   Box<DIM> box_;
   std::vector<Bubble<DIM>> bubbles_;
+  int nb_phases_ = 1;
 };
 
 /**
- * @brief Initial fields of a polycrystal with bubbles: for a grain g and the bubble phase,
- *   eta_b = 1/2 (1 - tanh(2 d_b / width)),  eta_g = (1 - eta_b) 1/2 (1 + tanh(2 d_g / width)),
+ * @brief Initial fields of a polycrystal with bubbles: for a grain g and a bubble phase k,
+ *   eta_{b,k} = 1/2 (1 - tanh(2 d_k / width)),
+ *   eta_g = max(0, 1 - sum_k eta_{b,k}) 1/2 (1 + tanh(2 d_g / width)),
  * d_g being the signed distance to the boundary of the cells of g (Tessellation, positive in g)
- * and d_b the signed distance to the nearest bubble surface (Bubbles, negative inside). width = 0
- * gives step profiles (1/2 on the boundaries).
+ * and d_k the signed distance to the nearest bubble surface of the phase k (Bubbles, negative
+ * inside). width = 0 gives step profiles (1/2 on the boundaries). The max protects against
+ * overlapping bubbles of different phases (e.g. read from files).
+ *
+ * The mixture of values v_m in the matrix (the grains) and v_k in the bubbles of the phase k,
+ *   v = max(0, 1 - sum_k eta_{b,k}) v_m + sum_k eta_{b,k} v_k,
+ * gives the initial condition of another field with the same interfaces (e.g. a chemical
+ * potential or a concentration).
  *
  * The fields are analytical, defined everywhere and periodic in the periodic directions: the
  * same on every MPI rank. The functions returned share the data of the microstructure, which may
@@ -266,11 +282,17 @@ class Microstructure {
   const Tessellation<DIM>& tessellation() const;
   const Bubbles<DIM>& bubbles() const;
 
+  int nb_bubble_phases() const;
+
   double grain(const Point& x, const int g) const;
-  double bubble(const Point& x) const;
+  double bubble(const Point& x, const int phase = 0) const;
+  double mixture(const Point& x, const double matrix_value,
+                 const std::vector<double>& phase_values) const;
 
   AnalyticalFunctions<DIM> grain_function(const int g) const;
-  AnalyticalFunctions<DIM> bubble_function() const;
+  AnalyticalFunctions<DIM> bubble_function(const int phase = 0) const;
+  AnalyticalFunctions<DIM> mixture_function(const double matrix_value,
+                                            std::vector<double> phase_values) const;
 
  private:
   struct Data {
@@ -281,6 +303,8 @@ class Microstructure {
   std::shared_ptr<const Data> data_;
 
   static double profile(const double distance, const double width);
+  static std::vector<double> bubble_fractions(const Data& data, const Point& x);
+  static double matrix_fraction(const std::vector<double>& fractions);
 };
 
 #include "PreProcessing/Microstructure.tpp"
