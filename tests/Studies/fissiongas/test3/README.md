@@ -39,12 +39,13 @@ mpirun -np 12 "$case_dir/FissionGas3Dtest3" \
 ## Initial conditions
 
 The cell is approximately 1039.23 × 1200 × 280 nm. The hexagon edge-to-edge distance is 600 nm,
-giving a circumradius of about 346.41 nm. The seeds follow Section 3.1 of Aagesen et al.:
+giving a circumradius of about 346.41 nm. The seeds follow Section 3.1 of Aagesen et al., with
+their densities N_GB and N_TJ (same options and meaning in [`test4`](../test4/README.md)):
 
 | Option | Default | Initial bubble configuration |
 | --- | ---: | --- |
-| `-ngb` | 23 | Grain-face bubbles, sampled uniformly before overlap rejection (about 20 per µm² of grain boundary) |
-| `-ntj` | 2 | Bubbles per triple line, with eight lines and centers at z = 70 and 210 nm |
+| `-ngb` | 20 | N_GB, bubbles per µm² of grain face, sampled uniformly before overlap rejection: 23 bubbles on the 1.164 µm² of the cell |
+| `-ntj` | 7.14 | N_TJ, bubbles per µm of triple line: round(N_TJ Lz) = 2 evenly spaced bubbles per line, centers at z = 70 and 210 nm |
 | `-r` | 44 | Radius of every initial sphere, in nm |
 
 The honeycomb and its grain faces and triple lines are filled by hand in

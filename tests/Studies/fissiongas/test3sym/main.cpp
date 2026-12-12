@@ -49,11 +49,12 @@ constexpr int NB_OPS = NB_GRAINS + 1;  // grains + bubble
 struct TestParameters : FissionGasRunParameters {
   TestParameters() : FissionGasRunParameters(/*final_time=*/1.e6, /*dt_max=*/4.e3) {}
 
-  // Initial bubbles of Section 3.1 of the paper: nGB grain-face bubbles placed randomly with
-  // NGB = 20/um2 (nGB = 23 for AGB = 1.164 um2), two bubbles on each of the eight triple lines
-  // (lTJ = Lz/2 = 0.14 um), all spheres of radius 44 nm.
-  int control_nb_gb_bubbles = 23;
-  int control_nb_tj_per_line = 2;
+  // Initial bubbles of Section 3.1 of the paper, given by their densities as in the paper (and
+  // in test4): NGB = 20 bubbles per um2 of grain face placed randomly (nGB = 23 for
+  // AGB = 1.164 um2) and NTJ = 7.14 bubbles per um of triple line (two bubbles on each of the eight
+  // triple lines for Lz = 0.28 um, lTJ = Lz/2), all spheres of radius 44 nm.
+  double control_gb_density = 20.;
+  double control_tj_density = 7.14;
   double control_bubble_radius = 44.;
   // Approximate size of the hexahedra (nm).
   double control_element_size = 30.;
@@ -69,10 +70,10 @@ struct TestParameters : FissionGasRunParameters {
 
 void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
   add_run_options(args, p);
-  args.AddOption(&p.control_nb_gb_bubbles, "-ngb", "--nb_gb_bubbles",
-                 "Number of initial grain-face bubbles in the full cell.");
-  args.AddOption(&p.control_nb_tj_per_line, "-ntj", "--nb_tj_per_line",
-                 "Number of initial bubbles on each of the eight triple lines.");
+  args.AddOption(&p.control_gb_density, "-ngb", "--gb_density",
+                 "NGB: initial bubbles per um2 of grain face of the full cell.");
+  args.AddOption(&p.control_tj_density, "-ntj", "--tj_density",
+                 "NTJ: initial bubbles per um of triple line, evenly spaced on each line.");
   args.AddOption(&p.control_bubble_radius, "-r", "--bubble_radius",
                  "Initial radius of all bubbles.");
   args.AddOption(&p.control_element_size, "-dx", "--element_size",
@@ -116,9 +117,9 @@ int main(int argc, char* argv[]) {
               "The hexagonal cell requires Ly = 2 * sqrt(3) * Lx / 3.");
   MFEM_VERIFY(p.control_layout == "center" || p.control_layout == "corner",
               "The honeycomb layout must be center or corner.");
-  MFEM_VERIFY(p.control_nb_gb_bubbles >= 0 && p.control_nb_tj_per_line >= 0 &&
+  MFEM_VERIFY(p.control_gb_density >= 0. && p.control_tj_density >= 0. &&
                   std::isfinite(p.control_bubble_radius) && p.control_bubble_radius > 0.,
-              "Use nonnegative bubble counts and a finite positive radius.");
+              "Use nonnegative bubble densities and a finite positive radius.");
 
   setVerbosity(p.control_verbose ? Verbosity::Debug : Verbosity::Quiet);
 
@@ -208,11 +209,16 @@ int main(int argc, char* argv[]) {
   // bubbles puts one bubble on the cut x = Lx/2, where the horizontal grain faces cross it at
   // two y locations.
   const HoneycombCell hc = honeycomb_cell(Lx, Lz, p.control_layout == "center");
-  const bool has_bubbles = p.control_nb_gb_bubbles > 0 || p.control_nb_tj_per_line > 0;
+  // Numbers of bubbles from the densities: nGB = NGB AGB on the 12 faces (a x Lz, a = Lx/3) of
+  // the full cell, and NTJ Lz on each triple line
+  const double gb_area = 12. * Lx / 3. * Lz;  // = 2 sqrt(3) * 1.2 um * Lz
+  const int nb_gb = static_cast<int>(std::lround(1.e-6 * p.control_gb_density * gb_area));
+  const int nb_tj_per_line = static_cast<int>(std::lround(1.e-3 * p.control_tj_density * Lz));
+  const bool has_bubbles = nb_gb > 0 || nb_tj_per_line > 0;
   MFEM_VERIFY(!has_bubbles || 2. * radius <= std::min({Lx, Ly, Lz}),
               "A bubble would overlap its own periodic image.");
   BubblePlacement<DIM> on_triple_lines;
-  on_triple_lines.sites = triple_line_points(hc.topology, p.control_nb_tj_per_line);
+  on_triple_lines.sites = triple_line_points(hc.topology, nb_tj_per_line);
   on_triple_lines.count = static_cast<int>(on_triple_lines.sites.points.size()) / 2;
   on_triple_lines.radius = RadiusLaw::constant(radius);
   BubblePlacement<DIM> on_cut;
@@ -220,11 +226,11 @@ int main(int argc, char* argv[]) {
   for (const double y : {y_cut, y_cut + Ly / 2.}) {
     on_cut.sites.simplices.push_back({{Lx / 2., y, 0.}, {Lx / 2., y, Lz}});
   }
-  on_cut.count = p.control_nb_gb_bubbles % 2;
+  on_cut.count = nb_gb % 2;
   on_cut.radius = RadiusLaw::constant(radius);
   BubblePlacement<DIM> on_faces;
   on_faces.sites = hc.topology.face_sites();
-  on_faces.count = p.control_nb_gb_bubbles / 2;
+  on_faces.count = nb_gb / 2;
   on_faces.radius = RadiusLaw::constant(radius);
   PlacementOptions<DIM> placement_options;
   placement_options.mirror_planes = {{0, 0.}};
@@ -233,7 +239,6 @@ int main(int argc, char* argv[]) {
   const Microstructure<DIM> microstructure(
       hc.tessellation,
       Bubbles<DIM>::place(box, {on_triple_lines, on_cut, on_faces}, placement_options), width);
-  const double gb_area = 12. * Lx / 3. * Lz;  // = 2 sqrt(3) * 1.2 um * Lz
   const auto nb_tj = on_triple_lines.sites.points.size();
   const auto elements = spatial.get_mesh()->GetGlobalNE();
   if (mfem::Mpi::WorldRank() == 0) {
@@ -245,10 +250,10 @@ int main(int argc, char* argv[]) {
               << mesh_lengths[0] << " x " << Ly << " x " << Lz << " nm.\n";
     std::cout << "Full-cell geometry: " << NB_GRAINS << " grains, " << hc.topology.faces.size()
               << " grain faces (AGB = " << gb_area << " nm2), "
-              << hc.topology.triple_lines.size() << " triple lines, " << p.control_nb_gb_bubbles
-              << " reflection-symmetric grain-face bubbles (NGB = "
-              << 1.e6 * p.control_nb_gb_bubbles / gb_area << "/um2) and " << nb_tj
-              << " triple-line bubbles (NTJ = " << 1.e3 * p.control_nb_tj_per_line / Lz
+              << hc.topology.triple_lines.size() << " triple lines, " << nb_gb
+              << " reflection-symmetric grain-face bubbles (NGB = " << 1.e6 * nb_gb / gb_area
+              << "/um2) and " << nb_tj << " triple-line bubbles (NTJ = "
+              << 1.e3 * nb_tj_per_line / Lz
               << "/um), radius " << radius << " nm." << std::endl;
   }
 
