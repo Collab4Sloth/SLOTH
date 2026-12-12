@@ -321,19 +321,21 @@ GrainBoundaryTopology<DIM> compute_topology(const Tessellation<DIM>& tessellatio
   const auto& seeds = tessellation.seeds();
   const int nb_seeds = static_cast<int>(seeds.size());
 
-  // Container: in 2D, a thin non-periodic layer in z (the cells are prisms)
-  double z_min = -0.5, z_max = 0.5;
+  // Voro++ works with an absolute tolerance (1e-11): the coordinates are scaled to a box of size
+  // 1, x_voro = (x - origin) / box_size. In 2D, a thin non-periodic layer in z (prisms).
+  double box_size = 0.;
+  for (const double l : box.length) box_size = std::max(box_size, l);
+  const auto scaled = [&box, box_size](const int k) { return box.length[k] / box_size; };
+  double z_max = 0.5;
   bool z_periodic = false;
   if constexpr (DIM == 3) {
-    z_min = box.origin[2];
-    z_max = box.origin[2] + box.length[2];
+    z_max = scaled(2);
     z_periodic = box.periodic[2];
   }
   const int blocks = std::max(1, static_cast<int>(std::cbrt(nb_seeds / 5.)));
-  voro::container_poly container(box.origin[0], box.origin[0] + box.length[0], box.origin[1],
-                                 box.origin[1] + box.length[1], z_min, z_max, blocks, blocks,
-                                 DIM == 3 ? blocks : 1, box.periodic[0], box.periodic[1],
-                                 z_periodic, 8);
+  voro::container_poly container(0., scaled(0), 0., scaled(1), DIM == 3 ? 0. : -0.5, z_max,
+                                 blocks, blocks, DIM == 3 ? blocks : 1, box.periodic[0],
+                                 box.periodic[1], z_periodic, 8);
   for (int i = 0; i < nb_seeds; ++i) {
     const auto& seed = seeds[static_cast<std::size_t>(i)];
     MFEM_VERIFY(seed.weight >= 0., "compute_topology: negative Laguerre weight.");
@@ -342,12 +344,13 @@ GrainBoundaryTopology<DIM> compute_topology(const Tessellation<DIM>& tessellatio
                                       seed.position[k] <= box.origin[k] + box.length[k]),
                   "compute_topology: seed " << i << " outside the box.");
     }
-    container.put(i, seed.position[0], seed.position[1], DIM == 3 ? seed.position[DIM - 1] : 0.,
-                  std::sqrt(seed.weight));
+    const auto to_voro = [&](const int k) {
+      return (seed.position[k] - box.origin[k]) / box_size;
+    };
+    container.put(i, to_voro(0), to_voro(1), DIM == 3 ? to_voro(DIM - 1) : 0.,
+                  std::sqrt(seed.weight) / box_size);
   }
 
-  double box_size = 0.;
-  for (const double l : box.length) box_size = std::max(box_size, l);
   const double tolerance = 1.e-8 * box_size;
   const auto same_point = [&box, tolerance](const Point& a, const Point& b) {
     const Point d = box.difference(a, b);
@@ -375,9 +378,11 @@ GrainBoundaryTopology<DIM> compute_topology(const Tessellation<DIM>& tessellatio
       cell.vertices(x, y, z, vertices);
       cell.neighbors(neighbours);
       cell.face_vertices(face_list);
-      const auto vertex = [&vertices](const int v) {
+      const auto vertex = [&vertices, &box, box_size](const int v) {
         Point p;
-        for (int k = 0; k < DIM; ++k) p[k] = vertices[static_cast<std::size_t>(3 * v + k)];
+        for (int k = 0; k < DIM; ++k) {
+          p[k] = box.origin[k] + box_size * vertices[static_cast<std::size_t>(3 * v + k)];
+        }
         return p;
       };
       const auto vertex_z = [&vertices](const int v) {

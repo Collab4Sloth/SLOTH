@@ -25,17 +25,20 @@
  */
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "PreProcessing/GrainBoundaryTopology.hpp"
 #include "sloth_unit.hpp"
 
 using Catch::Matchers::WithinAbs;
+using Catch::Matchers::WithinRel;
 
 TEST_CASE("GrainBoundaryTopology: sites and VTK output (filled by hand)", "[PreProcessing]") {
   // One square face of side 2 in the plane z = 0, one triple line, one corner
@@ -122,24 +125,27 @@ TEST_CASE("compute_topology: Laguerre weights", "[PreProcessing]") {
 }
 
 TEST_CASE("compute_topology: honeycomb prisms (test3 cell)", "[PreProcessing]") {
-  // Hexagons of edge 1 in the periodic cell 3 x 2 sqrt(3) x 1: 12 faces, 8 triple lines
+  // Hexagons of edge a in the periodic cell 3a x 2 sqrt(3) a x lz: 12 faces, 8 triple lines.
+  // Unit edge, then the nm scale of test3 (a = 346.41, lz = 280): one cell per period in z, the
+  // plane of the periodic image of a seed is the initial face of its Voro++ cell
+  const auto [a, lz] = GENERATE(std::pair{1., 1.}, std::pair{346.41, 280.});
   const double s3 = std::sqrt(3.);
   Box<3> box;
-  box.length = {3., 2. * s3, 1.};
+  box.length = {3. * a, 2. * s3 * a, lz};
   box.periodic = {true, true, true};
-  const Tessellation<3> tess(box, {{{0., 0., 0.5}, 0., 0},
-                                   {{1.5, 0.5 * s3, 0.5}, 0., 1},
-                                   {{0., s3, 0.5}, 0., 2},
-                                   {{1.5, 1.5 * s3, 0.5}, 0., 3}});
+  const Tessellation<3> tess(box, {{{0., 0., 0.5 * lz}, 0., 0},
+                                   {{1.5 * a, 0.5 * s3 * a, 0.5 * lz}, 0., 1},
+                                   {{0., s3 * a, 0.5 * lz}, 0., 2},
+                                   {{1.5 * a, 1.5 * s3 * a, 0.5 * lz}, 0., 3}});
   const auto topology = compute_topology(tess);
   CHECK(topology.faces.size() == 12);
   CHECK(topology.triple_lines.size() == 8);
   CHECK(topology.corners.empty());  // the top and bottom faces are periodic images
   double area = 0.;
   for (const auto& face : topology.faces) area += topology.face_measure(face);
-  CHECK_THAT(area, WithinAbs(12., 1.e-9));
+  CHECK_THAT(area, WithinRel(12. * a * lz, 1.e-12));
   for (const auto& line : topology.triple_lines) {
-    CHECK_THAT(std::abs(line.b[2] - line.a[2]), WithinAbs(1., 1.e-9));
+    CHECK_THAT(std::abs(line.b[2] - line.a[2]), WithinRel(lz, 1.e-12));
     CHECK(line.grains.size() == 3);
   }
 }
