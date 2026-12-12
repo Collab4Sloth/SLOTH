@@ -31,7 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "Integrators/TimeCHNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
@@ -172,12 +171,7 @@ void TimeCHNLFormIntegrator<VARS>::AssembleElementVector(
   for (int off_blk = 0; off_blk < n; ++off_blk) {
     int blk = n + off_blk;
 
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-    gradU.SetSize(dim);
-    elvect[blk]->SetSize(nd);
+    elvect[blk]->SetSize(el[blk]->GetDof());
     *elvect[blk] = 0.;
 
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
@@ -186,21 +180,9 @@ void TimeCHNLFormIntegrator<VARS>::AssembleElementVector(
     this->eval_coefficient_at_points(this->coefficient_A[blk], off_blk, SlothNLBase::CoefValue,
                                      *el[blk], Tr, *ir, elfun, this->vaux_gf_, this->a_at_points_,
                                      SlothNLBase::ValuesAt::EndOfStep);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);  //
-      this->set_int_point(Tr, ip);
-
-      const auto& phi = *elfun[off_blk] * Psi;
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      const double coef_a = this->a_at_points_.value(i);
-      const double ww = coef_a * phi * weight_coef;
-      add(*elvect[blk], ww, Psi, *elvect[blk]);
-    }
+    // (A dc_i/dt, psi)
+    const SplitTimeDerivativeTerm term{{this->a_at_points_, off_blk}, off_blk, this->time_step_};
+    this->add_element_vector(*el[blk], Tr, *ir, *elfun[off_blk], term, *elvect[blk]);
   }
 }
 
@@ -247,32 +229,13 @@ void TimeCHNLFormIntegrator<VARS>::AssembleElementGrad(
   // (u = u_old + dt k at the end of the step; the derivatives vanish for constant or explicit A)
   for (int off_blk = 0; off_blk < n; ++off_blk) {
     const int blk = n + off_blk;
-    Psi.SetSize(el[blk]->GetDof());
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     // A and its derivatives at all the integration points of the element, at the end of the step
     this->eval_coefficient_at_points(this->coefficient_A[blk], off_blk,
                                      SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative,
                                      *el[blk], Tr, *ir, elfun, this->vaux_gf_, this->a_at_points_,
                                      SlothNLBase::ValuesAt::EndOfStep);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      this->set_int_point(Tr, ip);
-      el[blk]->CalcShape(ip, Psi);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      const double coef_a = this->a_at_points_.value(i);
-      AddMult_a_VVt(coef_a * weight_coef, Psi, *elmats(blk, off_blk));
-
-      const double dphi_dt = *elfun[off_blk] * Psi;
-      for (int jblk = 0; jblk < nb; ++jblk) {
-        const double d =
-            this->a_at_points_.derivative(i, jblk) * this->time_step_ * dphi_dt * weight_coef;
-        if (d != 0.0) AddMult_a_VVt(d, Psi, *elmats(blk, jblk));
-      }
-    }
+    const SplitTimeDerivativeTerm term{{this->a_at_points_, off_blk}, off_blk, this->time_step_};
+    this->add_row_grad(blk, el, Tr, *ir, *elfun[off_blk], term, elmats);
   }
 }

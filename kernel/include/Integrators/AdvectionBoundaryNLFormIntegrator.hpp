@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/AdvectionTerms.hpp"
 #include "Integrators/VelocityField.hpp"
 #include "Parameters/Parameters.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
@@ -62,19 +63,22 @@ class AdvectionBoundaryNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   using SlothNLBase = SlothNLFormIntegrator<VARS>;
 
   // Work arrays reused across elements and integration points
-  std::vector<mfem::Vector> shape_;
-  std::vector<double> u_values_;
-  std::vector<double> aux_values_;
+  std::vector<mfem::Vector> shape_;  ///< shape functions of each block at a point
+  std::vector<double> u_values_;     ///< [u_0..u_{n-1}, u_old_0..u_old_{n-1}] at a point
+  std::vector<double> aux_values_;   ///< auxiliary fields at a point
   mfem::Vector nor_;
   mfem::Vector v_;
+  /// (v.n) / |J|, u_var_old and imposed value at the integration points of the current boundary
+  /// element (see boundary_values_at_points)
+  std::vector<double> vn_at_points_, u_old_at_points_, inflow_values_;
 
   /// Velocity and inflow value at the integration points of the current boundary element, when
   /// all the blocks have the same finite element: v_d at point q = velocity_at_points_(d, q)
   mfem::DenseMatrix velocity_at_points_;
-  typename SlothNLBase::CoefficientAtPoints inflow_at_points_;
+  CoefficientAtPoints inflow_at_points_;
   /// Velocity component or prefactor at the integration points (see
   /// SlothNLFormIntegrator::eval_coefficient_at_points)
-  typename SlothNLBase::CoefficientAtPoints coefficient_at_points_;
+  CoefficientAtPoints coefficient_at_points_;
   mfem::Vector grad_;  ///< gradient of the auxiliary variable (Gradient mode)
 
   void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
@@ -82,10 +86,11 @@ class AdvectionBoundaryNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   bool values_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
                         mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
                         const mfem::Array<const mfem::Vector*>& elfun, const bool with_inflow);
-  double evaluate_at_ip(const mfem::Array<const mfem::FiniteElement*>& el,
-                        const mfem::Array<const mfem::Vector*>& elfun,
-                        mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip,
-                        const int q, const bool by_element);
+  void boundary_values_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
+                                 mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+                                 const mfem::Array<const mfem::Vector*>& elfun,
+                                 const bool by_element, const bool with_inflow);
+  AdvectionBoundaryTerm boundary_term() const;
   static const mfem::IntegrationRule& get_integration_rule(
       const mfem::Array<const mfem::FiniteElement*>& el, const mfem::ElementTransformation& Tr);
 

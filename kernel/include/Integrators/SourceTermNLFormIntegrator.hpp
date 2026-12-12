@@ -25,9 +25,11 @@
  */
 #pragma once
 #include <list>
+#include <span>
 #include <vector>
 
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/SourceTerms.hpp"
 #include "Parameters/Parameters.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
@@ -57,22 +59,21 @@ class SourceTermNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   std::list<GlossaryType> expected_list_{GlossaryType::SourceTerm};
 
   // Work arrays reused across elements and integration points (one entry per block)
-  std::vector<mfem::Vector> shape_;       ///< shape functions of each block at ip
+  std::vector<mfem::Vector> shape_;       ///< shape functions of each block at a point
   std::vector<mfem::Vector> u_old_dofs_;  ///< local dofs of u_old for each block
-  std::vector<double> u_values_;          ///< [u_0..u_{n-1}, u_old_0..u_old_{n-1}] at ip
-  std::vector<double> aux_values_;        ///< auxiliary fields at ip
+  std::vector<double> u_values_;          ///< [u_0..u_{n-1}, u_old_0..u_old_{n-1}] at a point
+  std::vector<double> aux_values_;        ///< auxiliary fields at a point
 
-  /// Source terms at the integration points of the current element, when all the blocks have
-  /// the same finite element (see SlothNLFormIntegrator::eval_coefficient_at_points)
-  std::vector<typename SlothNLBase::CoefficientAtPoints> source_at_points_;
+  /// Source terms and their derivatives at the integration points of the current element
+  /// (source_terms_at_points or source_terms_by_point)
+  std::vector<CoefficientAtPoints> source_at_points_;
 
   void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
                        mfem::ElementTransformation& Tr);
 
-  double evaluate_at_ip(const mfem::Array<const mfem::FiniteElement*>& el,
-                        const mfem::Array<const mfem::Vector*>& elfun,
-                        mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip,
-                        const bool with_values = true);
+  void source_terms_by_point(const mfem::Array<const mfem::FiniteElement*>& el,
+                             mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+                             const mfem::Array<const mfem::Vector*>& elfun, const bool jacobian);
 
   bool source_terms_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
                               mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,

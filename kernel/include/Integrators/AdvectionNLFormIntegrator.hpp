@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/AdvectionTerms.hpp"
 #include "Integrators/VelocityField.hpp"
 #include "Parameters/Parameters.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
@@ -68,20 +69,20 @@ class AdvectionNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   using SlothNLBase = SlothNLFormIntegrator<VARS>;
 
   // Work arrays reused across elements and integration points
-  std::vector<mfem::Vector> shape_;       ///< shape functions of each block at ip
+  std::vector<mfem::Vector> shape_;       ///< shape functions of each block at a point
   std::vector<mfem::Vector> u_old_dofs_;  ///< local dofs of u_old for each block
-  std::vector<double> u_values_;          ///< [u_0..u_{n-1}, u_old_0..u_old_{n-1}] at ip
-  std::vector<double> aux_values_;        ///< auxiliary fields at ip
-  mfem::DenseMatrix dshape_;              ///< physical gradients of the row-block shapes
-  mfem::Vector v_;                        ///< velocity at ip
-  mfem::Vector adv_;                      ///< v . grad(psi_r)
+  std::vector<double> u_values_;          ///< [u_0..u_{n-1}, u_old_0..u_old_{n-1}] at a point
+  std::vector<double> aux_values_;        ///< auxiliary fields at a point
+  mfem::Vector v_;                        ///< velocity at a point
+  /// Element dofs of the fields interpolated at the points: u_b, then u_old_b ({u, u_old} layout)
+  std::vector<const mfem::Vector*> fields_;
 
-  /// Velocity of each advected block at the integration points of the current element, when all
-  /// the blocks have the same finite element: v_d at point q = velocity_at_points_[blk](d, q)
+  /// Velocity of each advected block at the integration points of the current element:
+  /// v_d at point q = velocity_at_points_[blk](d, q) (velocity_at_points or velocity_by_point)
   std::vector<mfem::DenseMatrix> velocity_at_points_;
   /// Velocity component or prefactor at the integration points (see
   /// SlothNLFormIntegrator::eval_coefficient_at_points)
-  typename SlothNLBase::CoefficientAtPoints coefficient_at_points_;
+  CoefficientAtPoints coefficient_at_points_;
   mfem::Vector grad_;  ///< gradient of the auxiliary variable (Gradient mode)
 
   bool velocity_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
@@ -89,24 +90,19 @@ class AdvectionNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
                           const mfem::Array<const mfem::Vector*>& elfun);
   void compute_velocity(int blk, mfem::ElementTransformation& Tr, const std::span<const double>& u,
                         const std::span<const double>& aux, mfem::Vector& v);
+  void velocity_by_point(const mfem::Array<const mfem::FiniteElement*>& el,
+                         mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+                         const mfem::Array<const mfem::Vector*>& elfun);
 
   void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
                        mfem::ElementTransformation& Tr);
-  double evaluate_at_ip(const mfem::Array<const mfem::FiniteElement*>& el,
-                        const mfem::Array<const mfem::Vector*>& elfun,
-                        mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip,
-                        const bool with_aux);
-  void compute_advection_shape(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr);
+  void set_fields(const mfem::Array<const mfem::Vector*>& elfun);
   static const mfem::IntegrationRule& get_integration_rule(
       const mfem::Array<const mfem::FiniteElement*>& el, const mfem::ElementTransformation& Tr);
 
  protected:
   /// Advection term: residual row 'row', advected variable 'var', velocity of block 'vel'
-  struct AdvectionTerm {
-    int row;
-    int var;
-    int vel;
-  };
+  using AdvectionTerm = AdvectionCoupling;
 
   int sdim_{0};                          ///< space dimension (number of components)
   std::vector<VelocityField> velocity_;  ///< per block (inactive if the block is not advected)

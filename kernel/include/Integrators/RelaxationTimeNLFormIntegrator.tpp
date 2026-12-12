@@ -85,49 +85,23 @@ void RelaxationTimeNLFormIntegrator<VARS>::eval_a_at_points(
 }
 
 /**
- * @brief Value of tau at the integration point i
+ * @brief Time-derivative term of block blk: variational relaxation time tau(u, grad u) at the
+ * integration points (see variational_tau_at_points), with its derivatives for the Jacobian of an
+ * implicit or semi-implicit tau, or coefficient of the base class.
  */
 template <class VARS>
-double RelaxationTimeNLFormIntegrator<VARS>::a_value(const int i) const {
-  return this->tau_.active ? this->tau_.F(i) : TimeNLFormIntegrator<VARS>::a_value(i);
-}
-
-/**
- * @brief Derivative of tau with respect to block jblk at the integration point i (variational
- * tau: see add_a_jacobian)
- */
-template <class VARS>
-double RelaxationTimeNLFormIntegrator<VARS>::a_derivative(const int i, const int jblk) const {
-  return this->tau_.active ? 0.0 : TimeNLFormIntegrator<VARS>::a_derivative(i, jblk);
-}
-
-/**
- * @brief Jacobian terms of a variational tau(u, grad u) at the integration point i (d/dk_j =
- * dt d/du_j, factor = dt B k w):
- *   factor (dtau/du_j psi_j + dtau/d(grad u_j) . grad psi_j) psi
- */
-template <class VARS>
-void RelaxationTimeNLFormIntegrator<VARS>::add_a_jacobian(
-    const int blk, const int i, const mfem::Array<const mfem::FiniteElement*>& el,
-    mfem::ElementTransformation& Tr, const double factor, const mfem::Vector& psi,
-    const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
+TimeDerivativeTerm RelaxationTimeNLFormIntegrator<VARS>::time_term(const int blk) const {
+  TimeDerivativeTerm term = TimeNLFormIntegrator<VARS>::time_term(blk);
   const VariationalTau& v = this->tau_;
-  if (!v.active || !v.with_derivatives || factor == 0.0) return;
-  const double* dtau_du = v.dtau_du.HostRead();
-  const double* dtau_dgrad = v.dtau_dgrad.HostRead();
-  const mfem::IntegrationPoint& ip = Tr.GetIntPoint();
-  for (int jblk = 0; jblk < v.nb; ++jblk) {
-    const int nd_j = el[jblk]->GetDof();
-    shape_j_.SetSize(nd_j);
-    el[jblk]->CalcShape(ip, shape_j_);
-    gradPsi_j_.SetSize(nd_j, v.dim);
-    el[jblk]->CalcPhysDShape(Tr, gradPsi_j_);
-    row_j_.SetSize(nd_j);
-    row_j_.Set(dtau_du[i * v.nb + jblk], shape_j_);
-    const mfem::Vector dgrad(const_cast<double*>(dtau_dgrad) + (i * v.nb + jblk) * v.dim, v.dim);
-    gradPsi_j_.AddMult(dgrad, row_j_);
-    AddMult_a_VWt(factor, psi, row_j_, *elmats(blk, jblk));
+  if (!v.active) return term;
+  term.tau = v.F.HostRead();
+  if (v.with_derivatives) {
+    term.dtau_du = v.dtau_du.HostRead();
+    term.dtau_dgrad = v.dtau_dgrad.HostRead();
+    term.tau_nb = v.nb;
+    term.tau_dim = v.dim;
   }
+  return term;
 }
 
 /**

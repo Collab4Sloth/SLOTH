@@ -32,7 +32,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
@@ -222,14 +221,7 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementVector(
   {
     int blk = 0;
     int off_blk = 1;
-    mfem::DenseMatrix gradPsi;
-    mfem::Vector Psi, gradU;
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-    gradU.SetSize(dim);
-    elvect[blk]->SetSize(nd);
+    elvect[blk]->SetSize(el[blk]->GetDof());
     *elvect[blk] = 0.;
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     // Coefficients at all the integration points of the element
@@ -238,64 +230,26 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementVector(
     this->eval_coefficient_at_points(double_well_energy[blk], 0, SlothNLBase::CoefFirstDerivative,
                                      *el[blk], Tr, *ir, elfun, this->vaux_gf_,
                                      this->energy_at_points_);
-    ///// CCI
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);  //
-      this->set_int_point(Tr, ip);
-
-      const auto& mu = *elfun[off_blk] * Psi;
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      el[blk]->CalcPhysDShape(Tr, gradPsi);
-      // phi = theta phi + (1 - theta) phi_old in the gradient term (theta-scheme)
-      gradPsi.MultTranspose(this->gradient_term_dofs(elfun, blk), gradU);
-
-      gradU *= -weight_coef * this->lambda_at_points_.value(i);
-      gradPsi.AddMult(gradU, *elvect[blk]);
-
-      // Given u, compute (w'(u), psi), psi is shape function
-      const double ww = weight_coef * (mu - this->energy_at_points_.energy_derivative(i, blk));
-
-      add(*elvect[blk], ww, Psi, *elvect[blk]);
-    }
+    // Fields: 0 phi = theta phi + (1 - theta) phi_old in the gradient term (theta-scheme), 1 mu
+    const CahnHilliardPotentialTerm term{
+        {this->lambda_at_points_}, {this->energy_at_points_}, this->theta_};
+    this->add_element_vector(*el[blk], Tr, *ir,
+                             {&this->gradient_term_dofs(elfun, blk), elfun[off_blk]}, term,
+                             *elvect[blk]);
   }
   //
   // Block 1 R(mu) = div M grad mu
   //
   {
     int blk = 1;
-    mfem::DenseMatrix gradPsi;
-    mfem::Vector Psi, gradU;
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-    gradU.SetSize(dim);
-    elvect[blk]->SetSize(nd);
+    elvect[blk]->SetSize(el[blk]->GetDof());
     *elvect[blk] = 0.;
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     this->eval_coefficient_at_points(mobility[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
                                      elfun, this->vaux_gf_, this->mobility_at_points_);
-
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);  //
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      el[blk]->CalcPhysDShape(Tr, gradPsi);
-      gradPsi.MultTranspose(*elfun[blk], gradU);
-      gradU *= this->mobility_at_points_.value(i) * weight_coef;
-      gradPsi.AddMult(gradU, *elvect[blk]);
-    }
+    this->add_element_vector(*el[blk], Tr, *ir, *elfun[blk],
+                             CahnHilliardMobilityTerm{{this->mobility_at_points_}, blk, 1},
+                             *elvect[blk]);
   }
 }
 
@@ -331,21 +285,16 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementGrad(
     this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
   }
   this->prepare_theta_dofs(Tr, elfun, 1);
+  for (int blk = 0; blk < 2; ++blk) {
+    for (int jblk = 0; jblk < 2; ++jblk) {
+      elmats(blk, jblk)->SetSize(el[blk]->GetDof(), el[jblk]->GetDof());
+      *elmats(blk, jblk) = 0.0;
+    }
+  }
 
-  // Block 0  0 dR(phi)dphi = d(mu - w' + div lambda grad phi)/dphi
+  // Row 0 dR(phi) = d(mu - w' + div lambda grad phi): columns phi and mu
   {
     int blk = 0;
-    mfem::DenseMatrix gradPsi;
-    mfem::Vector Psi, gradU;
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-
-    elmats(blk, blk)->SetSize(nd);
-    *elmats(blk, blk) = 0.0;
-
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     // Coefficients at all the integration points of the element
     this->eval_coefficient_at_points(lambda[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
@@ -353,132 +302,20 @@ void CahnHilliardNLFormIntegrator<VARS>::AssembleElementGrad(
     this->eval_coefficient_at_points(double_well_energy[blk], 0, SlothNLBase::CoefSecondDerivative,
                                      *el[blk], Tr, *ir, elfun, this->vaux_gf_,
                                      this->energy_at_points_);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      el[blk]->CalcPhysDShape(Tr, gradPsi);
-
-      // Gradient term: weight theta of the theta-scheme
-      const double coef_lambda = this->lambda_at_points_.value(i) * this->theta_;
-
-      AddMult_a_AAt(-weight_coef * coef_lambda, gradPsi, *elmats(blk, blk));
-
-      double fun_val = -weight_coef * this->energy_at_points_.second_derivative(i, blk, blk);
-      AddMult_a_VVt(fun_val, Psi, *elmats(blk, blk));
-    }
+    const CahnHilliardPotentialTerm term{
+        {this->lambda_at_points_}, {this->energy_at_points_}, this->theta_};
+    this->add_row_grad(blk, el, Tr, *ir, *elfun[blk], term, elmats);
   }
 
-  // Block 0 1 dR(phi)dmu=d(mu - w' + div lambda grad phi)/dmu
-  {
-    int blk = 0;
-    int off_blk = 1;
-    mfem::DenseMatrix gradPsi;
-    mfem::Vector Psi, gradU;
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-
-    elmats(blk, off_blk)->SetSize(nd);
-    *elmats(blk, off_blk) = 0.0;
-    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      AddMult_a_VVt(weight_coef, Psi, *elmats(blk, off_blk));
-    }
-  }
-  // Block 1 0  dR(mu)dphi=d(div M grad mu)/dphi
+  // Row 1 dR(mu) = d(div M grad mu): columns mu and phi (mobility depending on phi)
   {
     int blk = 1;
-    int off_blk = 0;
-    mfem::DenseMatrix gradPsi;
-    mfem::Vector Psi, gradU;
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-
-    elmats(blk, off_blk)->SetSize(nd, el[off_blk]->GetDof());
-    *elmats(blk, off_blk) = 0.0;
-
-    // Mobility depending on phi:
-    //   dR(mu)_i/dphi_j = (dM/dphi) psi_j grad(mu) . grad(psi_i)
-    // (zero, and skipped, for a mobility independent of phi)
-    mfem::Vector Psi_phi(el[off_blk]->GetDof());
-    mfem::Vector grad_mu(dim), adv(nd);
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
-    // Mobility and its derivatives at all the integration points (also used by block 1 1)
     this->eval_coefficient_at_points(
         mobility[blk], 0, SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative, *el[blk], Tr,
         *ir, elfun, this->vaux_gf_, this->mobility_at_points_);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      const double dmob_dphi = this->mobility_at_points_.derivative(i, off_blk) * weight_coef;
-      if (dmob_dphi == 0.0) continue;
-
-      el[blk]->CalcPhysDShape(Tr, gradPsi);
-      gradPsi.MultTranspose(*elfun[blk], grad_mu);
-      gradPsi.Mult(grad_mu, adv);  // adv_i = grad(mu) . grad(psi_i)
-      el[off_blk]->CalcShape(ip, Psi_phi);
-      AddMult_a_VWt(dmob_dphi, adv, Psi_phi, *elmats(blk, off_blk));
-    }
-  }
-
-  // Block 1 1  dR(mu)dmu=dR(mu)dphi=d(div M grad mu)/dmu
-  {
-    int blk = 1;
-    mfem::DenseMatrix gradPsi;
-    mfem::Vector Psi, gradU;
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-
-    elmats(blk, blk)->SetSize(nd);
-    *elmats(blk, blk) = 0.0;
-    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
-    // Mobility at the integration points: computed for block 1 0 (same element and rule)
-    ///// CCI
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);  //
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      const double coef_mob = this->mobility_at_points_.value(i) * weight_coef;
-      el[blk]->CalcPhysDShape(Tr, gradPsi);
-
-      AddMult_a_AAt(coef_mob, gradPsi, *elmats(blk, blk));
-    }
+    this->add_row_grad(blk, el, Tr, *ir, *elfun[blk],
+                       CahnHilliardMobilityTerm{{this->mobility_at_points_}, blk, 1}, elmats);
   }
 }
 
@@ -578,12 +415,7 @@ void CahnHilliardNLFormIntegrator<VARS>::variational_element_vector(
                                                   ": all the blocks must be on the same finite "
                                                   "element space.");
   const mfem::FiniteElement& fe = *el[0];
-  const bool generic = !this->isotropic_;
   const int nd = fe.GetDof();
-  const int dim = generic ? Tr.GetSpaceDim() : fe.GetDim();
-  gradPsi.SetSize(nd, dim);
-  Psi.SetSize(nd);
-  gradU.SetSize(dim);
   for (int blk = 0; blk < el.Size(); ++blk) {
     elvect[blk]->SetSize(nd);
     *elvect[blk] = 0.;
@@ -594,64 +426,28 @@ void CahnHilliardNLFormIntegrator<VARS>::variational_element_vector(
   this->variational_at_points(*this->free_energy, n, this->isotropic_, fe, Tr, *ir, elfun,
                               this->vaux_gf_, false, this->energy_);
   this->potential_mobility_at_points(fe, Tr, *ir, elfun, n, false);
-  const double* kappa = generic ? nullptr : this->energy_.kappa.HostRead();
-  const double* df_dvar = this->energy_.df_dvar.HostRead();
 
   // Equation of mu_i (block c_i): mu_i - df/dc_i + div df/d(grad c_i)
+  // Fields: 0 c_i = theta c_i + (1 - theta) c_i_old in the gradient term (theta-scheme), 1 mu_i
   for (int blk = 0; blk < n; ++blk) {
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      fe.CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      const auto& mu = *elfun[n + blk] * Psi;
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      fe.CalcPhysDShape(Tr, gradPsi);
-      if (generic) {
-        // (mu_i, psi) - (df/dc_i, psi) - (df/d(grad c_i), grad psi)
-        elvect[blk]->Add(weight_coef * mu, Psi);
-        this->add_variational_vector(this->energy_, i, blk, -weight_coef, Psi, gradPsi,
-                                     *elvect[blk]);
-        continue;
-      }
-      gradPsi.MultTranspose(this->gradient_term_dofs(elfun, blk), gradU);
-      gradU *= -weight_coef * kappa[i * n + blk];
-      gradPsi.AddMult(gradU, *elvect[blk]);
-
-      const double ww = weight_coef * (mu - df_dvar[i * n + blk]);
-      add(*elvect[blk], ww, Psi, *elvect[blk]);
-    }
+    this->add_element_vector(
+        fe, Tr, *ir, {&this->gradient_term_dofs(elfun, blk), elfun[n + blk]},
+        CahnHilliardVariationalPotentialTerm(this->energy_, blk, n, this->theta_), *elvect[blk]);
   }
 
   // Equation of c_i (block mu_i): div M_i grad mu_i
   for (int c = 0; c < n; ++c) {
     const int blk = n + c;
-    const CoefficientAtPoints& mob = this->potential_mobility_[static_cast<std::size_t>(c)];
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      fe.CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      fe.CalcPhysDShape(Tr, gradPsi);
-      gradPsi.MultTranspose(*elfun[blk], gradU);
-      gradU *= mob.value(i) * weight_coef;
-      gradPsi.AddMult(gradU, *elvect[blk]);
-    }
+    this->add_element_vector(
+        fe, Tr, *ir, *elfun[blk],
+        CahnHilliardMobilityTerm{{this->potential_mobility_[static_cast<std::size_t>(c)]}, blk, 0},
+        *elvect[blk]);
   }
 }
 
 /**
  * @brief Element Jacobian with a variational free energy f(c, grad c) of the n concentrations:
- *   (c_i, c_j):   - second derivatives of int f (see add_variational_grad), none for an explicit f
+ *   (c_i, c_j):   - second derivatives of int f (see variational_jacobian), none for an explicit f
  *   (c_i, mu_i):  int psi_j psi
  *   (mu_i, u_j):  int dM_i/du_j psi_j grad mu_i . grad psi   (all the blocks u_j)
  *   (mu_i, mu_i): int M_i grad psi_j . grad psi
@@ -668,11 +464,7 @@ void CahnHilliardNLFormIntegrator<VARS>::variational_element_grad(
                                                   ": all the blocks must be on the same finite "
                                                   "element space.");
   const mfem::FiniteElement& fe = *el[0];
-  const bool generic = !this->isotropic_;
   const int nd = fe.GetDof();
-  const int dim = generic ? Tr.GetSpaceDim() : fe.GetDim();
-  gradPsi.SetSize(nd, dim);
-  Psi.SetSize(nd);
   for (int blk = 0; blk < nb; ++blk) {
     for (int jblk = 0; jblk < nb; ++jblk) {
       elmats(blk, jblk)->SetSize(nd);
@@ -685,106 +477,21 @@ void CahnHilliardNLFormIntegrator<VARS>::variational_element_grad(
   this->variational_at_points(*this->free_energy, n, this->isotropic_, fe, Tr, *ir, elfun,
                               this->vaux_gf_, true, this->energy_);
   this->potential_mobility_at_points(fe, Tr, *ir, elfun, n, true);
-  const bool second = this->energy_.with_second_derivatives;
-  const double* kappa = generic ? nullptr : this->energy_.kappa.HostRead();
-  const double* d2f_dvar2 = second && !generic ? this->energy_.d2f_dvar2.HostRead() : nullptr;
 
-  // Blocks (c_i, c_j): free energy
+  // Rows c_i (equation of mu_i): free energy (columns c_j) and mass (column mu_i)
   for (int blk = 0; blk < n; ++blk) {
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      fe.CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      fe.CalcPhysDShape(Tr, gradPsi);
-      if (generic) {
-        for (int jblk = 0; jblk < n && second; ++jblk) {
-          this->add_variational_grad(this->energy_, i, blk, jblk, -weight_coef, Psi, gradPsi,
-                                     *elmats(blk, jblk));
-        }
-        continue;
-      }
-
-      const double coef_lambda = kappa[i * n + blk] * this->theta_;
-      AddMult_a_AAt(-weight_coef * coef_lambda, gradPsi, *elmats(blk, blk));
-
-      for (int jblk = 0; jblk < n && d2f_dvar2 != nullptr; ++jblk) {
-        double fun_val = -weight_coef * d2f_dvar2[(i * n + blk) * n + jblk];
-        AddMult_a_VVt(fun_val, Psi, *elmats(blk, jblk));
-      }
-    }
+    this->add_row_grad(blk, el, Tr, *ir, *elfun[blk],
+                       CahnHilliardVariationalPotentialTerm(this->energy_, blk, n, this->theta_),
+                       elmats);
   }
 
-  // Blocks (c_i, mu_i): mass
-  for (int blk = 0; blk < n; ++blk) {
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      fe.CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      AddMult_a_VVt(weight_coef, Psi, *elmats(blk, n + blk));
-    }
-  }
-
-  // Blocks (mu_i, u_j): mobility depending on the unknowns (in practice the concentrations)
-  //   dR(mu_i)/du_j = (dM_i/du_j) psi_j grad(mu_i) . grad(psi)
-  this->grad_mu_.SetSize(dim);
-  this->adv_.SetSize(nd);
+  // Rows mu_i (equation of c_i): mobility (column mu_i) and its derivatives with respect to the
+  // unknowns (all the columns, in practice the concentrations)
   for (int c = 0; c < n; ++c) {
     const int blk = n + c;
-    const CoefficientAtPoints& mob = this->potential_mobility_[static_cast<std::size_t>(c)];
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      fe.CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      bool computed = false;
-      for (int jblk = 0; jblk < nb; ++jblk) {
-        const double dmob = mob.derivative(i, jblk) * weight_coef;
-        if (dmob == 0.0) continue;
-        if (!computed) {
-          fe.CalcPhysDShape(Tr, gradPsi);
-          gradPsi.MultTranspose(*elfun[blk], this->grad_mu_);
-          gradPsi.Mult(this->grad_mu_, this->adv_);  // adv_k = grad(mu_i) . grad(psi_k)
-          computed = true;
-        }
-        AddMult_a_VWt(dmob, this->adv_, Psi, *elmats(blk, jblk));
-      }
-    }
-  }
-
-  // Blocks (mu_i, mu_i): mobility
-  for (int c = 0; c < n; ++c) {
-    const int blk = n + c;
-    const CoefficientAtPoints& mob = this->potential_mobility_[static_cast<std::size_t>(c)];
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      fe.CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      const double coef_mob = mob.value(i) * weight_coef;
-      fe.CalcPhysDShape(Tr, gradPsi);
-
-      AddMult_a_AAt(coef_mob, gradPsi, *elmats(blk, blk));
-    }
+    this->add_row_grad(
+        blk, el, Tr, *ir, *elfun[blk],
+        CahnHilliardMobilityTerm{{this->potential_mobility_[static_cast<std::size_t>(c)]}, blk, nb},
+        elmats);
   }
 }

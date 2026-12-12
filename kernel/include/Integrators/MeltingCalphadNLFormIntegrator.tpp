@@ -32,7 +32,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/MeltingBaseNLFormIntegrator.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
@@ -234,22 +233,20 @@ void MeltingCalphadNLFormIntegrator<VARS>::AssembleElementVector(
       this->prepared_values(Tr.ElementNo, this->integration_rule(*el[0], Tr), this->vaux_gf_);
 
   for (int blk = 0; blk < el.Size(); ++blk) {
-    Psi_.SetSize(el[blk]->GetDof());
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi_);
+    // Seed term (get_seed_at_ip, psi): seed at the integration points
+    const auto nip = static_cast<std::size_t>(ir->GetNPoints());
+    this->seed_.assign(nip, 0.);
+    this->shape_.SetSize(el[blk]->GetDof());
+    for (int q = 0; q < ir->GetNPoints(); ++q) {
+      const mfem::IntegrationPoint& ip = ir->IntPoint(q);
+      el[blk]->CalcShape(ip, this->shape_);
       this->set_int_point(Tr, ip);
-
       const std::span<const double> aux =
-          prepared ? prepared->aux_at(static_cast<std::size_t>(i))
-                   : this->values_at_ip(*ir, i, Psi_, elfun, this->vaux_gf_, Tr).aux;
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      add(*elvect[blk], this->get_seed_at_ip(aux) * weight_coef, Psi_, *elvect[blk]);
+          prepared ? prepared->aux_at(static_cast<std::size_t>(q))
+                   : this->values_at_ip(*ir, q, this->shape_, elfun, this->vaux_gf_, Tr).aux;
+      this->seed_[static_cast<std::size_t>(q)] = this->get_seed_at_ip(aux);
     }
+    this->add_element_vector(*el[blk], Tr, *ir, *elfun[blk], SeedTerm{{this->seed_}}, *elvect[blk]);
   }
 }

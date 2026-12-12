@@ -34,6 +34,7 @@
 
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/PhaseFieldTerms.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Parameters/Parameters.hpp"
 #include "Utils/Utils.hpp"
@@ -74,10 +75,9 @@ class CahnHilliardNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   /// Variational free energy isotropic and not explicit: classic assembly with kappa
   bool isotropic_ = false;
   /// Derivatives of the variational free energy at the points of the current element
-  typename SlothNLBase::VariationalAtPoints energy_;
+  VariationalAtPoints energy_;
   /// Mobility of each chemical potential mu_i at the points of the current element
-  std::vector<typename SlothNLBase::CoefficientAtPoints> potential_mobility_;
-  mfem::Vector grad_mu_, adv_;  ///< work vectors of variational_element_grad
+  std::vector<CoefficientAtPoints> potential_mobility_;
 
   int nb_concentrations(const int nb_blocks) const;
   void potential_mobility_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
@@ -92,14 +92,11 @@ class CahnHilliardNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
                                 mfem::ElementTransformation& Tr,
                                 const mfem::Array<const mfem::Vector*>& elfun,
                                 const mfem::Array2D<mfem::DenseMatrix*>& elmats);
-  mfem::DenseMatrix gradPsi;
-  mfem::Vector Psi, gradU;
 
   void check_variables_consistency();
 
   // Coefficients at the integration points of the current element (see
   // SlothNLFormIntegrator::eval_coefficient_at_points)
-  using CoefficientAtPoints = typename SlothNLBase::CoefficientAtPoints;
   CoefficientAtPoints lambda_at_points_;    ///< capillary coefficient (block 0)
   CoefficientAtPoints energy_at_points_;    ///< free energy (block 0)
   CoefficientAtPoints mobility_at_points_;  ///< mobility (block 1)

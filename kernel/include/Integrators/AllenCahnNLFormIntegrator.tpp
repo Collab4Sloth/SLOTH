@@ -34,7 +34,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Coefficients/FieldsAtPoints.hpp"
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Coefficients/VariationalEval.hpp"
@@ -157,10 +156,6 @@ void AllenCahnNLFormIntegrator<VARS>::AssembleElementVector(
 
   const mfem::FiniteElement& fe = *el[0];
   const int nd = fe.GetDof();
-  const int dim = fe.GetDim();
-  gradPsi.SetSize(nd, dim);
-  Psi.SetSize(nd);
-  gradU.SetSize(dim);
   for (int blk = 0; blk < num_blocks; ++blk) {
     elvect[blk]->SetSize(nd);
     *elvect[blk] = 0.;
@@ -174,54 +169,17 @@ void AllenCahnNLFormIntegrator<VARS>::AssembleElementVector(
   this->prepare_theta_dofs(Tr, elfun);
 
   // Variational free energy: kappa_b and df/du_b (isotropic), all the derivatives otherwise
-  const double* kappa = nullptr;
-  const double* df_dvar = nullptr;
   if (this->variational_) {
     this->mobility_at_points(fe, Tr, *ir, elfun, false);
     this->variational_at_points(*this->free_energy, num_blocks, this->isotropic_, fe, Tr, *ir,
                                 elfun, this->vaux_gf_, false, this->energy_);
-    if (!this->isotropic_) {
-      this->variational_element_vector(fe, Tr, *ir, elvect);
-      return;
-    }
-    kappa = this->energy_.kappa.HostRead();
-    df_dvar = this->energy_.df_dvar.HostRead();
   } else {
     this->coefficients_at_points(fe, Tr, *ir, elfun, false);
   }
 
-  for (int i = 0; i < ir->GetNPoints(); i++) {
-    const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-    fe.CalcShape(ip, Psi);
-    this->set_int_point(Tr, ip);
-
-    fe.CalcPhysDShape(Tr, gradPsi);
-
-    double weight_coef = ip.weight * Tr.Weight();
-    if (this->isAxisymmetric()) {
-      weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-    }
-
-    for (int blk = 0; blk < num_blocks; ++blk) {
-      const auto b = static_cast<std::size_t>(blk);
-      const double coef_mobi = this->mobility_at_points_[b].value(i);
-      const double lamb =
-          kappa != nullptr ? kappa[i * num_blocks + blk] : this->lambda_at_points_[b].value(i);
-      const double w_prime = df_dvar != nullptr
-                                 ? df_dvar[i * num_blocks + blk]
-                                 : this->energy_at_points_[b].energy_derivative(i, blk);
-
-      // Laplacian : (grad(u), grad(psi)), u = theta u + (1 - theta) u_old (theta-scheme)
-      gradPsi.MultTranspose(this->gradient_term_dofs(elfun, blk), gradU);
-      gradU *= coef_mobi * lamb * weight_coef;
-      gradPsi.AddMult(gradU, *elvect[blk]);
-
-      // (w'(u), psi)
-      double ww = coef_mobi * w_prime;
-      ww *= weight_coef;
-      add(*elvect[blk], ww, Psi, *elvect[blk]);
-    }
-  }
+  // Fields: u_b = theta u_b + (1 - theta) u_b_old in the gradient term (theta-scheme)
+  this->gradient_fields(elfun);
+  this->add_blocks_vector(el, Tr, *ir, this->fields_, this->allen_cahn_term(num_blocks), elvect);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -249,9 +207,6 @@ void AllenCahnNLFormIntegrator<VARS>::AssembleElementGrad(
 
   const mfem::FiniteElement& fe = *el[0];
   const int nd = fe.GetDof();
-  const int dim = fe.GetDim();
-  gradPsi.SetSize(nd, dim);
-  Psi.SetSize(nd);
   for (int blk = 0; blk < num_blocks; ++blk) {
     for (int jblk = 0; jblk < num_blocks; ++jblk) {
       elmats(blk, jblk)->SetSize(nd);
@@ -266,92 +221,47 @@ void AllenCahnNLFormIntegrator<VARS>::AssembleElementGrad(
   }
   this->prepare_theta_dofs(Tr, elfun);
   // Variational free energy: kappa_b, df/du_b and d2f/du_b du_j (isotropic), all the derivatives
-  // otherwise
-  const double* kappa = nullptr;
-  const double* df_dvar = nullptr;
-  const double* d2f_dvar2 = nullptr;
+  // otherwise (no second derivative for an explicit energy)
   if (this->variational_) {
     this->mobility_at_points(fe, Tr, *ir, elfun, true);
     this->variational_at_points(*this->free_energy, num_blocks, this->isotropic_, fe, Tr, *ir,
                                 elfun, this->vaux_gf_, true, this->energy_);
-    if (!this->isotropic_) {
-      this->variational_element_grad(fe, Tr, *ir, elmats);
-      return;
-    }
-    kappa = this->energy_.kappa.HostRead();
-    df_dvar = this->energy_.df_dvar.HostRead();
-    if (this->energy_.with_second_derivatives) d2f_dvar2 = this->energy_.d2f_dvar2.HostRead();
   } else {
     this->coefficients_at_points(fe, Tr, *ir, elfun, true);
   }
-  this->mob_at_ip_.assign(static_cast<std::size_t>(num_blocks), 0.);
-  this->dmob_at_ip_.assign(static_cast<std::size_t>(num_blocks), 0.);
 
-  for (int i = 0; i < ir->GetNPoints(); i++) {
-    const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-    fe.CalcShape(ip, Psi);
-    this->set_int_point(Tr, ip);
+  // Fields: u_b = theta u_b + (1 - theta) u_b_old in the gradient term (theta-scheme)
+  this->gradient_fields(elfun);
+  this->add_blocks_grad(el, Tr, *ir, this->fields_, this->allen_cahn_term(num_blocks), elmats);
+}
 
-    fe.CalcPhysDShape(Tr, gradPsi);
+/**
+ * @brief Allen-Cahn term of the blocks at the integration points of the current element (see
+ * Terms/PhaseFieldTerms.hpp): coefficients and derivatives of the free energy evaluated by
+ * coefficients_at_points or variational_at_points.
+ *
+ * @tparam VARS Template parameter defining the variables used in the integrator.
+ * @param num_blocks Number of blocks
+ */
+template <class VARS>
+AllenCahnTerm AllenCahnNLFormIntegrator<VARS>::allen_cahn_term(const int num_blocks) const {
+  return AllenCahnTerm(this->mobility_at_points_, this->lambda_at_points_, this->energy_at_points_,
+                       this->variational_ ? &this->energy_ : nullptr, num_blocks, this->theta_);
+}
 
-    double weight_coef = ip.weight * Tr.Weight();
-    if (this->isAxisymmetric()) {
-      weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-    }
-
-    for (int b = 0; b < num_blocks; ++b) {
-      const auto ub = static_cast<std::size_t>(b);
-      this->mob_at_ip_[ub] = this->mobility_at_points_[ub].value(i);
-    }
-
-    for (int blk = 0; blk < num_blocks; ++blk) {
-      const auto b = static_cast<std::size_t>(blk);
-      // W'(u) and W''(u) of the block: classic free energy of the block, or derivatives of the
-      // variational free energy (no second derivative for an explicit energy)
-      const bool with_w_second = !this->variational_ || d2f_dvar2 != nullptr;
-      auto w_second = [&](const int jblk) {
-        return d2f_dvar2 != nullptr ? d2f_dvar2[(i * num_blocks + blk) * num_blocks + jblk]
-                                    : this->energy_at_points_[b].second_derivative(i, blk, jblk);
-      };
-      const double w_prime = df_dvar != nullptr
-                                 ? df_dvar[i * num_blocks + blk]
-                                 : this->energy_at_points_[b].energy_derivative(i, blk);
-      // Diagonal block: Laplacian (weight theta of the theta-scheme) + w''(u)
-      const double coef_mobi = this->mob_at_ip_[b];
-      const double lamb =
-          kappa != nullptr ? kappa[i * num_blocks + blk] : this->lambda_at_points_[b].value(i);
-      const double mob_lamb = coef_mobi * lamb * weight_coef * this->theta_;
-      AddMult_a_AAt(mob_lamb, gradPsi, *elmats(blk, blk));
-
-      if (with_w_second) {
-        double fun_val = coef_mobi * w_second(blk);
-        fun_val *= weight_coef;
-        AddMult_a_VVt(fun_val, Psi, *elmats(blk, blk));
-
-        // Off-diagonal blocks: d/du_j (M_b dW_b/du_b) = M_b d2W_b/du_b du_j (mobility and free
-        // energy of the row block blk; the derivative of M_b is added below)
-        for (int jblk = 0; jblk < num_blocks; ++jblk) {
-          if (jblk == blk) continue;
-          double fun_val_off = coef_mobi * w_second(jblk);
-          fun_val_off *= weight_coef;
-          AddMult_a_VVt(fun_val_off, Psi, *elmats(blk, jblk));
-        }
-      }
-
-      // Mobility depending on the unknowns:
-      //   d/du_j (M (lambda grad u . grad psi_i + W' psi_i))
-      //     += dM/du_j psi_j (lambda grad u . grad psi_i + W' psi_i)
-      bool has_derivative = false;
-      for (int j = 0; j < num_blocks; ++j) {
-        const double d = this->mobility_at_points_[b].derivative(i, j);
-        this->dmob_at_ip_[static_cast<std::size_t>(j)] = d;
-        has_derivative = has_derivative || (d != 0.0);
-      }
-      if (has_derivative) {
-        this->add_mobility_derivative(blk, lamb, w_prime, gradPsi, Psi,
-                                      this->gradient_term_dofs(elfun, blk), weight_coef, elmats);
-      }
-    }
+/**
+ * @brief Element dofs of the fields interpolated at the integration points (fields_): the dofs
+ * of the gradient term of each block (see gradient_term_dofs)
+ *
+ * @tparam VARS Template parameter defining the variables used in the integrator.
+ * @param elfun Values of the dofs of the blocks (u)
+ */
+template <class VARS>
+void AllenCahnNLFormIntegrator<VARS>::gradient_fields(
+    const mfem::Array<const mfem::Vector*>& elfun) {
+  this->fields_.resize(static_cast<std::size_t>(elfun.Size()));
+  for (int blk = 0; blk < elfun.Size(); ++blk) {
+    this->fields_[static_cast<std::size_t>(blk)] = &this->gradient_term_dofs(elfun, blk);
   }
 }
 
@@ -442,44 +352,6 @@ const mfem::Vector& AllenCahnNLFormIntegrator<VARS>::gradient_term_dofs(
 }
 
 /**
- * @brief Adds the derivative of the mobility to the Jacobian, from known values at the current
- * point:
- *   d/du_j (M (lambda grad u . grad psi_i + W' psi_i))
- *     += dM/du_j psi_j (lambda grad u . grad psi_i + W' psi_i)
- *
- * @param blk Row block
- * @param lamb Capillary coefficient of the block
- * @param w_prime Derivative W' of the free energy of the block
- * @param gradPsi Physical gradients of the shape functions
- * @param Psi Shape functions
- * @param elfun_blk Values of the dofs of the block
- * @param weight_coef Integration weight
- * @param elmats Element matrices
- * @remark dM/du_j are read in dmob_at_ip_
- */
-template <class VARS>
-void AllenCahnNLFormIntegrator<VARS>::add_mobility_derivative(
-    const int blk, const double lamb, const double w_prime, const mfem::DenseMatrix& gradPsi,
-    const mfem::Vector& Psi, const mfem::Vector& elfun_blk, const double weight_coef,
-    const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
-  const int num_blocks = static_cast<int>(this->nb_blk_);
-
-  // g_i = lambda grad u . grad psi_i + W' psi_i
-  this->grad_u_mob_.SetSize(gradPsi.Width());
-  this->g_mob_.SetSize(gradPsi.Height());
-  gradPsi.MultTranspose(elfun_blk, this->grad_u_mob_);
-  gradPsi.Mult(this->grad_u_mob_, this->g_mob_);
-  this->g_mob_ *= lamb;
-  this->g_mob_.Add(w_prime, Psi);
-
-  for (int j = 0; j < num_blocks; ++j) {
-    const double d = this->dmob_at_ip_[static_cast<std::size_t>(j)];
-    if (d == 0.0) continue;
-    AddMult_a_VWt(d * weight_coef, this->g_mob_, Psi, *elmats(blk, j));
-  }
-}
-
-/**
  * @brief Evaluates the coefficients of each block at all the integration points of the element
  * (blocks with the same finite element).
  *
@@ -542,113 +414,5 @@ void AllenCahnNLFormIntegrator<VARS>::mobility_at_points(
   for (int blk = 0; blk < num_blocks; ++blk) {
     this->eval_coefficient_at_points(mobility[blk], blk, outputs, fe, Tr, ir, elfun, this->vaux_gf_,
                                      this->mobility_at_points_[static_cast<std::size_t>(blk)]);
-  }
-}
-
-/**
- * @brief Integration weight at the point ip (the integration point of Tr is set to ip)
- *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- */
-template <class VARS>
-double AllenCahnNLFormIntegrator<VARS>::integration_weight(mfem::ElementTransformation& Tr,
-                                                           const mfem::IntegrationPoint& ip) {
-  this->set_int_point(Tr, ip);
-  double weight = ip.weight * Tr.Weight();
-  if (this->isAxisymmetric()) {
-    weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
-  }
-  return weight;
-}
-
-/**
- * @brief Element residual with a variational free energy which is not isotropic, from the
- * mobility and the derivatives of f at the points (mobility_at_points,
- * variational_energy_at_points):
- *   R_b(psi) = int M_b (df/du_b psi + df/d(grad u_b) . grad psi).
- *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- */
-template <class VARS>
-void AllenCahnNLFormIntegrator<VARS>::variational_element_vector(
-    const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-    const mfem::Array<mfem::Vector*>& elvect) {
-  const int num_blocks = elvect.Size();
-  const int nd = fe.GetDof();
-  const int sdim = Tr.GetSpaceDim();
-  this->Psi.SetSize(nd);
-  this->gradPsi.SetSize(nd, sdim);
-
-  for (int q = 0; q < ir.GetNPoints(); q++) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    fe.CalcShape(ip, this->Psi);
-    const double weight = this->integration_weight(Tr, ip);
-    fe.CalcPhysDShape(Tr, this->gradPsi);
-
-    for (int blk = 0; blk < num_blocks; ++blk) {
-      const double a = this->mobility_at_points_[static_cast<std::size_t>(blk)].value(q) * weight;
-      this->add_variational_vector(this->energy_, q, blk, a, this->Psi, this->gradPsi,
-                                   *elvect[blk]);
-    }
-  }
-}
-
-/**
- * @brief Element Jacobian with a variational free energy which is not isotropic: block (b, j),
- * derivative of R_b with respect to the dofs of the block j (shape functions psi, psi_j):
- *   int M_b (d2f/du_b du_j psi psi_j + (d2f/du_b d(grad u_j) . grad psi_j) psi
- *            + (d2f/d(grad u_b) du_j . grad psi) psi_j
- *            + grad psi . d2f/d(grad u_b) d(grad u_j) grad psi_j)
- *   + int dM_b/du_j psi_j (df/du_b psi + df/d(grad u_b) . grad psi).
- * The terms of the free energy are not added for an explicit energy.
- *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- */
-template <class VARS>
-void AllenCahnNLFormIntegrator<VARS>::variational_element_grad(
-    const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-    const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
-  const int nb = elmats.NumRows();
-  const int nd = fe.GetDof();
-  const int sdim = Tr.GetSpaceDim();
-  const int ng = nb * sdim;  // components of the gradients of the blocks
-  auto& energy = this->energy_;
-  this->Psi.SetSize(nd);
-  this->gradPsi.SetSize(nd, sdim);
-  energy.flux.SetSize(sdim);
-  this->residual_integrand_.resize(static_cast<std::size_t>(nb));
-  const double* df_dvar = energy.df_dvar.HostRead();
-  const double* df_dgrad = energy.df_dgrad.HostRead();
-
-  for (int q = 0; q < ir.GetNPoints(); q++) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    fe.CalcShape(ip, this->Psi);
-    const double weight = this->integration_weight(Tr, ip);
-    fe.CalcPhysDShape(Tr, this->gradPsi);
-
-    for (int b = 0; b < nb; ++b) {
-      const CoefficientAtPoints& mob = this->mobility_at_points_[static_cast<std::size_t>(b)];
-      const double a = mob.value(q) * weight;
-
-      // Second derivatives of the free energy
-      for (int j = 0; j < nb && energy.with_second_derivatives; ++j) {
-        this->add_variational_grad(energy, q, b, j, a, this->Psi, this->gradPsi, *elmats(b, j));
-      }
-
-      // Mobility depending on the blocks: dM_b/du_j psi_j (df/du_b psi + df/d(grad u_b) . grad psi)
-      bool has_derivative = false;
-      for (int j = 0; j < nb && !has_derivative; ++j) has_derivative = mob.derivative(q, j) != 0.0;
-      if (!has_derivative) continue;
-      mfem::Vector& g = this->residual_integrand_[static_cast<std::size_t>(b)];
-      g.SetSize(nd);
-      for (int k = 0; k < sdim; ++k) energy.flux(k) = df_dgrad[q * ng + b * sdim + k];
-      this->gradPsi.Mult(energy.flux, g);
-      g.Add(df_dvar[q * nb + b], this->Psi);
-      for (int j = 0; j < nb; ++j) {
-        const double d = mob.derivative(q, j);
-        if (d == 0.0) continue;
-        mfem::AddMult_a_VWt(d * weight, g, this->Psi, *elmats(b, j));
-      }
-    }
   }
 }

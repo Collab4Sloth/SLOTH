@@ -65,8 +65,6 @@ class RelaxationTimeNLFormIntegrator : public TimeNLFormIntegrator<VARS> {
     mfem::Vector F, dtau_du, dtau_dgrad;
   };
   VariationalTau tau_;
-  mfem::DenseMatrix gradPsi_j_;
-  mfem::Vector shape_j_, row_j_;
 
   void variational_tau_at_points(const Coefficient& tau,
                                  const mfem::Array<const mfem::FiniteElement*>& el,
@@ -80,11 +78,7 @@ class RelaxationTimeNLFormIntegrator : public TimeNLFormIntegrator<VARS> {
                         mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
                         const mfem::Array<const mfem::Vector*>& elfun,
                         const bool jacobian) override;
-  double a_value(const int i) const override;
-  double a_derivative(const int i, const int jblk) const override;
-  void add_a_jacobian(const int blk, const int i, const mfem::Array<const mfem::FiniteElement*>& el,
-                      mfem::ElementTransformation& Tr, const double factor, const mfem::Vector& psi,
-                      const mfem::Array2D<mfem::DenseMatrix*>& elmats) override;
+  TimeDerivativeTerm time_term(const int blk) const override;
 
  public:
   RelaxationTimeNLFormIntegrator(Geometry geometry, const double time_step,

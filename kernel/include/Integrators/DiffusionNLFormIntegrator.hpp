@@ -34,6 +34,7 @@
 
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/DiffusionTerms.hpp"
 #include "Parameters/Parameter.hpp"
 #include "Parameters/Parameters.hpp"
 #include "Utils/Utils.hpp"
@@ -52,9 +53,7 @@ class DiffusionNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
 
   /// Diffusion coefficient at the integration points of the current element (see
   /// SlothNLFormIntegrator::eval_coefficient_at_points)
-  typename SlothNLBase::CoefficientAtPoints diffusion_at_points_;
-  mfem::DenseMatrix gradPsi;
-  mfem::Vector Psi, gradU;
+  CoefficientAtPoints diffusion_at_points_;
 
   // Theta-scheme (theta != 1): dofs of theta u + (1 - theta) u_old on the current element for
   // the current block, used in the diffusion term

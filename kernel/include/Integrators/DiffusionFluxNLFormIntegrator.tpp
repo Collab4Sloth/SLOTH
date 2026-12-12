@@ -32,7 +32,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothGridFunction.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
@@ -152,19 +151,9 @@ void DiffusionFluxNLFormIntegrator<VARS>::AssembleElementVector(
   }
 
   int blk = 0;
-  int nd = el[blk]->GetDof();
-  int dim = el[blk]->GetDim();
-  gradPsi.SetSize(nd, dim);
-  Psi.SetSize(nd);
-  int nElement = Tr.ElementNo;
-
-  this->Flux_.SetSize(dim);
-
-  elvect[blk]->SetSize(nd);
+  const int nElement = Tr.ElementNo;
+  elvect[blk]->SetSize(el[blk]->GetDof());
   *elvect[blk] = 0.;
-
-  mfem::Vector grad_uold;
-  grad_uold.SetSize(dim);
 
   const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
 
@@ -172,31 +161,14 @@ void DiffusionFluxNLFormIntegrator<VARS>::AssembleElementVector(
   this->eval_coefficient_at_points(stab_diffusion[blk], blk, SlothNLBase::CoefValue, *el[blk], Tr,
                                    *ir, elfun, this->vaux_gf_, this->diffusion_at_points_);
 
-  // Loop over integration points
-  for (int i = 0; i < ir->GetNPoints(); i++) {
-    const mfem::IntegrationPoint& ip = ir->IntPoint(i);
+  // Flux of the child classes at the points
+  this->extra_flux_at_points(*el[blk], Tr, *ir);
 
-    el[blk]->CalcShape(ip, Psi);
-    this->set_int_point(Tr, ip);
-
-    // Stabilization contribution : D_stab * (Grad u - Grad un)
-    el[blk]->CalcPhysDShape(Tr, this->gradPsi);
-    this->gradPsi.MultTranspose(*elfun[blk], this->Flux_);
-    this->sloth_u_old_[blk].GetGradient(Tr, this->gradPsi, grad_uold);
-
-    this->Flux_.Add(-1, grad_uold);
-    this->Flux_ *= this->diffusion_at_points_.value(i);
-
-    // Diffusion flux (see child classes)
-    this->add_diffusion_flux(Tr, nElement, ip, dim);
-    double weight_coef = ip.weight * Tr.Weight();
-    if (this->isAxisymmetric()) {
-      weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-    }
-    this->Flux_ *= weight_coef;
-
-    this->gradPsi.AddMult(this->Flux_, *elvect[blk], 1.0);
-  }
+  // Fields: 0 u, 1 u_old
+  this->sloth_u_old_[blk].GetElementDofValues(nElement, this->uold_dofs_);
+  this->add_element_vector(*el[blk], Tr, *ir, {elfun[blk], &this->uold_dofs_},
+                           StabilizedFluxTerm{{this->diffusion_at_points_, blk}, this->extra_flux_},
+                           *elvect[blk]);
 }
 
 /**
@@ -226,18 +198,8 @@ void DiffusionFluxNLFormIntegrator<VARS>::AssembleElementGrad(
     this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
   }
   int blk = 0;
-  int nd = el[blk]->GetDof();
-  int dim = el[blk]->GetDim();
-
-  Psi.SetSize(nd);
-  gradPsi.SetSize(nd, dim);
-
-  elmat(blk, blk)->SetSize(nd);
+  elmat(blk, blk)->SetSize(el[blk]->GetDof());
   *elmat(blk, blk) = 0.0;
-  mfem::Vector vec;
-  vec.SetSize(nd);
-  vec = 0.0;
-  mfem::Vector grad_u(dim), grad_uold(dim);
 
   const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
 
@@ -246,30 +208,38 @@ void DiffusionFluxNLFormIntegrator<VARS>::AssembleElementGrad(
       stab_diffusion[blk], blk, SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative, *el[blk],
       Tr, *ir, elfun, this->vaux_gf_, this->diffusion_at_points_);
 
-  for (int i = 0; i < ir->GetNPoints(); i++) {
-    const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-    el[blk]->CalcShape(ip, Psi);
+  // d/du_j (D(u) (grad u - grad u_old) . grad psi_i)
+  //   = D grad psi_j . grad psi_i + D'(u) psi_j (grad u - grad u_old) . grad psi_i
+  // Fields: 0 u, 1 u_old
+  this->sloth_u_old_[blk].GetElementDofValues(Tr.ElementNo, this->uold_dofs_);
+  this->add_element_grad(*el[blk], *el[blk], Tr, *ir, {elfun[blk], &this->uold_dofs_},
+                         StabilizedFluxTerm{{this->diffusion_at_points_, blk}, this->extra_flux_},
+                         *elmat(blk, blk));
+}
 
+/**
+ * @brief Flux of the child classes (see add_diffusion_flux) at the integration points of the
+ * element, gradPsi holding the physical gradients of the shape functions at the current point.
+ *
+ * @tparam VARS Template parameter defining the variables used in the integrator.
+ */
+template <class VARS>
+void DiffusionFluxNLFormIntegrator<VARS>::extra_flux_at_points(const mfem::FiniteElement& fe,
+                                                               mfem::ElementTransformation& Tr,
+                                                               const mfem::IntegrationRule& ir) {
+  const int dim = fe.GetDim();
+  const int nip = ir.GetNPoints();
+  this->extra_flux_.assign(static_cast<std::size_t>(nip * dim), 0.);
+  this->gradPsi.SetSize(fe.GetDof(), dim);
+  for (int q = 0; q < nip; ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
     this->set_int_point(Tr, ip);
-
-    double weight_coef = ip.weight * Tr.Weight();
-    if (this->isAxisymmetric()) {
-      weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-    }
-
-    const double coeff_diffu = this->diffusion_at_points_.value(i) * weight_coef;
-    el[blk]->CalcPhysDShape(Tr, gradPsi);
-    AddMult_a_AAt(coeff_diffu, gradPsi, *elmat(blk, blk));
-
-    // d/du_j (D(u) (grad u - grad u_old) . grad psi_i)
-    //   = D grad psi_j . grad psi_i + D'(u) psi_j (grad u - grad u_old) . grad psi_i
-    const double dcoeff_diffu = this->diffusion_at_points_.derivative(i, blk) * weight_coef;
-    if (dcoeff_diffu != 0.0) {
-      gradPsi.MultTranspose(*elfun[blk], grad_u);
-      this->sloth_u_old_[blk].GetGradient(Tr, gradPsi, grad_uold);
-      grad_u -= grad_uold;
-      gradPsi.Mult(grad_u, vec);  // vec_i = (grad u - grad u_old) . grad psi_i
-      AddMult_a_VWt(dcoeff_diffu, vec, Psi, *elmat(blk, blk));
+    fe.CalcPhysDShape(Tr, this->gradPsi);
+    this->Flux_.SetSize(dim);
+    this->Flux_ = 0.;
+    this->add_diffusion_flux(Tr, Tr.ElementNo, ip, dim);
+    for (int d = 0; d < dim; ++d) {
+      this->extra_flux_[static_cast<std::size_t>(q * dim + d)] = this->Flux_(d);
     }
   }
 }

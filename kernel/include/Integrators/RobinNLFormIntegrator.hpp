@@ -34,6 +34,7 @@
 
 #include "Integrators/SlothGridFunction.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/BoundaryTerms.hpp"
 #include "Options/Options.hpp"
 #include "Parameters/Parameters.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
@@ -50,12 +51,9 @@ class RobinNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   /// Base class of the nonlinear integrators of SLOTH
   using SlothNLBase = SlothNLFormIntegrator<VARS>;
 
-  mfem::DenseMatrix gradPsi;
-  mfem::Vector Psi;
-
   /// Coefficients a and b at the integration points of the current boundary element (see
   /// SlothNLFormIntegrator::eval_coefficient_at_points)
-  typename SlothNLBase::CoefficientAtPoints robin_a_at_points_, robin_b_at_points_;
+  CoefficientAtPoints robin_a_at_points_, robin_b_at_points_;
 
  protected:
   std::vector<mfem::ParGridFunction> vaux_gf_;

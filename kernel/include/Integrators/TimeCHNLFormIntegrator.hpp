@@ -33,6 +33,7 @@
 
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/TimeTerms.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Parameters/Parameters.hpp"
 #include "Utils/Utils.hpp"
@@ -52,9 +53,7 @@ class TimeCHNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
 
   /// Coefficient A at the integration points of the current element, at the end of the step
   /// (see SlothNLFormIntegrator::eval_coefficient_at_points)
-  typename SlothNLBase::CoefficientAtPoints a_at_points_;
-  mfem::DenseMatrix gradPsi;
-  mfem::Vector Psi, gradU;
+  CoefficientAtPoints a_at_points_;
 
  protected:
   std::vector<mfem::ParGridFunction> vaux_gf_;

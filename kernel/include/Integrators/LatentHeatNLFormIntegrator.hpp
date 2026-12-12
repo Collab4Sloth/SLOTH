@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <list>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -36,6 +37,7 @@
 
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/HeatTerms.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Parameters/Parameter.hpp"
 #include "Parameters/Parameters.hpp"
@@ -64,15 +66,21 @@ class LatentHeatNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   /// Expected coefficients of the linear form L dphi/dt
   std::list<GlossaryType> expected_linear_list_{GlossaryType::LatentHeat};
   bool linear_ = false;  ///< linear form L dphi/dt (LatentHeat coefficient given)
-  mfem::Vector shape_j_;
-  mfem::DenseMatrix gradPsi;
-  mfem::Vector Psi, gradU;
 
   /// Mobility at the integration points of the current element (see
   /// SlothNLFormIntegrator::eval_coefficient_at_points)
-  typename SlothNLBase::CoefficientAtPoints mobility_at_points_;
+  CoefficientAtPoints mobility_at_points_;
   /// Latent heat L at the integration points of the current element (linear form)
-  typename SlothNLBase::CoefficientAtPoints latent_at_points_;
+  CoefficientAtPoints latent_at_points_;
+  /// dphi/dt (linear form) or dissipative heat (dissipative form) at the integration points of
+  /// the current element (see aux_quantities_at_points)
+  std::vector<double> dphi_dt_, heat_;
+  mfem::Vector shape_;  ///< work vector: shape functions at a point
+
+  void aux_quantities_at_points(
+      const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+      const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun,
+      const std::optional<typename SlothNLBase::ElementValues>& prepared);
 
  protected:
   Coefficients mobility;

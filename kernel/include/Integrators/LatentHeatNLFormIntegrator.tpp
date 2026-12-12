@@ -33,7 +33,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Parameters/Parameter.hpp"
@@ -178,14 +177,7 @@ void LatentHeatNLFormIntegrator<VARS>::AssembleElementVector(
     this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
   }
   for (int blk = 0; blk < num_blocks; ++blk) {
-    // Catch_Time_Section("LatentHeatNLFormIntegrator:AssembleElementVector");
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-    gradU.SetSize(dim);
-    // elvect.SetSize(nd);
-    elvect[blk]->SetSize(nd);
+    elvect[blk]->SetSize(el[blk]->GetDof());
     *elvect[blk] = 0.;
 
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
@@ -197,28 +189,11 @@ void LatentHeatNLFormIntegrator<VARS>::AssembleElementVector(
       this->eval_coefficient_at_points(mobility[blk], blk, SlothNLBase::CoefValue, *el[blk], Tr,
                                        *ir, elfun, this->vaux_gf_, this->mobility_at_points_);
     }
-    // elvect = 0.0;
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);  //
-      this->set_int_point(Tr, ip);
-
-      const std::span<const double> aux =
-          prepared ? prepared->aux_at(static_cast<std::size_t>(i))
-                   : this->values_at_ip(*ir, i, Psi, elfun, this->vaux_gf_, Tr).aux;
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      // Source term on the right-hand side: - source in the residual
-      const double source =
-          this->linear_
-              ? this->latent_at_points_.value(i) * this->phase_field_time_derivative(aux)
-              : -this->get_latent_heat_at_ip(this->mobility_at_points_.value(i), aux);
-      add(*elvect[blk], -source * weight_coef, Psi, *elvect[blk]);
-    }
+    // Source term on the right-hand side: - source in the residual
+    this->aux_quantities_at_points(*el[blk], Tr, *ir, elfun, prepared);
+    const LatentHeatTerm term{
+        this->linear_, {this->latent_at_points_, blk}, {this->dphi_dt_}, {this->heat_}};
+    this->add_element_vector(*el[blk], Tr, *ir, *elfun[blk], term, *elvect[blk]);
   }
 }
 
@@ -260,35 +235,46 @@ void LatentHeatNLFormIntegrator<VARS>::AssembleElementGrad(
     this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
   }
   for (int blk = 0; blk < num_blocks; ++blk) {
-    Psi.SetSize(el[blk]->GetDof());
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     this->eval_coefficient_at_points(
         latent_heat[blk], blk, SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative, *el[blk],
         Tr, *ir, elfun, this->vaux_gf_, this->latent_at_points_);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-      const std::span<const double> aux =
-          prepared ? prepared->aux_at(static_cast<std::size_t>(i))
-                   : this->values_at_ip(*ir, i, Psi, elfun, this->vaux_gf_, Tr).aux;
+    // - dL/du_j dphi/dt
+    this->aux_quantities_at_points(*el[blk], Tr, *ir, elfun, prepared);
+    const LatentHeatTerm term{
+        this->linear_, {this->latent_at_points_, blk}, {this->dphi_dt_}, {this->heat_}};
+    this->add_row_grad(blk, el, Tr, *ir, *elfun[blk], term, elmats);
+  }
+}
 
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      const double dphi_dt = this->phase_field_time_derivative(aux);
-      for (int jblk = 0; jblk < num_blocks; ++jblk) {
-        const double d = -this->latent_at_points_.derivative(i, jblk) * dphi_dt * weight_coef;
-        if (d == 0.0) continue;
-        if (jblk == blk) {
-          AddMult_a_VVt(d, Psi, *elmats(blk, blk));
-        } else {
-          shape_j_.SetSize(el[jblk]->GetDof());
-          el[jblk]->CalcShape(ip, shape_j_);
-          AddMult_a_VWt(d, Psi, shape_j_, *elmats(blk, jblk));
-        }
-      }
+/**
+ * @brief dphi/dt (linear form) or dissipative heat (dissipative form, mobility evaluated before)
+ * at the integration points of the element, from the auxiliary fields prepared on the mesh or
+ * evaluated at the points (see values_at_ip).
+ *
+ * @tparam VARS Template parameter defining the variables used in the integrator.
+ */
+template <class VARS>
+void LatentHeatNLFormIntegrator<VARS>::aux_quantities_at_points(
+    const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun,
+    const std::optional<typename SlothNLBase::ElementValues>& prepared) {
+  const auto nip = static_cast<std::size_t>(ir.GetNPoints());
+  this->dphi_dt_.assign(this->linear_ ? nip : 0, 0.);
+  this->heat_.assign(this->linear_ ? 0 : nip, 0.);
+  this->shape_.SetSize(fe.GetDof());
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    fe.CalcShape(ip, this->shape_);
+    this->set_int_point(Tr, ip);
+    const std::span<const double> aux =
+        prepared ? prepared->aux_at(static_cast<std::size_t>(q))
+                 : this->values_at_ip(ir, q, this->shape_, elfun, this->vaux_gf_, Tr).aux;
+    const auto uq = static_cast<std::size_t>(q);
+    if (this->linear_) {
+      this->dphi_dt_[uq] = this->phase_field_time_derivative(aux);
+    } else {
+      this->heat_[uq] = this->get_latent_heat_at_ip(this->mobility_at_points_.value(q), aux);
     }
   }
 }

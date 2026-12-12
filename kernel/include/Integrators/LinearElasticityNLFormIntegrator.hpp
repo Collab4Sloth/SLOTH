@@ -29,6 +29,7 @@
 
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/ElasticityTerms.hpp"
 #include "Parameters/Parameters.hpp"
 #include "Utils/Utils.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
@@ -60,13 +61,14 @@ class LinearElasticityNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
  private:
   std::list<GlossaryType> expected_list_{GlossaryType::LameFirstParameter,
                                          GlossaryType::ShearModulus};
-  mfem::DenseMatrix gradPsi_;  ///< physical gradients of the shape functions (nd x dim)
-  mfem::DenseMatrix gradU_;    ///< displacement gradient, gradU_(i, j) = d_j u_i
-  mfem::DenseMatrix sigma_;    ///< Cauchy stress
-  mfem::Vector Psi_;
-  mfem::Vector col_i_, col_k_;
 
   void check_blocks(const int nb_blocks, const int dim) const;
+  /// Lame parameters at the integration points of the current element (see lame_at_points)
+  std::vector<double> lambda_at_points_, mu_at_points_;
+  mfem::Vector shape_;  ///< work vector: shape functions at a point
+  void lame_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+                      const mfem::IntegrationRule& ir,
+                      const mfem::Array<const mfem::Vector*>& elfun);
 
  protected:
   Coefficients lambda_;

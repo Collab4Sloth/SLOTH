@@ -36,6 +36,7 @@
 
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/HeatTerms.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Parameters/Parameter.hpp"
 #include "Parameters/Parameters.hpp"
@@ -55,14 +56,13 @@ class MeltingBaseNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   using SlothNLBase = SlothNLFormIntegrator<VARS>;
 
   std::list<GlossaryType> expected_list_{GlossaryType::Mobility, GlossaryType::PhaseFieldPotential};
-  mfem::DenseMatrix gradPsi;
-  mfem::Vector Psi, gradU;
 
   /// Mobility, interpolation potential and phase change at the integration points of the current
   /// element (see SlothNLFormIntegrator::eval_coefficient_at_points)
-  typename SlothNLBase::CoefficientAtPoints mobility_at_points_;
-  typename SlothNLBase::CoefficientAtPoints potential_at_points_;
-  typename SlothNLBase::CoefficientAtPoints phase_change_at_points_;
+  CoefficientAtPoints mobility_at_points_;
+  CoefficientAtPoints potential_at_points_;
+  CoefficientAtPoints phase_change_at_points_;
+  MeltingTerm melting_term(const int blk) const;
 
  protected:
   Coefficients mobility;

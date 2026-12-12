@@ -32,7 +32,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
@@ -219,62 +218,68 @@ template <class VARS>
 void AdvectionNLFormIntegrator<VARS>::prepare_element(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr) {
   const int nb = el.Size();
-  this->shape_.resize(nb);
-  this->u_old_dofs_.resize(nb);
-  this->u_values_.assign(2 * nb, 0.0);
+  this->shape_.resize(static_cast<std::size_t>(nb));
+  this->u_old_dofs_.resize(static_cast<std::size_t>(nb));
+  this->u_values_.assign(static_cast<std::size_t>(2 * nb), 0.0);
   this->aux_values_.assign(this->vaux_gf_.size(), 0.0);
   this->v_.SetSize(this->sdim_);
-
   for (int b = 0; b < nb; ++b) {
-    this->shape_[b].SetSize(el[b]->GetDof());
+    this->shape_[static_cast<std::size_t>(b)].SetSize(el[b]->GetDof());
     this->u_old_[b].GetElementDofValues(Tr.ElementNo, this->u_old_dofs_[b]);
   }
 }
 
 /**
- * @brief Evaluate the shape functions, the unknowns and (if needed by compute_velocity, with_aux)
- * the auxiliary fields at ip.
- *
- * @return The quadrature weight (including the axisymmetric factor if needed).
+ * @brief Fields interpolated at the points: u_b, then u_old_b ({u, u_old} layout of the
+ * coefficients; u_old for the theta-scheme)
  */
 template <class VARS>
-double AdvectionNLFormIntegrator<VARS>::evaluate_at_ip(
-    const mfem::Array<const mfem::FiniteElement*>& el,
-    const mfem::Array<const mfem::Vector*>& elfun, mfem::ElementTransformation& Tr,
-    const mfem::IntegrationPoint& ip, const bool with_aux) {
-  this->set_int_point(Tr, ip);
-
-  const int nb = el.Size();
-  for (int b = 0; b < nb; ++b) {
-    el[b]->CalcShape(ip, this->shape_[b]);
-    this->u_values_[b] = (*elfun[b]) * this->shape_[b];
-    this->u_values_[b + nb] = this->u_old_dofs_[b] * this->shape_[b];
-  }
-
-  if (with_aux && this->needs_aux_) {
-    for (std::size_t k = 0; k < this->vaux_gf_.size(); ++k) {
-      this->aux_values_[k] = this->vaux_gf_[k].GetValue(Tr, ip);
-    }
-  }
-
-  double weight = ip.weight * Tr.Weight();
-  if (this->isAxisymmetric()) {
-    weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
-  }
-  return weight;
+void AdvectionNLFormIntegrator<VARS>::set_fields(const mfem::Array<const mfem::Vector*>& elfun) {
+  const int nb = elfun.Size();
+  this->fields_.clear();
+  for (int b = 0; b < nb; ++b) this->fields_.push_back(elfun[b]);
+  for (int b = 0; b < nb; ++b) this->fields_.push_back(&this->u_old_dofs_[b]);
 }
 
 /**
- * @brief adv_ = v . grad(psi_r) for the row-block finite element.
+ * @brief Velocity of each advected block evaluated point by point at the integration points of
+ * the element, when the blocks have different finite elements (see velocity_at_points), from
+ * {u, u_old} and the auxiliary fields at the points.
  */
 template <class VARS>
-void AdvectionNLFormIntegrator<VARS>::compute_advection_shape(const mfem::FiniteElement& fe,
-                                                              mfem::ElementTransformation& Tr) {
-  this->dshape_.SetSize(fe.GetDof(), this->sdim_);
-  this->adv_.SetSize(fe.GetDof());
-  fe.CalcPhysDShape(Tr, this->dshape_);
-  this->dshape_.Mult(this->v_, this->adv_);
+void AdvectionNLFormIntegrator<VARS>::velocity_by_point(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun) {
+  const int nb = el.Size();
+  const int nip = ir.GetNPoints();
+  this->velocity_at_points_.resize(this->nb_blk_);
+  for (unsigned int b = 0; b < this->nb_blk_; ++b) {
+    if (this->velocity_[b].active()) this->velocity_at_points_[b].SetSize(this->sdim_, nip);
+  }
+  const std::span<const double> u(this->u_values_);
+  const std::span<const double> aux(this->aux_values_);
+  for (int q = 0; q < nip; ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    this->set_int_point(Tr, ip);
+    for (int b = 0; b < nb; ++b) {
+      mfem::Vector& shape = this->shape_[static_cast<std::size_t>(b)];
+      el[b]->CalcShape(ip, shape);
+      this->u_values_[static_cast<std::size_t>(b)] = (*elfun[b]) * shape;
+      this->u_values_[static_cast<std::size_t>(b + nb)] = this->u_old_dofs_[b] * shape;
+    }
+    if (this->needs_aux_) {
+      for (std::size_t k = 0; k < this->vaux_gf_.size(); ++k) {
+        this->aux_values_[k] = this->vaux_gf_[k].GetValue(Tr, ip);
+      }
+    }
+    for (unsigned int b = 0; b < this->nb_blk_; ++b) {
+      if (!this->velocity_[b].active()) continue;
+      this->compute_velocity(static_cast<int>(b), Tr, u, aux, this->v_);
+      this->velocity_at_points_[b].SetCol(q, this->v_);
+    }
+  }
 }
+
 
 /**
  * @brief Assemble the element-level residual: R_r = - ( u_c v, grad(psi_r) ), with
@@ -293,30 +298,17 @@ void AdvectionNLFormIntegrator<VARS>::AssembleElementVector(
     *elvect[b] = 0.0;
   }
 
-  const std::span<const double> u(this->u_values_);
-  const std::span<const double> aux(this->aux_values_);
   const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
 
-  const bool by_element = this->velocity_at_points(el, Tr, ir, elfun);
+  if (!this->velocity_at_points(el, Tr, ir, elfun)) this->velocity_by_point(el, Tr, ir, elfun);
+  this->set_fields(elfun);
 
-  for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip, !by_element);
-
-    for (const auto& term : this->terms_) {
-      if (by_element) {
-        this->velocity_at_points_[static_cast<std::size_t>(term.vel)].GetColumn(q, this->v_);
-      } else {
-        this->compute_velocity(term.vel, Tr, u, aux, this->v_);
-      }
-      this->compute_advection_shape(*el[term.row], Tr);
-      // Advected unknown: theta u + (1 - theta) u_old (theta-scheme)
-      const auto var = static_cast<std::size_t>(term.var);
-      const double u_old = this->u_values_[var + static_cast<std::size_t>(nb)];
-      const double u_adv = this->theta_ * this->u_values_[var] + (1. - this->theta_) * u_old;
-      elvect[term.row]->Add(-weight * u_adv, this->adv_);
-    }
-  }
+  // Row r: - (u_adv v . grad(psi_r)), advected unknown u_adv = theta u + (1 - theta) u_old
+  // (theta-scheme)
+  this->add_blocks_vector(el, Tr, ir, this->fields_,
+                          AdvectionFluxTerm{this->terms_, this->velocity_at_points_, nb,
+                                            this->theta_},
+                          elvect);
 }
 
 /**
@@ -341,26 +333,14 @@ void AdvectionNLFormIntegrator<VARS>::AssembleElementGrad(
     }
   }
 
-  const std::span<const double> u(this->u_values_);
-  const std::span<const double> aux(this->aux_values_);
   const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
 
-  const bool by_element = this->velocity_at_points(el, Tr, ir, elfun);
+  if (!this->velocity_at_points(el, Tr, ir, elfun)) this->velocity_by_point(el, Tr, ir, elfun);
+  this->set_fields(elfun);
 
-  for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip, !by_element);
-
-    for (const auto& term : this->terms_) {
-      if (by_element) {
-        this->velocity_at_points_[static_cast<std::size_t>(term.vel)].GetColumn(q, this->v_);
-      } else {
-        this->compute_velocity(term.vel, Tr, u, aux, this->v_);
-      }
-      this->compute_advection_shape(*el[term.row], Tr);
-      // Weight theta of the theta-scheme
-      mfem::AddMult_a_VWt(-weight * this->theta_, this->adv_, this->shape_[term.var],
-                          *elmats(term.row, term.var));
-    }
-  }
+  // Block (r, c): - theta (v . grad(psi_r), phi_c) (weight theta of the theta-scheme)
+  this->add_blocks_grad(el, Tr, ir, this->fields_,
+                        AdvectionFluxTerm{this->terms_, this->velocity_at_points_, nb,
+                                          this->theta_},
+                        elmats);
 }

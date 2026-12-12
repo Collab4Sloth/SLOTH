@@ -293,6 +293,438 @@ std::span<const double> SlothNLFormIntegrator<VARS>::get_physical_point() {
 }
 
 //////////////////////////////////////////////////////////////////////////////
+// Assembly from the description of a term at an integration point
+//////////////////////////////////////////////////////////////////////////////
+
+/**
+ * @brief Weight of an integration point: ip.weight |J|, times the axisymmetric factor if any.
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @param Tr Element transformation (integration point already set).
+ * @param ip Integration point.
+ * @return Weight of the integration point.
+ */
+template <class VARS>
+double SlothNLFormIntegrator<VARS>::point_weight(mfem::ElementTransformation& Tr,
+                                                 const mfem::IntegrationPoint& ip) {
+  double w = ip.weight * Tr.Weight();
+  if (this->isAxisymmetric()) {
+    w *= AxiCylindricalCoefficient().Eval(Tr, ip);
+  }
+  return w;
+}
+
+/**
+ * @brief Values and physical gradients at the current integration point of fields given by their
+ * element dofs (shape functions and their gradients already computed in pt_shape_, pt_dshape_).
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @param fields Element dofs of the fields (same finite element as pt_shape_).
+ * @param dim Space dimension.
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::interpolate_fields(std::span<const mfem::Vector* const> fields,
+                                                     const int dim) {
+  const int n = static_cast<int>(fields.size());
+  this->pt_values_.SetSize(n);
+  this->pt_grad_.SetSize(this->point_gradients_ ? n * dim : 0);
+  int k = 0;
+  for (const mfem::Vector* dofs : fields) {
+    MFEM_ASSERT(dofs->Size() == this->pt_shape_.Size(),
+                "Interpolated field and finite element with different numbers of dofs");
+    this->pt_values_(k) = this->pt_shape_ * (*dofs);
+    if (this->point_gradients_) {
+      mfem::Vector grad(this->pt_grad_.GetData() + k * dim, dim);
+      this->pt_dshape_.MultTranspose(*dofs, grad);
+    }
+    ++k;
+  }
+}
+
+/**
+ * @brief Add to an element vector the residual of a term described at the integration points.
+ *
+ * At each point, the fields given by their element dofs and their physical gradients are
+ * interpolated and passed to term.residual(QuadraturePoint, WeakForm&), which gives the factors
+ * R.psi and R.grad_psi of the test function and of its gradient. Then
+ * elvect += w (R.psi psi + R.grad_psi . grad(psi)).
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @tparam Term Term with a method residual(const QuadraturePoint&, WeakForm&).
+ * @param fe Finite element.
+ * @param Tr Element transformation.
+ * @param ir Integration rule.
+ * @param fields Element dofs of the interpolated fields (on fe).
+ * @param term Description of the term at an integration point.
+ * @param elvect Element vector (sized by the caller).
+ */
+template <class VARS>
+template <class Term>
+void SlothNLFormIntegrator<VARS>::add_element_vector(
+    const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+    std::initializer_list<const mfem::Vector*> fields, Term&& term, mfem::Vector& elvect) {
+  const int nd = fe.GetDof();
+  const int dim = Tr.GetSpaceDim();
+  this->pt_shape_.SetSize(nd);
+  this->pt_dshape_.SetSize(nd, dim);
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    this->set_int_point(Tr, ip);
+    fe.CalcShape(ip, this->pt_shape_);
+    if (this->point_gradients_) fe.CalcPhysDShape(Tr, this->pt_dshape_);
+    this->interpolate_fields({fields.begin(), fields.size()}, dim);
+    const QuadraturePoint p{q, dim, this->pt_values_.GetData(), this->pt_grad_.GetData()};
+    WeakForm R;
+    term.residual(p, R);
+    const double w = this->point_weight(Tr, ip);
+    elvect.Add(w * R.psi, this->pt_shape_);
+    if (this->point_gradients_) {
+      mfem::Vector f(R.grad_psi.c, dim);
+      this->pt_dshape_.AddMult_a(w, f, elvect);
+    }
+  }
+}
+
+/**
+ * @brief Add to an element matrix the derivative of a term described at the integration points.
+ *
+ * At each point, term.jacobian(QuadraturePoint, WeakFormDerivative&) gives the derivative dR of
+ * the factors of psi and grad(psi) with respect to the unknown of the column block and to its
+ * gradient (see add_point_jacobian), psi being the shape functions of the row element and phi
+ * those of the column element.
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @tparam Term Term with a method jacobian(const QuadraturePoint&, WeakFormDerivative&).
+ * @param fe_row Finite element of the row block (test functions).
+ * @param fe_col Finite element of the column block (unknown).
+ * @param Tr Element transformation.
+ * @param ir Integration rule.
+ * @param fields Element dofs of the fields interpolated in QuadraturePoint (on fe_row).
+ * @param term Description of the derivative of the term at an integration point.
+ * @param elmat Element matrix (sized by the caller).
+ */
+template <class VARS>
+template <class Term>
+void SlothNLFormIntegrator<VARS>::add_element_grad(
+    const mfem::FiniteElement& fe_row, const mfem::FiniteElement& fe_col,
+    mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+    std::initializer_list<const mfem::Vector*> fields, Term&& term,
+    mfem::DenseMatrix& elmat) {
+  const int nd_row = fe_row.GetDof();
+  const int nd_col = fe_col.GetDof();
+  const int dim = Tr.GetSpaceDim();
+  this->pt_shape_.SetSize(nd_row);
+  this->pt_dshape_.SetSize(nd_row, dim);
+  this->pt_shape_col_.SetSize(nd_col);
+  this->pt_dshape_col_.SetSize(nd_col, dim);
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    this->set_int_point(Tr, ip);
+    fe_row.CalcShape(ip, this->pt_shape_);
+    fe_col.CalcShape(ip, this->pt_shape_col_);
+    if (this->point_gradients_) {
+      fe_row.CalcPhysDShape(Tr, this->pt_dshape_);
+      fe_col.CalcPhysDShape(Tr, this->pt_dshape_col_);
+    }
+    this->interpolate_fields({fields.begin(), fields.size()}, dim);
+    const QuadraturePoint p{q, dim, this->pt_values_.GetData(), this->pt_grad_.GetData()};
+    WeakFormDerivative dR;
+    term.jacobian(p, dR);
+    const double w = this->point_weight(Tr, ip);
+    this->add_point_jacobian(dR, w, this->pt_shape_, this->pt_dshape_, this->pt_shape_col_,
+                             this->pt_dshape_col_, elmat);
+  }
+}
+
+/**
+ * @brief Prepares the shape functions of the blocks for add_blocks_vector / add_blocks_grad: the
+ * blocks with the same finite element (same object) share their shape functions, computed for
+ * the first of them (pt_group_). Group 0 uses pt_shape_ and pt_dshape_ (see point_shape).
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @param el Finite elements of the blocks.
+ * @param dim Space dimension.
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::prepare_block_shapes(
+    const mfem::Array<const mfem::FiniteElement*>& el, const int dim) {
+  const int nb = el.Size();
+  this->pt_group_.assign(static_cast<std::size_t>(nb), 0);
+  this->pt_shapes_.resize(static_cast<std::size_t>(nb));
+  this->pt_dshapes_.resize(static_cast<std::size_t>(nb));
+  for (int b = 0; b < nb; ++b) {
+    int g = b;
+    for (int c = 0; c < b; ++c) {
+      if (el[c] == el[b]) {
+        g = c;
+        break;
+      }
+    }
+    this->pt_group_[static_cast<std::size_t>(b)] = g;
+    if (g != b) continue;
+    const int nd = el[b]->GetDof();
+    if (b == 0) {
+      this->pt_shape_.SetSize(nd);
+      this->pt_dshape_.SetSize(nd, dim);
+    } else {
+      this->pt_shapes_[static_cast<std::size_t>(b)].SetSize(nd);
+      this->pt_dshapes_[static_cast<std::size_t>(b)].SetSize(nd, dim);
+    }
+  }
+}
+
+/**
+ * @brief Shape functions and their physical gradients at ip of each distinct finite element of
+ * the blocks (see prepare_block_shapes). The integration point of Tr must be ip.
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::calc_block_shapes(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationPoint& ip) {
+  for (int b = 0; b < el.Size(); ++b) {
+    if (this->pt_group_[static_cast<std::size_t>(b)] != b) continue;
+    mfem::Vector& shape = b == 0 ? this->pt_shape_ : this->pt_shapes_[static_cast<std::size_t>(b)];
+    mfem::DenseMatrix& dshape =
+        b == 0 ? this->pt_dshape_ : this->pt_dshapes_[static_cast<std::size_t>(b)];
+    el[b]->CalcShape(ip, shape);
+    if (this->point_gradients_) el[b]->CalcPhysDShape(Tr, dshape);
+  }
+}
+
+/// Shape functions of block b at the current point (see calc_block_shapes)
+template <class VARS>
+const mfem::Vector& SlothNLFormIntegrator<VARS>::block_shape(const int b) const {
+  const int g = this->pt_group_[static_cast<std::size_t>(b)];
+  return g == 0 ? this->pt_shape_ : this->pt_shapes_[static_cast<std::size_t>(g)];
+}
+
+/// Physical gradients of the shape functions of block b at the current point
+template <class VARS>
+const mfem::DenseMatrix& SlothNLFormIntegrator<VARS>::block_dshape(const int b) const {
+  const int g = this->pt_group_[static_cast<std::size_t>(b)];
+  return g == 0 ? this->pt_dshape_ : this->pt_dshapes_[static_cast<std::size_t>(g)];
+}
+
+/**
+ * @brief Values and physical gradients at the current point of fields given by series of nb:
+ * field k interpolated with the shape functions of block k % nb.
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @param fields Element dofs of the fields.
+ * @param nb Number of blocks.
+ * @param dim Space dimension.
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::interpolate_block_fields(
+    std::span<const mfem::Vector* const> fields, const int nb, const int dim) {
+  const int n = static_cast<int>(fields.size());
+  MFEM_ASSERT(n % nb == 0, "Fields given by series of the number of blocks expected");
+  this->pt_values_.SetSize(n);
+  this->pt_grad_.SetSize(this->point_gradients_ ? n * dim : 0);
+  for (int k = 0; k < n; ++k) {
+    const mfem::Vector& dofs = *fields[static_cast<std::size_t>(k)];
+    const mfem::Vector& shape = this->block_shape(k % nb);
+    MFEM_ASSERT(dofs.Size() == shape.Size(),
+                "Interpolated field and finite element with different numbers of dofs");
+    this->pt_values_(k) = shape * dofs;
+    if (this->point_gradients_) {
+      mfem::Vector grad(this->pt_grad_.GetData() + k * dim, dim);
+      this->block_dshape(k % nb).MultTranspose(dofs, grad);
+    }
+  }
+}
+
+/**
+ * @brief Add to the element vectors the residual of each block, in one pass over the points of
+ * ir (shape functions computed once per point and per distinct finite element of the blocks).
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @tparam Term Term with a method residual(const QuadraturePoint&, int b, WeakForm&).
+ * @param el Finite elements of the blocks (possibly different).
+ * @param Tr Element transformation.
+ * @param ir Integration rule (common to the blocks).
+ * @param fields Element dofs of the interpolated fields, by series of nb: field k on the element
+ * of block k % nb.
+ * @param term Description of the term of block b at an integration point.
+ * @param elvect Element vectors of the blocks (sized by the caller).
+ */
+template <class VARS>
+template <class Term>
+void SlothNLFormIntegrator<VARS>::add_blocks_vector(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, std::span<const mfem::Vector* const> fields,
+    Term&& term, const mfem::Array<mfem::Vector*>& elvect) {
+  const int nb = elvect.Size();
+  const int dim = Tr.GetSpaceDim();
+  this->prepare_block_shapes(el, dim);
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    this->set_int_point(Tr, ip);
+    this->calc_block_shapes(el, Tr, ip);
+    this->interpolate_block_fields(fields, nb, dim);
+    const QuadraturePoint p{q, dim, this->pt_values_.GetData(), this->pt_grad_.GetData()};
+    const double w = this->point_weight(Tr, ip);
+    for (int b = 0; b < nb; ++b) {
+      WeakForm R;
+      term.residual(p, b, R);
+      elvect[b]->Add(w * R.psi, this->block_shape(b));
+      if (this->point_gradients_) {
+        mfem::Vector f(R.grad_psi.c, dim);
+        this->block_dshape(b).AddMult_a(w, f, *elvect[b]);
+      }
+    }
+  }
+}
+
+/**
+ * @brief Add to the element matrices the derivative of the residual of each block (b, j), in one
+ * pass over the points of ir (shape functions computed once per point and per distinct finite
+ * element of the blocks). A block (b, j) for which jacobian returns false is skipped.
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @tparam Term Term with a method
+ *         jacobian(const QuadraturePoint&, int b, int j, WeakFormDerivative&) -> bool.
+ * @param el Finite elements of the blocks (possibly different).
+ * @param Tr Element transformation.
+ * @param ir Integration rule (common to the blocks).
+ * @param fields Element dofs of the interpolated fields (see add_blocks_vector).
+ * @param term Description of the derivative of the term of block b with respect to block j.
+ * @param elmats Element matrices of the blocks (sized by the caller).
+ */
+template <class VARS>
+template <class Term>
+void SlothNLFormIntegrator<VARS>::add_blocks_grad(const mfem::Array<const mfem::FiniteElement*>& el,
+                                                  mfem::ElementTransformation& Tr,
+                                                  const mfem::IntegrationRule& ir,
+                                                  std::span<const mfem::Vector* const> fields,
+                                                  Term&& term,
+                                                  const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
+  const int nb = elmats.NumRows();
+  const int dim = Tr.GetSpaceDim();
+  this->prepare_block_shapes(el, dim);
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    this->set_int_point(Tr, ip);
+    this->calc_block_shapes(el, Tr, ip);
+    this->interpolate_block_fields(fields, nb, dim);
+    const QuadraturePoint p{q, dim, this->pt_values_.GetData(), this->pt_grad_.GetData()};
+    const double w = this->point_weight(Tr, ip);
+    for (int b = 0; b < nb; ++b) {
+      for (int j = 0; j < nb; ++j) {
+        WeakFormDerivative dR;
+        if (!term.jacobian(p, b, j, dR)) continue;
+        this->add_point_jacobian(dR, w, this->block_shape(b), this->block_dshape(b),
+                                 this->block_shape(j), this->block_dshape(j), *elmats(b, j));
+      }
+    }
+  }
+}
+
+/**
+ * @brief Add to the element matrices of the row block b the derivative of its residual with
+ * respect to each block j, the blocks being possibly on different finite elements: at each point,
+ * term.jacobian(QuadraturePoint, j, WeakFormDerivative&) gives the derivative with respect to
+ * block j. A block (b, j) for which jacobian returns false is skipped, without computing the
+ * shape functions of the element of block j.
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @tparam Term Term with a method
+ *         jacobian(const QuadraturePoint&, int j, WeakFormDerivative&) -> bool.
+ * @param b Row block.
+ * @param el Finite elements of the blocks.
+ * @param Tr Element transformation.
+ * @param ir Integration rule.
+ * @param fields Element dofs of the fields interpolated in QuadraturePoint (on el[b]).
+ * @param term Description of the derivative of the term at an integration point.
+ * @param elmats Element matrices of the blocks (sized by the caller).
+ */
+template <class VARS>
+template <class Term>
+void SlothNLFormIntegrator<VARS>::add_row_grad(
+    const int b, const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, std::initializer_list<const mfem::Vector*> fields,
+    Term&& term, const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
+  const mfem::FiniteElement& fe = *el[b];
+  const int nb = elmats.NumCols();
+  const int nd = fe.GetDof();
+  const int dim = Tr.GetSpaceDim();
+  this->pt_shape_.SetSize(nd);
+  this->pt_dshape_.SetSize(nd, dim);
+  for (int q = 0; q < ir.GetNPoints(); ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    this->set_int_point(Tr, ip);
+    fe.CalcShape(ip, this->pt_shape_);
+    if (this->point_gradients_) fe.CalcPhysDShape(Tr, this->pt_dshape_);
+    this->interpolate_fields({fields.begin(), fields.size()}, dim);
+    const QuadraturePoint p{q, dim, this->pt_values_.GetData(), this->pt_grad_.GetData()};
+    const double w = this->point_weight(Tr, ip);
+    for (int j = 0; j < nb; ++j) {
+      WeakFormDerivative dR;
+      if (!term.jacobian(p, j, dR)) continue;
+      if (el[j] == el[b]) {
+        this->add_point_jacobian(dR, w, this->pt_shape_, this->pt_dshape_, this->pt_shape_,
+                                 this->pt_dshape_, *elmats(b, j));
+        continue;
+      }
+      const mfem::FiniteElement& fe_col = *el[j];
+      this->pt_shape_col_.SetSize(fe_col.GetDof());
+      this->pt_dshape_col_.SetSize(fe_col.GetDof(), dim);
+      fe_col.CalcShape(ip, this->pt_shape_col_);
+      if (this->point_gradients_) fe_col.CalcPhysDShape(Tr, this->pt_dshape_col_);
+      this->add_point_jacobian(dR, w, this->pt_shape_, this->pt_dshape_, this->pt_shape_col_,
+                               this->pt_dshape_col_, *elmats(b, j));
+    }
+  }
+}
+
+/**
+ * @brief Add to an element matrix the contribution of one integration point:
+ * elmat(i, j) += w (psi_i dR_psi[phi_j] + grad(psi_i) . dR_grad_psi[phi_j]), with
+ * dR_psi[du] = dR.psi.du du + dR.psi.grad_du . grad(du) and
+ * dR_grad_psi[du] = dR.grad_psi.du du + dR.grad_psi.grad_du grad(du).
+ *
+ * @tparam VARS Template parameter defining the variables.
+ * @param dR Derivative of the weak form at the point.
+ * @param w Weight of the point.
+ * @param shape Shape functions psi of the row element at the point.
+ * @param dshape Physical gradients of psi.
+ * @param shape_col Shape functions phi of the column element at the point.
+ * @param dshape_col Physical gradients of phi.
+ * @param elmat Element matrix.
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::add_point_jacobian(const WeakFormDerivative& dR, const double w,
+                                                     const mfem::Vector& shape,
+                                                     const mfem::DenseMatrix& dshape,
+                                                     const mfem::Vector& shape_col,
+                                                     const mfem::DenseMatrix& dshape_col,
+                                                     mfem::DenseMatrix& elmat) {
+  const int nd_col = shape_col.Size();
+  this->pt_row_.SetSize(nd_col);
+  if (!this->point_gradients_) {
+    // Values only: dR_psi[du] = dR.psi.du du
+    this->pt_row_.Set(dR.psi.du, shape_col);
+    mfem::AddMult_a_VWt(w, shape, this->pt_row_, elmat);
+    return;
+  }
+  const int dim = dshape.Width();
+  this->pt_col_.SetSize(nd_col, dim);
+  // dR_psi[phi_j] and dR_grad_psi[phi_j] for each column dof j
+  for (int j = 0; j < nd_col; ++j) {
+    double ds = dR.psi.du * shape_col(j);
+    for (int e = 0; e < dim; ++e) ds += dR.psi.grad_du[e] * dshape_col(j, e);
+    this->pt_row_(j) = ds;
+    for (int d = 0; d < dim; ++d) {
+      double df = dR.grad_psi.du[d] * shape_col(j);
+      for (int e = 0; e < dim; ++e) df += dR.grad_psi.grad_du(d, e) * dshape_col(j, e);
+      this->pt_col_(j, d) = df;
+    }
+  }
+  mfem::AddMult_a_VWt(w, shape, this->pt_row_, elmat);
+  mfem::AddMult_a_ABt(w, dshape, this->pt_col_, elmat);
+}
+
+//////////////////////////////////////////////////////////////////////////////
 // Coefficient evaluation (by reference: no copy of the Coefficient object)
 //////////////////////////////////////////////////////////////////////////////
 
@@ -2006,89 +2438,3 @@ void SlothNLFormIntegrator<VARS>::variational_at_points(
       "Error in " + this->integrator_name_ + ": evaluation of the free energy.");
 }
 
-/**
- * @brief Adds to elvect the derivative of int f in the direction of the test functions psi of
- * the variable b of a variational free energy, at the point q, multiplied by a:
- *   a (df/du_b psi + df/d(grad u_b) . grad psi)
- * (derivatives of variational_at_points, energy which is not isotropic).
- *
- * @param v Derivatives of the free energy at the points
- * @param q Integration point
- * @param b Variable of f (block)
- * @param a Factor (mobility, integration weight, sign...)
- * @param Psi Shape functions at the point
- * @param gradPsi Physical gradients of the shape functions at the point
- * @param elvect Element vector
- */
-template <class VARS>
-void SlothNLFormIntegrator<VARS>::add_variational_vector(VariationalAtPoints& v, const int q,
-                                                         const int b, const double a,
-                                                         const mfem::Vector& Psi,
-                                                         const mfem::DenseMatrix& gradPsi,
-                                                         mfem::Vector& elvect) {
-  const int sdim = v.dim;
-  const int ng = v.nb * sdim;  // components of the gradients of the variables
-  const double* df_dvar = v.df_dvar.HostRead();
-  const double* df_dgrad = v.df_dgrad.HostRead();
-  v.flux.SetSize(sdim);
-  // (df/d(grad u_b), grad psi)
-  for (int k = 0; k < sdim; ++k) v.flux(k) = df_dgrad[q * ng + b * sdim + k];
-  gradPsi.AddMult_a(a, v.flux, elvect);
-  // (df/du_b, psi)
-  elvect.Add(a * df_dvar[q * v.nb + b], Psi);
-}
-
-/**
- * @brief Adds to mat the second derivative of int f in the directions of the test functions psi
- * of the variable b and psi_j of the variable j, at the point q, multiplied by a:
- *   a (d2f/du_b du_j psi psi_j + (d2f/du_b d(grad u_j) . grad psi_j) psi
- *      + (d2f/d(grad u_b) du_j . grad psi) psi_j
- *      + grad psi . d2f/d(grad u_b) d(grad u_j) grad psi_j)
- * (second derivatives of variational_at_points, energy which is not isotropic nor explicit).
- *
- * @param v Derivatives of the free energy at the points
- * @param q Integration point
- * @param b Variable of f of the test functions (row block)
- * @param j Variable of f of the trial functions (column block)
- * @param a Factor (mobility, integration weight, sign...)
- * @param Psi Shape functions at the point
- * @param gradPsi Physical gradients of the shape functions at the point
- * @param mat Element matrix of the blocks (b, j)
- */
-template <class VARS>
-void SlothNLFormIntegrator<VARS>::add_variational_grad(VariationalAtPoints& v, const int q,
-                                                       const int b, const int j, const double a,
-                                                       const mfem::Vector& Psi,
-                                                       const mfem::DenseMatrix& gradPsi,
-                                                       mfem::DenseMatrix& mat) {
-  const int nb = v.nb;
-  const int sdim = v.dim;
-  const int nd = gradPsi.Height();
-  const int ng = nb * sdim;  // components of the gradients of the variables
-  const double* d2f_dvar2 = v.d2f_dvar2.HostRead();
-  const double* d2f_dvar_dgrad = v.d2f_dvar_dgrad.HostRead();
-  const double* d2f_dgrad2 = v.d2f_dgrad2.HostRead();
-  v.flux.SetSize(sdim);
-  v.row.SetSize(nd);
-  v.column.SetSize(nd);
-  v.block_hessian.SetSize(sdim, sdim);
-  v.gradPsi_hessian.SetSize(nd, sdim);
-  // d2f/du_b du_j psi psi_j
-  mfem::AddMult_a_VVt(a * d2f_dvar2[(q * nb + b) * nb + j], Psi, mat);
-  // (d2f/du_b d(grad u_j) . grad psi_j) psi
-  for (int k = 0; k < sdim; ++k) v.flux(k) = d2f_dvar_dgrad[(q * nb + b) * ng + j * sdim + k];
-  gradPsi.Mult(v.flux, v.column);
-  mfem::AddMult_a_VWt(a, Psi, v.column, mat);
-  // (d2f/d(grad u_b) du_j . grad psi) psi_j
-  for (int k = 0; k < sdim; ++k) v.flux(k) = d2f_dvar_dgrad[(q * nb + j) * ng + b * sdim + k];
-  gradPsi.Mult(v.flux, v.row);
-  mfem::AddMult_a_VWt(a, v.row, Psi, mat);
-  // grad psi . d2f/d(grad u_b) d(grad u_j) grad psi_j
-  for (int k = 0; k < sdim; ++k) {
-    for (int l = 0; l < sdim; ++l) {
-      v.block_hessian(k, l) = d2f_dgrad2[(q * ng + b * sdim + k) * ng + j * sdim + l];
-    }
-  }
-  mfem::Mult(gradPsi, v.block_hessian, v.gradPsi_hessian);
-  mfem::AddMult_a_ABt(a, v.gradPsi_hessian, gradPsi, mat);
-}

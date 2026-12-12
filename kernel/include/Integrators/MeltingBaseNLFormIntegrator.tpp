@@ -33,7 +33,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Parameters/Parameter.hpp"
@@ -143,14 +142,7 @@ void MeltingBaseNLFormIntegrator<VARS>::AssembleElementVector(
     this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
   }
   for (int blk = 0; blk < num_blocks; ++blk) {
-    // Catch_Time_Section("MeltingBaseNLFormIntegrator:AssembleElementVector");
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-    gradU.SetSize(dim);
-    // elvect.SetSize(nd);
-    elvect[blk]->SetSize(nd);
+    elvect[blk]->SetSize(el[blk]->GetDof());
     *elvect[blk] = 0.;
 
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
@@ -162,24 +154,9 @@ void MeltingBaseNLFormIntegrator<VARS>::AssembleElementVector(
     this->eval_coefficient_at_points(interpolation_potential[blk], blk,
                                      SlothNLBase::CoefFirstDerivative, *el[blk], Tr, *ir, elfun,
                                      this->vaux_gf_, this->potential_at_points_);
-    // elvect = 0.0;
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);  //
-      this->set_int_point(Tr, ip);
-
-      const double coef_mobi = this->mobility_at_points_.value(i);
-      const double alpha = this->phase_change_at_points_.value(i);
-      double ww = coef_mobi * (alpha * this->potential_at_points_.energy_derivative(i, blk));
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      ww *= weight_coef;
-      add(*elvect[blk], ww, Psi, *elvect[blk]);
-    }
+    // (M(u) alpha h'(u), psi)
+    this->add_element_vector(*el[blk], Tr, *ir, *elfun[blk], this->melting_term(blk),
+                             *elvect[blk]);
   }
 }
 
@@ -213,13 +190,7 @@ void MeltingBaseNLFormIntegrator<VARS>::AssembleElementGrad(
     this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
   }
   for (int blk = 0; blk < num_blocks; ++blk) {
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-    // elmat.SetSize(nd);
-    elmats(blk, blk)->SetSize(nd);
+    elmats(blk, blk)->SetSize(el[blk]->GetDof());
     *elmats(blk, blk) = 0.0;
 
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
@@ -233,31 +204,21 @@ void MeltingBaseNLFormIntegrator<VARS>::AssembleElementGrad(
         interpolation_potential[blk], blk,
         SlothNLBase::CoefFirstDerivative | SlothNLBase::CoefSecondDerivative, *el[blk], Tr, *ir,
         elfun, this->vaux_gf_, this->potential_at_points_);
-
-    // elmat = 0.0;
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      this->set_int_point(Tr, ip);
-      el[blk]->CalcShape(ip, Psi);
-
-      const double coef_mobi = this->mobility_at_points_.value(i);
-      const double alpha = this->phase_change_at_points_.value(i);
-      // d/du (M(u) alpha h'(u)) = M alpha h''(u) + M'(u) alpha h'(u)
-      double fun_val =
-          coef_mobi * alpha * this->potential_at_points_.second_derivative(i, blk, blk) +
-          this->mobility_at_points_.derivative(i, blk) * alpha *
-              this->potential_at_points_.energy_derivative(i, blk);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      fun_val *= weight_coef;
-
-      AddMult_a_VVt(fun_val, Psi, *elmats(blk, blk));  // w'(u)*(du, psi)
-    }
+    // d/du (M(u) alpha h'(u)) = M alpha h''(u) + M'(u) alpha h'(u)
+    this->add_element_grad(*el[blk], *el[blk], Tr, *ir, *elfun[blk], this->melting_term(blk),
+                           *elmats(blk, blk));
   }
+}
+
+/**
+ * @brief Melting term of block blk at the integration points of the current element (see
+ * Terms/HeatTerms.hpp)
+ */
+template <class VARS>
+MeltingTerm MeltingBaseNLFormIntegrator<VARS>::melting_term(const int blk) const {
+  return MeltingTerm{{this->mobility_at_points_, blk},
+                     {this->phase_change_at_points_, blk},
+                     {this->potential_at_points_, blk}};
 }
 
 /**

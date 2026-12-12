@@ -35,6 +35,7 @@
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothGridFunction.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/DiffusionTerms.hpp"
 #include "Options/Options.hpp"
 #include "Parameters/Parameters.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
@@ -53,13 +54,19 @@ class DiffusionFluxNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
 
   /// Diffusion coefficient at the integration points of the current element (see
   /// SlothNLFormIntegrator::eval_coefficient_at_points)
-  typename SlothNLBase::CoefficientAtPoints diffusion_at_points_;
+  CoefficientAtPoints diffusion_at_points_;
   void add_diffusion_flux(mfem::ElementTransformation& Tr, const int nElement,
                           const mfem::IntegrationPoint& ip, const int dim);
 
  protected:
+  mfem::Vector Flux_;
+  mfem::Vector uold_dofs_;  ///< work vector: element dofs of u_old
+  /// Physical gradients of the shape functions at the current point of extra_flux_at_points
   mfem::DenseMatrix gradPsi;
-  mfem::Vector Psi, Flux_;
+  /// Flux of the child classes at the integration points of the current element: [q dim + d]
+  std::vector<double> extra_flux_;
+  void extra_flux_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+                            const mfem::IntegrationRule& ir);
 
   std::list<GlossaryType> expected_list_;
   Coefficients stab_diffusion;

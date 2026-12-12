@@ -32,7 +32,6 @@
 #include <tuple>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "Parameters/Parameter.hpp"
@@ -137,13 +136,7 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementVector(
   }
 
   for (int blk = 0; blk < num_blocks; ++blk) {
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-    gradPsi.SetSize(nd, dim);
-    Psi.SetSize(nd);
-    gradU.SetSize(dim);
-
-    elvect[blk]->SetSize(nd);
+    elvect[blk]->SetSize(el[blk]->GetDof());
     *elvect[blk] = 0.;
 
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
@@ -153,23 +146,10 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementVector(
     // u = theta u + (1 - theta) u_old in the diffusion term (theta-scheme)
     const mfem::Vector& u_diffusion = this->diffusion_term_dofs(Tr, elfun, blk);
 
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      el[blk]->CalcPhysDShape(Tr, gradPsi);
-      gradPsi.MultTranspose(u_diffusion, gradU);
-      double diffu = this->diffusion_at_points_.value(i);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      const double coeff_diffu = diffu * weight_coef;
-      gradU *= coeff_diffu;
-      gradPsi.AddMult(gradU, *elvect[blk]);
-    }
+    // Flux D grad(u)
+    this->add_element_vector(*el[blk], Tr, *ir, u_diffusion,
+                             DiffusionFluxTerm{{this->diffusion_at_points_, blk}, this->theta_},
+                             *elvect[blk]);
   }
 }
 /**
@@ -201,16 +181,7 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementGrad(
   }
 
   for (int blk = 0; blk < num_blocks; ++blk) {
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-
-    Psi.SetSize(nd);
-    gradPsi.SetSize(nd, dim);
-
-    mfem::Vector vec;
-    vec.SetSize(nd);
-
-    elmat(blk, blk)->SetSize(nd);
+    elmat(blk, blk)->SetSize(el[blk]->GetDof());
     *elmat(blk, blk) = 0.0;
 
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
@@ -221,32 +192,10 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementGrad(
     // u = theta u + (1 - theta) u_old in the diffusion term (theta-scheme)
     const mfem::Vector& u_diffusion = this->diffusion_term_dofs(Tr, elfun, blk);
 
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-
-      this->set_int_point(Tr, ip);
-
-      double diffu = this->diffusion_at_points_.value(i);
-      double grad_diffu = this->diffusion_at_points_.derivative(i, blk);
-
-      el[blk]->CalcPhysDShape(Tr, gradPsi);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-
-      // Diffusion term: weight theta of the theta-scheme
-      AddMult_a_AAt(diffu * weight_coef * this->theta_, gradPsi, *elmat(blk, blk));
-
-      // Derivative of the diffusivity: dR_i/du_j += D'(u) (grad(u).grad(psi_i)) phi_j
-      // (vec holds grad(u).grad(psi_i) at the current integration point only)
-      gradU.SetSize(dim);
-      gradPsi.MultTranspose(u_diffusion, gradU);
-      gradPsi.Mult(gradU, vec);
-      AddMult_a_VWt(grad_diffu * weight_coef, vec, Psi, *elmat(blk, blk));
-    }
+    // Derivative of the flux D grad(u) with respect to u
+    this->add_element_grad(*el[blk], *el[blk], Tr, *ir, u_diffusion,
+                           DiffusionFluxTerm{{this->diffusion_at_points_, blk}, this->theta_},
+                           *elmat(blk, blk));
   }
 }
 
@@ -260,8 +209,7 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementGrad(
  */
 template <class VARS>
 const mfem::Vector& DiffusionNLFormIntegrator<VARS>::diffusion_term_dofs(
-    mfem::ElementTransformation& Tr, const mfem::Array<const mfem::Vector*>& elfun,
-    const int blk) {
+    mfem::ElementTransformation& Tr, const mfem::Array<const mfem::Vector*>& elfun, const int blk) {
   const mfem::Vector& u = *elfun[blk];
   if (this->theta_ == 1.) return u;
   const auto b = static_cast<std::size_t>(blk);

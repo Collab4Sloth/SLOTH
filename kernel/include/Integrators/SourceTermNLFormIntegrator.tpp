@@ -30,7 +30,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
@@ -126,13 +125,12 @@ template <class VARS>
 void SourceTermNLFormIntegrator<VARS>::prepare_element(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr) {
   const int nb = el.Size();
-  this->shape_.resize(nb);
-  this->u_old_dofs_.resize(nb);
-  this->u_values_.assign(2 * nb, 0.0);
+  this->shape_.resize(static_cast<std::size_t>(nb));
+  this->u_old_dofs_.resize(static_cast<std::size_t>(nb));
+  this->u_values_.assign(static_cast<std::size_t>(2 * nb), 0.0);
   this->aux_values_.assign(this->vaux_gf_.size(), 0.0);
-
   for (int b = 0; b < nb; ++b) {
-    this->shape_[b].SetSize(el[b]->GetDof());
+    this->shape_[static_cast<std::size_t>(b)].SetSize(el[b]->GetDof());
     if (this->needs_fields_) {
       this->u_old_[b].GetElementDofValues(Tr.ElementNo, this->u_old_dofs_[b]);
     }
@@ -140,46 +138,65 @@ void SourceTermNLFormIntegrator<VARS>::prepare_element(
 }
 
 /**
- * @brief Evaluate the shape functions at ip and, if needed, the current, previous and
- * auxiliary values (once for all blocks).
+ * @brief Evaluates the source terms point by point at the integration points of the element,
+ * when the blocks have different finite elements (see source_terms_at_points): same layout as
+ * source_terms_at_points (values and, for the Jacobian, derivatives with respect to the blocks).
  *
- * @param with_values false if the source terms are already evaluated at the integration points
- *        of the element (see source_terms_at_points): values not needed
- * @return The quadrature weight at ip (including the axisymmetric factor if needed).
+ * @param el       Array of pointers to finite elements.
+ * @param Tr       Element transformation.
+ * @param ir       Integration rule.
+ * @param elfun    Array of local finite element solution vectors.
+ * @param jacobian Derivatives (of the source terms that may depend on the unknowns) computed.
  */
 template <class VARS>
-double SourceTermNLFormIntegrator<VARS>::evaluate_at_ip(
-    const mfem::Array<const mfem::FiniteElement*>& el,
-    const mfem::Array<const mfem::Vector*>& elfun, mfem::ElementTransformation& Tr,
-    const mfem::IntegrationPoint& ip, const bool with_values) {
-  this->set_int_point(Tr, ip);
-
+void SourceTermNLFormIntegrator<VARS>::source_terms_by_point(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun,
+    const bool jacobian) {
   const int nb = el.Size();
-  for (int b = 0; b < nb; ++b) {
-    el[b]->CalcShape(ip, this->shape_[b]);
+  const int nip = ir.GetNPoints();
+  this->source_at_points_.resize(static_cast<std::size_t>(nb));
+  for (auto& f : this->source_at_points_) {
+    f.nb = nb;
+    f.is_explicit = false;
+    f.F.assign(static_cast<std::size_t>(nip), 0.);
+    f.dF.assign(jacobian ? static_cast<std::size_t>(nip * nb) : 0, 0.);
   }
-
-  if (this->needs_fields_ && with_values) {
+  const std::span<const double> u(this->u_values_);
+  const std::span<const double> aux(this->aux_values_);
+  for (int q = 0; q < nip; ++q) {
+    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+    this->set_int_point(Tr, ip);
+    if (this->needs_fields_) {
+      for (int b = 0; b < nb; ++b) {
+        mfem::Vector& shape = this->shape_[static_cast<std::size_t>(b)];
+        el[b]->CalcShape(ip, shape);
+        this->u_values_[static_cast<std::size_t>(b)] = (*elfun[b]) * shape;
+        this->u_values_[static_cast<std::size_t>(b + nb)] = this->u_old_dofs_[b] * shape;
+      }
+      for (std::size_t k = 0; k < this->vaux_gf_.size(); ++k) {
+        this->aux_values_[k] = this->vaux_gf_[k].GetValue(Tr, ip);
+      }
+    }
     for (int b = 0; b < nb; ++b) {
-      this->u_values_[b] = (*elfun[b]) * this->shape_[b];
-      this->u_values_[b + nb] = this->u_old_dofs_[b] * this->shape_[b];
-    }
-    for (std::size_t k = 0; k < this->vaux_gf_.size(); ++k) {
-      this->aux_values_[k] = this->vaux_gf_[k].GetValue(Tr, ip);
+      CoefficientAtPoints& f = this->source_at_points_[static_cast<std::size_t>(b)];
+      if (!jacobian) {
+        f.F[static_cast<std::size_t>(q)] = this->eval_coefficient(this->source_term_[b], u, aux, b);
+        continue;
+      }
+      if (!this->has_derivative_[b]) continue;
+      for (int j = 0; j < nb; ++j) {
+        f.dF[static_cast<std::size_t>(q * nb + j)] =
+            this->eval_gradient_coefficient(this->source_term_[b], j, u, aux, b);
+      }
     }
   }
-
-  double weight = ip.weight * Tr.Weight();
-  if (this->isAxisymmetric()) {
-    weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
-  }
-  return weight;
 }
 
 /**
  * @brief Evaluates the source terms at all the integration points of the element, when all the
  * blocks have the same finite element (see SlothNLFormIntegrator::eval_coefficient_at_points).
- * Otherwise, nothing is done: the source terms are evaluated point by point.
+ * Otherwise, nothing is done (see source_terms_by_point).
  *
  * @param el      Array of pointers to finite elements.
  * @param Tr      Element transformation.
@@ -232,22 +249,14 @@ void SourceTermNLFormIntegrator<VARS>::AssembleElementVector(
     *elvect[b] = 0.0;
   }
 
-  const std::span<const double> u(this->u_values_);
-  const std::span<const double> aux(this->aux_values_);
   const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
   this->set_theta_time();
-  const bool at_points = this->source_terms_at_points(el, Tr, ir, elfun, SlothNLBase::CoefValue);
-
-  for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip, !at_points);
-
-    for (int b = 0; b < nb; ++b) {
-      const double s = at_points ? this->source_at_points_[static_cast<std::size_t>(b)].value(q)
-                                 : this->eval_coefficient(this->source_term_[b], u, aux, b);
-      elvect[b]->Add(-s * weight, this->shape_[b]);
-    }
+  if (!this->source_terms_at_points(el, Tr, ir, elfun, SlothNLBase::CoefValue)) {
+    this->source_terms_by_point(el, Tr, ir, elfun, false);
   }
+  // - (f_b, psi)
+  this->add_blocks_vector(el, Tr, ir, {elfun.GetData(), static_cast<std::size_t>(nb)},
+                          SourceTermTerm{{this->source_at_points_}, this->has_derivative_}, elvect);
   this->restore_time();
 }
 
@@ -283,32 +292,14 @@ void SourceTermNLFormIntegrator<VARS>::AssembleElementGrad(
 
   this->prepare_element(el, Tr);
 
-  const std::span<const double> u(this->u_values_);
-  const std::span<const double> aux(this->aux_values_);
   const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
   this->set_theta_time();
-  const bool at_points =
-      this->source_terms_at_points(el, Tr, ir, elfun, SlothNLBase::CoefFirstDerivative);
-
-  for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip, !at_points);
-
-    for (int i = 0; i < nb; ++i) {
-      if (!this->has_derivative_[i]) {
-        continue;
-      }
-      for (int j = 0; j < nb; ++j) {
-        const double ds =
-            at_points ? this->source_at_points_[static_cast<std::size_t>(i)].derivative(q, j)
-                      : this->eval_gradient_coefficient(this->source_term_[i], j, u, aux, i);
-        if (ds == 0.0) {
-          continue;
-        }
-        mfem::AddMult_a_VWt(-ds * weight, this->shape_[i], this->shape_[j], *elmats(i, j));
-      }
-    }
+  if (!this->source_terms_at_points(el, Tr, ir, elfun, SlothNLBase::CoefFirstDerivative)) {
+    this->source_terms_by_point(el, Tr, ir, elfun, true);
   }
+  // - df_i/du_j (phi_j, psi_i)
+  this->add_blocks_grad(el, Tr, ir, {elfun.GetData(), static_cast<std::size_t>(nb)},
+                        SourceTermTerm{{this->source_at_points_}, this->has_derivative_}, elmats);
   this->restore_time();
 }
 

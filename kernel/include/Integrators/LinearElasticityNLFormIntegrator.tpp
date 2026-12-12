@@ -110,62 +110,20 @@ void LinearElasticityNLFormIntegrator<VARS>::AssembleElementVector(
   const int dim = el[0]->GetDim();
   this->check_blocks(nb_blocks, dim);
 
-  const mfem::IntegrationRule& ir =
-      mfem::IntRules.Get(el[0]->GetGeomType(), 2 * el[0]->GetOrder() + Tr.OrderW());
+  const mfem::IntegrationRule& ir = this->integration_rule(*el[0], Tr);
   this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir);
 
-  gradPsi_.SetSize(nd, dim);
-  gradU_.SetSize(dim);
-  sigma_.SetSize(dim);
-  Psi_.SetSize(nd);
   for (int i = 0; i < nb_blocks; ++i) {
     elvect[i]->SetSize(nd);
     *elvect[i] = 0.;
   }
 
-  for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
-    el[0]->CalcShape(ip, Psi_);
-    this->set_int_point(Tr, ip);
-    const auto ipv = this->values_at_ip(ir, q, Psi_, elfun, this->vaux_gf_, Tr);
-
-    const double weight = ip.weight * Tr.Weight();
-    const double lambda = this->eval_coefficient(lambda_[0], ipv.u, ipv.aux);
-    const double mu = this->eval_coefficient(mu_[0], ipv.u, ipv.aux);
-
-    el[0]->CalcPhysDShape(Tr, gradPsi_);
-
-    // gradU_(i, j) = d_j u_i
-    double div_u = 0.;
-    for (int i = 0; i < dim; ++i) {
-      for (int j = 0; j < dim; ++j) {
-        double g = 0.;
-        for (int a = 0; a < nd; ++a) {
-          g += (*elfun[i])(a)*gradPsi_(a, j);
-        }
-        gradU_(i, j) = g;
-      }
-      div_u += gradU_(i, i);
-    }
-    // sigma = lambda div(u) I + mu (grad u + grad u^T)
-    for (int i = 0; i < dim; ++i) {
-      for (int j = 0; j < dim; ++j) {
-        sigma_(i, j) = mu * (gradU_(i, j) + gradU_(j, i)) + (i == j ? lambda * div_u : 0.);
-      }
-    }
-    // R_i(psi_a) += w sigma_ij d_j psi_a
-    for (int i = 0; i < dim; ++i) {
-      mfem::Vector& r = *elvect[i];
-      for (int a = 0; a < nd; ++a) {
-        double s = 0.;
-        for (int j = 0; j < dim; ++j) {
-          s += sigma_(i, j) * gradPsi_(a, j);
-        }
-        r(a) += weight * s;
-      }
-    }
-  }
+  // lambda and mu at the points
+  this->lame_at_points(*el[0], Tr, ir, elfun);
+  // Fields: the displacement components, grad_u[c dim + j] = d_j u_c
+  this->add_blocks_vector(el, Tr, ir, {elfun.GetData(), static_cast<std::size_t>(nb_blocks)},
+                          LinearElasticityTerm{{this->lambda_at_points_}, {this->mu_at_points_}},
+                          elvect);
 }
 
 /**
@@ -191,14 +149,9 @@ void LinearElasticityNLFormIntegrator<VARS>::AssembleElementGrad(
   const int dim = el[0]->GetDim();
   this->check_blocks(nb_blocks, dim);
 
-  const mfem::IntegrationRule& ir =
-      mfem::IntRules.Get(el[0]->GetGeomType(), 2 * el[0]->GetOrder() + Tr.OrderW());
+  const mfem::IntegrationRule& ir = this->integration_rule(*el[0], Tr);
   this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir);
 
-  gradPsi_.SetSize(nd, dim);
-  Psi_.SetSize(nd);
-  col_i_.SetSize(nd);
-  col_k_.SetSize(nd);
   for (int i = 0; i < nb_blocks; ++i) {
     for (int k = 0; k < nb_blocks; ++k) {
       elmats(i, k)->SetSize(nd);
@@ -206,30 +159,36 @@ void LinearElasticityNLFormIntegrator<VARS>::AssembleElementGrad(
     }
   }
 
+  // lambda and mu at the points
+  this->lame_at_points(*el[0], Tr, ir, elfun);
+  this->add_blocks_grad(el, Tr, ir, {elfun.GetData(), static_cast<std::size_t>(nb_blocks)},
+                        LinearElasticityTerm{{this->lambda_at_points_}, {this->mu_at_points_}},
+                        elmats);
+}
+
+/**
+ * @brief Lame parameters at the integration points of the element (values {u, u_old} and
+ * auxiliary fields of the element tables, see values_at_ip).
+ *
+ * @tparam VARS Template parameter defining the variables used in the integrator.
+ */
+template <class VARS>
+void LinearElasticityNLFormIntegrator<VARS>::lame_at_points(
+    const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun) {
+  const auto nip = static_cast<std::size_t>(ir.GetNPoints());
+  this->lambda_at_points_.assign(nip, 0.);
+  this->mu_at_points_.assign(nip, 0.);
+  this->shape_.SetSize(fe.GetDof());
   for (int q = 0; q < ir.GetNPoints(); ++q) {
     const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
-    el[0]->CalcShape(ip, Psi_);
+    fe.CalcShape(ip, this->shape_);
     this->set_int_point(Tr, ip);
-    const auto ipv = this->values_at_ip(ir, q, Psi_, elfun, this->vaux_gf_, Tr);
-
-    const double weight = ip.weight * Tr.Weight();
-    const double lambda = this->eval_coefficient(lambda_[0], ipv.u, ipv.aux);
-    const double mu = this->eval_coefficient(mu_[0], ipv.u, ipv.aux);
-
-    el[0]->CalcPhysDShape(Tr, gradPsi_);
-
-    for (int i = 0; i < dim; ++i) {
-      gradPsi_.GetColumn(i, col_i_);
-      // delta_ik mu grad psi_a . grad psi_b
-      mfem::AddMult_a_AAt(weight * mu, gradPsi_, *elmats(i, i));
-      for (int k = 0; k < dim; ++k) {
-        gradPsi_.GetColumn(k, col_k_);
-        // lambda d_i psi_a d_k psi_b + mu d_k psi_a d_i psi_b
-        mfem::AddMult_a_VWt(weight * lambda, col_i_, col_k_, *elmats(i, k));
-        mfem::AddMult_a_VWt(weight * mu, col_k_, col_i_, *elmats(i, k));
-      }
-    }
+    const auto ipv = this->values_at_ip(ir, q, this->shape_, elfun, this->vaux_gf_, Tr);
+    this->lambda_at_points_[static_cast<std::size_t>(q)] =
+        this->eval_coefficient(lambda_[0], ipv.u, ipv.aux);
+    this->mu_at_points_[static_cast<std::size_t>(q)] =
+        this->eval_coefficient(mu_[0], ipv.u, ipv.aux);
   }
 }
 

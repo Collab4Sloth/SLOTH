@@ -31,7 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Parameters/Parameters.hpp"
@@ -157,9 +156,7 @@ void TimeNLFormIntegrator<VARS>::AssembleElementVector(
     this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
   }
   for (int blk = 0; blk < num_blocks; ++blk) {
-    const int nd = el[blk]->GetDof();
-    Psi.SetSize(nd);
-    elvect[blk]->SetSize(nd);
+    elvect[blk]->SetSize(el[blk]->GetDof());
     *elvect[blk] = 0.;
 
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
@@ -168,21 +165,8 @@ void TimeNLFormIntegrator<VARS>::AssembleElementVector(
     this->eval_coefficient_at_points(this->coefficient_B[blk], blk, SlothNLBase::CoefValue,
                                      *el[blk], Tr, *ir, elfun, this->vaux_gf_, this->b_at_points_,
                                      SlothNLBase::ValuesAt::EndOfStep);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      const double k = *elfun[blk] * Psi;
-      const double coef_a = this->a_value(i);
-      const double coef_b = this->b_at_points_.value(i);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      elvect[blk]->Add(coef_a * coef_b * k * weight_coef, Psi);
-    }
+    // (A B k, psi), k = du/dt
+    this->add_element_vector(*el[blk], Tr, *ir, *elfun[blk], this->time_term(blk), *elvect[blk]);
   }
 }
 
@@ -214,9 +198,7 @@ void TimeNLFormIntegrator<VARS>::AssembleElementGrad(
     }
   }
 
-  mfem::Vector shape_j;
   for (int blk = 0; blk < num_blocks; ++blk) {
-    Psi.SetSize(el[blk]->GetDof());
     const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     // A, B and their derivatives at all the integration points of the element, at the end of
     // the step
@@ -225,38 +207,7 @@ void TimeNLFormIntegrator<VARS>::AssembleElementGrad(
                                      SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative,
                                      *el[blk], Tr, *ir, elfun, this->vaux_gf_, this->b_at_points_,
                                      SlothNLBase::ValuesAt::EndOfStep);
-    for (int i = 0; i < ir->GetNPoints(); i++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-      el[blk]->CalcShape(ip, Psi);
-      this->set_int_point(Tr, ip);
-
-      const double k = *elfun[blk] * Psi;
-      const double coef_a = this->a_value(i);
-      const double coef_b = this->b_at_points_.value(i);
-
-      double weight_coef = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      AddMult_a_VVt(coef_a * coef_b * weight_coef, Psi, *elmats(blk, blk));
-      this->add_a_jacobian(blk, i, el, Tr, coef_b * this->time_step_ * k * weight_coef, Psi,
-                           elmats);
-
-      // Coefficients depending on u at the end of the step: d/dk_j = dt d/du_j
-      for (int jblk = 0; jblk < num_blocks; ++jblk) {
-        const double d_a = this->a_derivative(i, jblk);
-        const double d_b = this->b_at_points_.derivative(i, jblk);
-        const double d = (d_a * coef_b + coef_a * d_b) * this->time_step_ * k * weight_coef;
-        if (d == 0.0) continue;
-        if (jblk == blk) {
-          AddMult_a_VVt(d, Psi, *elmats(blk, blk));
-        } else {
-          shape_j.SetSize(el[jblk]->GetDof());
-          el[jblk]->CalcShape(ip, shape_j);
-          AddMult_a_VWt(d, Psi, shape_j, *elmats(blk, jblk));
-        }
-      }
-    }
+    this->add_row_grad(blk, el, Tr, *ir, *elfun[blk], this->time_term(blk), elmats);
   }
 }
 
@@ -279,17 +230,11 @@ void TimeNLFormIntegrator<VARS>::eval_a_at_points(
 }
 
 /**
- * @brief Value of A at the integration point i (see eval_a_at_points)
+ * @brief Time-derivative term of block blk: coefficients A and B at the integration points of the
+ * current element (see Terms/TimeTerms.hpp)
  */
 template <class VARS>
-double TimeNLFormIntegrator<VARS>::a_value(const int i) const {
-  return this->a_at_points_.value(i);
-}
-
-/**
- * @brief Derivative of A with respect to block jblk at the integration point i
- */
-template <class VARS>
-double TimeNLFormIntegrator<VARS>::a_derivative(const int i, const int jblk) const {
-  return this->a_at_points_.derivative(i, jblk);
+TimeDerivativeTerm TimeNLFormIntegrator<VARS>::time_term(const int blk) const {
+  return TimeDerivativeTerm{{this->a_at_points_, blk}, {this->b_at_points_, blk}, blk,
+                            this->time_step_};
 }

@@ -102,8 +102,9 @@ class MeltingCalphadNLFormIntegrator : public MeltingBaseNLFormIntegrator<VARS> 
 
   void check_nucleus();
 
-  mfem::Vector Psi_;
   double get_seed_at_ip(const std::span<const double>& aux_values) const;
+  std::vector<double> seed_;  ///< seed term at the integration points of the current element
+  mfem::Vector shape_;        ///< work vector: shape functions at a point
 
  public:
   MeltingCalphadNLFormIntegrator(Geometry geometry, const double time_step,

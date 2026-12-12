@@ -32,7 +32,6 @@
 #include <utility>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Integrators/RobinNLFormIntegrator.hpp"
 #include "Integrators/SlothGridFunction.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
@@ -109,6 +108,8 @@ RobinNLFormIntegrator<VARS>::RobinNLFormIntegrator(
       robin_a(Coefficient(Glossary::Default, 0.0)),
       robin_b(Coefficient(Glossary::Default, 0.0)) {
   this->integrator_name_ = "Robin";
+  // Boundary term of values only (a u - b) psi
+  this->point_gradients_ = false;
 }
 
 /**
@@ -158,41 +159,22 @@ void RobinNLFormIntegrator<VARS>::AssembleElementVector(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array<mfem::Vector*>& elvect) {
   int num_blocks = el.Size();
+  // Set all blocks to zero
   for (int blk = 0; blk < num_blocks; ++blk) {
-    // Set all blocks to zero
-    int nd = el[blk]->GetDof();
-    Psi.SetSize(nd);
-    elvect[blk]->SetSize(nd);
+    elvect[blk]->SetSize(el[blk]->GetDof());
     *elvect[blk] = 0.;
-
-    // Add Robin on the right block
-    if (blk == static_cast<int>(blk_)) {
-      const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
-      // a and b at all the integration points of the boundary element
-      this->eval_coefficient_at_points(robin_a, blk, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
-                                       elfun, this->vaux_gf_, this->robin_a_at_points_);
-      this->eval_coefficient_at_points(robin_b, blk, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
-                                       elfun, this->vaux_gf_, this->robin_b_at_points_);
-
-      // Loop over integration points
-      for (int i = 0; i < ir->GetNPoints(); i++) {
-        const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-
-        el[blk]->CalcShape(ip, Psi);
-        this->set_int_point(Tr, ip);
-        const double u = (*elfun[blk]) * Psi;
-
-        double weight_coef = ip.weight * Tr.Weight();
-        if (this->isAxisymmetric()) {
-          weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-        }
-        const double val = weight_coef * (this->robin_a_at_points_.value(i) * u -
-                                          this->robin_b_at_points_.value(i));
-
-        add(*elvect[blk], val, Psi, *elvect[blk]);
-      }
-    }
   }
+
+  // Add Robin on the right block: (a u - b, psi)
+  const int blk = static_cast<int>(blk_);
+  const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+  // a and b at all the integration points of the boundary element
+  this->eval_coefficient_at_points(robin_a, blk, SlothNLBase::CoefValue, *el[blk], Tr, *ir, elfun,
+                                   this->vaux_gf_, this->robin_a_at_points_);
+  this->eval_coefficient_at_points(robin_b, blk, SlothNLBase::CoefValue, *el[blk], Tr, *ir, elfun,
+                                   this->vaux_gf_, this->robin_b_at_points_);
+  const RobinTerm term{{this->robin_a_at_points_, blk}, {this->robin_b_at_points_, blk}};
+  this->add_element_vector(*el[blk], Tr, *ir, *elfun[blk], term, *elvect[blk]);
 }
 
 /**
@@ -226,43 +208,21 @@ void RobinNLFormIntegrator<VARS>::AssembleElementGrad(
       }
     }
   }
+  // Set all diagonal blocks to zero
   for (int blk = 0; blk < num_blocks; ++blk) {
-    // Set all blocks to zero
-    int nd = el[blk]->GetDof();
-    int dim = el[blk]->GetDim();
-    Psi.SetSize(nd);
-    gradPsi.SetSize(nd, dim);
-    elmat(blk, blk)->SetSize(nd);
+    elmat(blk, blk)->SetSize(el[blk]->GetDof());
     *elmat(blk, blk) = 0.0;
-
-    // Add Robin on the right block
-    if (blk == static_cast<int>(blk_)) {
-      const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
-      // a, da/du and db/du at all the integration points of the boundary element
-      this->eval_coefficient_at_points(
-          robin_a, blk, SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative, *el[blk], Tr,
-          *ir, elfun, this->vaux_gf_, this->robin_a_at_points_);
-      this->eval_coefficient_at_points(robin_b, blk, SlothNLBase::CoefFirstDerivative, *el[blk], Tr,
-                                       *ir, elfun, this->vaux_gf_, this->robin_b_at_points_);
-
-      for (int i = 0; i < ir->GetNPoints(); i++) {
-        const mfem::IntegrationPoint& ip = ir->IntPoint(i);
-        el[blk]->CalcShape(ip, Psi);
-        const double u = (*elfun[blk]) * Psi;
-
-        this->set_int_point(Tr, ip);
-        double weight_coef = ip.weight * Tr.Weight();
-        if (this->isAxisymmetric()) {
-          weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
-        }
-
-        // d/du (a(u) u - b(u)) = a + a'(u) u - b'(u)
-        const double coeff_robin =
-            (this->robin_a_at_points_.value(i) + this->robin_a_at_points_.derivative(i, blk) * u -
-             this->robin_b_at_points_.derivative(i, blk)) *
-            weight_coef;
-        AddMult_a_VVt(coeff_robin, Psi, *elmat(blk, blk));
-      }
-    }
   }
+
+  // Add Robin on the right block: d/du (a(u) u - b(u)) = a + a'(u) u - b'(u)
+  const int blk = static_cast<int>(blk_);
+  const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+  // a, da/du and db/du at all the integration points of the boundary element
+  this->eval_coefficient_at_points(
+      robin_a, blk, SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative, *el[blk], Tr, *ir,
+      elfun, this->vaux_gf_, this->robin_a_at_points_);
+  this->eval_coefficient_at_points(robin_b, blk, SlothNLBase::CoefFirstDerivative, *el[blk], Tr,
+                                   *ir, elfun, this->vaux_gf_, this->robin_b_at_points_);
+  const RobinTerm term{{this->robin_a_at_points_, blk}, {this->robin_b_at_points_, blk}};
+  this->add_element_grad(*el[blk], *el[blk], Tr, *ir, *elfun[blk], term, *elmat(blk, blk));
 }

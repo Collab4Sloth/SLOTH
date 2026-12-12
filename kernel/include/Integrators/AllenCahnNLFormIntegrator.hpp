@@ -36,6 +36,7 @@
 
 #include "Coefficients/SlothBaseCoefficient.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
+#include "Integrators/Terms/PhaseFieldTerms.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Parameters/Parameter.hpp"
 #include "Parameters/Parameters.hpp"
@@ -74,19 +75,11 @@ class AllenCahnNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   /// Expected coefficients with a variational free energy (no Capillary)
   std::list<GlossaryType> expected_variational_list_{GlossaryType::Mobility,
                                                      GlossaryType::FreeEnergy};
-  mfem::DenseMatrix gradPsi;
-  mfem::Vector Psi, gradU;
-
-  std::vector<double> mob_at_ip_;   ///< mobility of each block at the current point
-  std::vector<double> dmob_at_ip_;  ///< dM/du_j at the current point
-
   // Coefficients of each block at the integration points of the current element (blocks with
   // the same finite element, see SlothNLFormIntegrator::eval_coefficient_at_points)
-  using CoefficientAtPoints = typename SlothNLBase::CoefficientAtPoints;
   std::vector<CoefficientAtPoints> mobility_at_points_;
   std::vector<CoefficientAtPoints> lambda_at_points_;
   std::vector<CoefficientAtPoints> energy_at_points_;
-  mfem::Vector grad_u_mob_, g_mob_;  ///< work vectors of add_mobility_derivative
 
   // Theta-scheme (theta != 1): dofs of theta u + (1 - theta) u_old on the current element, used
   // in the gradient term
@@ -96,14 +89,18 @@ class AllenCahnNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
                           const mfem::Array<const mfem::Vector*>& elfun);
   const mfem::Vector& gradient_term_dofs(const mfem::Array<const mfem::Vector*>& elfun,
                                          const int blk) const;
+  /// Element dofs of the fields interpolated at the integration points: gradient_term_dofs of
+  /// each block
+  std::vector<const mfem::Vector*> fields_;
+  void gradient_fields(const mfem::Array<const mfem::Vector*>& elfun);
+  AllenCahnTerm allen_cahn_term(const int num_blocks) const;
 
   // Variational free energy
   bool variational_ = false;  ///< FreeEnergy of the first block variational
   /// Variational free energy isotropic and not explicit: classic assembly with kappa_b
   bool isotropic_ = false;
   /// Derivatives of the variational free energy at the points of the current element
-  typename SlothNLBase::VariationalAtPoints energy_;
-  std::vector<mfem::Vector> residual_integrand_;  ///< integrand of R_b at one point (each block)
+  VariationalAtPoints energy_;
 
   void coefficients_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
                               const mfem::IntegrationRule& ir,
@@ -111,13 +108,6 @@ class AllenCahnNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   void mobility_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
                           const mfem::IntegrationRule& ir,
                           const mfem::Array<const mfem::Vector*>& elfun, const bool jacobian);
-  double integration_weight(mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
-  void variational_element_vector(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
-                                  const mfem::IntegrationRule& ir,
-                                  const mfem::Array<mfem::Vector*>& elvect);
-  void variational_element_grad(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
-                                const mfem::IntegrationRule& ir,
-                                const mfem::Array2D<mfem::DenseMatrix*>& elmats);
 
  protected:
   Coefficients lambda;
@@ -130,11 +120,6 @@ class AllenCahnNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   void get_coefficients() override;
 
   virtual void check_variables_consistency();
-
-  void add_mobility_derivative(const int blk, const double lamb, const double w_prime,
-                               const mfem::DenseMatrix& gradPsi, const mfem::Vector& Psi,
-                               const mfem::Vector& elfun_blk, const double weight_coef,
-                               const mfem::Array2D<mfem::DenseMatrix*>& elmats);
 
  public:
   void init() override;
