@@ -47,9 +47,12 @@ giving a circumradius of about 346.41 nm. The seeds follow Section 3.1 of Aagese
 | `-ntj` | 2 | Bubbles per triple line, with eight lines and centers at z = 70 and 210 nm |
 | `-r` | 44 | Radius of every initial sphere, in nm |
 
-The driver places bubbles on the analytic honeycomb using a fixed random seed. The diffuse
-profile uses the distance to the nearest center, including across periodic seams. Initialization
-fails if the requested bubbles cannot be placed without overlap.
+The honeycomb and its grain faces and triple lines are filled by hand in
+[`../common/Honeycomb.hpp`](../common/Honeycomb.hpp) (no Voro++ needed). The microstructure
+generator of SLOTH (`kernel/include/PreProcessing`) places the bubbles on it with a portable fixed
+seed (same numbers on every rank and platform) and gives the initial fields. The diffuse profile
+uses the distance to the nearest center, including across periodic seams. Initialization fails
+if the requested bubbles cannot be placed without overlap.
 
 ## Adaptive mesh refinement
 

@@ -10,7 +10,9 @@ All four grain labels are preserved by the reflection. The original `test3` grai
 are random, so `test3sym` draws mirror pairs instead. The default 23 full-cell grain-face
 bubbles become 11 pairs and one bubble centered on the cut. The triple lines and their two
 bubbles per line already come in mirror pairs. `-ngb` specifies the **full-cell** count; the
-half-cell has one bubble per pair and half of any bubble centered on the cut.
+half-cell has one bubble per pair and half of any bubble centered on the cut. The bubbles are
+placed by the microstructure generator of SLOTH with the mirror plane `x = 0` (and so `x = Lx/2`
+by periodicity), on the honeycomb of [`../common/Honeycomb.hpp`](../common/Honeycomb.hpp).
 Reflecting the result reconstructs the full-cell solution for these mirrored seeds.
 
 ## Build and run

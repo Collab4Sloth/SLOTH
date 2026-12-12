@@ -1,7 +1,8 @@
 # test2 — Voro++ polycrystal at the scale of Kim et al.
 
-This builds the 2D periodic polycrystal directly with the **Voro++** library linked into
-SLOTH (`SLOTH_USE_VORO=ON`). The grain centroids are fixed (or drawn from `-seed`, see below).
+This builds the 2D periodic polycrystal with the microstructure generator of SLOTH
+(`kernel/include/PreProcessing`), the grain boundaries being computed by **Voro++**
+(`SLOTH_USE_VORO=ON`). The grain centroids are fixed (or drawn from `-seed`, see below).
 The default follows the 1800 K comparison of
 Kim et al., *Materials Theory* 6:7 (2022), Figs. 3–4:
 
@@ -10,10 +11,13 @@ Kim et al., *Materials Theory* 6:7 (2022), Figs. 3–4:
 - **14 bubbles** of radius **730 nm** sampled on the Voro++ grain-boundary segments,
 - diffuse interface **480 nm**, element size **160 nm**.
 
-Voro++ uses a thin periodic container; the vertical faces between distinct grains project to
-2D grain-boundary edges. Bubbles are sampled along those edges with a fixed RNG, rejecting
-overlaps across periodic seams. The grain fields are initialized from the signed distance to
-the Voronoi bisectors; the bubble field is a tanh union of disks.
+`Tessellation` holds the periodic Voronoi tessellation of the centroids and `compute_topology`
+its grain-boundary segments (Voro++ in a thin layer: the vertical faces between distinct grains
+project to the 2D grain boundaries). `Bubbles::place` samples the bubbles uniformly along those
+segments with the portable generator of the kernel (seed 2019, same numbers on every platform),
+rejecting overlaps across periodic seams. `Microstructure` gives the initial fields: tanh profile
+of the signed distance to the Voronoi bisectors for each grain, times `1 - eta_b`, and tanh union
+of disks for the bubbles.
 
 Options of the run:
 
@@ -27,9 +31,8 @@ Options of the run:
   fully implicit free energy `-fi`) or staged scheme (CTest references). The AMR is driven by the
   order parameters in both cases. Outputs of the monolithic scheme go to `SavesMono/...`, with the
   inventories in the columns `rho_v_integral` and `rho_g_integral`.
-- `-seed N`: grain centroids drawn with the seed `N` instead of the fixed centroids of the
-  reference (default, negative seed). `-seed 2019` gives the centroids of the former fixed-mesh
-  test2.
+- `-seed N`: grain centroids drawn uniformly with the seed `N` (`Tessellation::random`, portable
+  generator) instead of the fixed centroids of the reference (default, negative seed).
 
 Build SLOTH with `SLOTH_USE_VORO=ON` (or pass `--voro=<install-prefix>` to `envSloth.sh`), then run
 from the build directory:

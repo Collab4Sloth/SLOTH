@@ -22,11 +22,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
-#include <limits>
-#include <map>
 #include <memory>
-#include <numbers>
-#include <random>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -34,6 +30,7 @@
 
 #include "../common/FissionGasModel.hpp"
 #include "../common/FissionGasMonolithic.hpp"
+#include "../common/Honeycomb.hpp"
 #include "./FissionGasCoefficients.hpp"
 #include "AnalyticalFunctions/AnalyticalFunctions.hpp"
 #include "Coefficients/Coefficient.hpp"
@@ -92,60 +89,6 @@ void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
   parse_run_options(args);
   MFEM_VERIFY(!(p.control_monolithic && p.control_semi_implicit),
               "The monolithic scheme uses the fully implicit free energy (-fi).");
-}
-
-/// Geometry of the ideal honeycomb (used for the initial bubbles, so that they lie exactly on
-/// the grain faces and grain edges regardless of the mesh): the periodic cell holds four
-/// hexagons of circumradius a = Lx/3. With layout "center" (Fig. 3 of the paper) the centers
-/// are (3a/2, sqrt(3)a), (0, 3 sqrt(3)a/2), (3a/2, 0), (0, sqrt(3)a/2): one full grain in the
-/// middle of the box, the other three split in half by the periodic boundaries. With layout
-/// "corner" the lattice origin is on a hexagon center instead. The grain faces are the 24
-/// hexagon edges (each shared by two hexagons, so every face is counted twice - the random
-/// placement over the 24 is still uniform), the grain edges (triple lines) are the 8 unique
-/// hexagon vertices.
-struct Honeycomb {
-  std::array<std::array<double, 2>, 4> centers;
-  std::array<std::array<std::array<double, 2>, 2>, 24> face_edges;  // (p, q) per hexagon edge
-  std::array<std::array<double, 2>, 8> triple_lines;
-  double a;  // hexagon circumradius = edge length
-};
-
-Honeycomb honeycomb(double lx, bool centered) {
-  Honeycomb h{};
-  h.a = lx / 3.;
-  const double s3 = std::sqrt(3.);
-  const double ly = 2. * s3 * h.a;
-  if (centered) {
-    h.centers = {
-        {{1.5 * h.a, s3 * h.a}, {0., 1.5 * s3 * h.a}, {1.5 * h.a, 0.}, {0., 0.5 * s3 * h.a}}};
-  } else {
-    h.centers = {
-        {{0., 0.}, {1.5 * h.a, 0.5 * s3 * h.a}, {0., s3 * h.a}, {1.5 * h.a, 1.5 * s3 * h.a}}};
-  }
-  int ne = 0;
-  std::map<std::pair<long, long>, std::array<double, 2>> verts;
-  const auto wrap = [](double coord, double length) {
-    const double wrapped = coord - length * std::floor(coord / length);
-    return std::abs(std::remainder(coord, length)) < 1.e-9 * length ? 0. : wrapped;
-  };
-  for (const auto& c : h.centers) {
-    std::array<std::array<double, 2>, 6> v;
-    for (int k = 0; k < 6; k++) {
-      const double ang = k * std::numbers::pi / 3.;
-      v[k] = {c[0] + h.a * std::cos(ang), c[1] + h.a * std::sin(ang)};
-      // Snap roundoff at the periodic seam before deduplicating vertices.
-      const double wx = wrap(v[k][0], lx);
-      const double wy = wrap(v[k][1], ly);
-      verts[{std::llround(wx / lx * 1.e9), std::llround(wy / ly * 1.e9)}] = {wx, wy};
-    }
-    for (int k = 0; k < 6; k++) {
-      h.face_edges[ne++] = {v[k], v[(k + 1) % 6]};
-    }
-  }
-  MFEM_VERIFY(verts.size() == h.triple_lines.size(), "Expected eight honeycomb triple lines.");
-  int nv = 0;
-  for (const auto& kv : verts) h.triple_lines[nv++] = kv.second;
-  return h;
 }
 
 ///---------------
@@ -254,149 +197,60 @@ int main(int argc, char* argv[]) {
   const double width = 30.;
   const double radius = p.control_bubble_radius;
 
-  // Initial conditions of Section 3.1 of the paper (Fig. 3): spherical bubbles of radius 44 nm,
-  // two on each of the eight triple lines at spacing lTJ = Lz/2, and nGB = NGB * AGB bubbles
-  // placed uniformly at random on the grain faces (NGB = 20/um2). The geometry is the ideal
-  // honeycomb, not the mesh, so the bubbles lie exactly on the grain faces / grain edges.
-  const Honeycomb hc = honeycomb(Lx, p.control_layout == "center");
-  using Point = std::array<double, 3>;
-  const auto distance_squared = [periods](const Point& a, const Point& b) {
-    double squared = 0.;
-    for (std::size_t i = 0; i < periods.size(); ++i) {
-      const double delta = std::remainder(a[i] - b[i], periods[i]);
-      squared += delta * delta;
-    }
-    return squared;
-  };
+  // Initial conditions of Section 3.1 of the paper (Fig. 3) on the full cell: spherical bubbles
+  // of radius 44 nm, two on each of the eight triple lines at spacing lTJ = Lz/2, and
+  // nGB = NGB * AGB bubbles placed uniformly at random on the grain faces (NGB = 20/um2), centres
+  // at least 2r apart (periodic images included). The geometry is the ideal honeycomb of the full
+  // cell (../common/Honeycomb.hpp), not the mesh. The kernel generator
+  // (PreProcessing/Microstructure.hpp) places the bubbles with their images by the mirror plane
+  // x = 0 (and so x = Lx/2, by periodicity), with a portable fixed seed, and gives the fields.
+  // The eight triple lines are exchanged in pairs by the mirror; an odd number of grain-face
+  // bubbles puts one bubble on the cut x = Lx/2, where the horizontal grain faces cross it at
+  // two y locations.
+  const HoneycombCell hc = honeycomb_cell(Lx, Lz, p.control_layout == "center");
   const bool has_bubbles = p.control_nb_gb_bubbles > 0 || p.control_nb_tj_per_line > 0;
   MFEM_VERIFY(!has_bubbles || 2. * radius <= std::min({Lx, Ly, Lz}),
               "A bubble would overlap its own periodic image.");
-  std::vector<Point> bubbles;
-  const double min_dist2 = 4. * radius * radius;
-  const auto overlaps = [&](const Point& candidate) {
-    return std::any_of(bubbles.begin(), bubbles.end(), [&](const Point& other) {
-      return distance_squared(candidate, other) < min_dist2;
-    });
-  };
-  // triple-line bubbles: evenly spaced along each of the 8 vertical triple lines
-  for (const auto& xy : hc.triple_lines) {
-    for (int k = 0; k < p.control_nb_tj_per_line; k++) {
-      const double z = (k + 0.5) * Lz / p.control_nb_tj_per_line;
-      const Point center{xy[0], xy[1], z};
-      MFEM_VERIFY(!overlaps(center),
-                  "Triple-line bubbles overlap; decrease their count or radius.");
-      bubbles.push_back(center);
-    }
+  BubblePlacement<DIM> on_triple_lines;
+  on_triple_lines.sites = triple_line_points(hc.topology, p.control_nb_tj_per_line);
+  on_triple_lines.count = static_cast<int>(on_triple_lines.sites.points.size()) / 2;
+  on_triple_lines.radius = RadiusLaw::constant(radius);
+  BubblePlacement<DIM> on_cut;
+  const double y_cut = p.control_layout == "center" ? Ly / 4. : 0.;
+  for (const double y : {y_cut, y_cut + Ly / 2.}) {
+    on_cut.sites.simplices.push_back({{Lx / 2., y, 0.}, {Lx / 2., y, Lz}});
   }
-  const int nb_tj = static_cast<int>(bubbles.size());
-  // grain-face bubbles: uniform over the 24 hexagon edges (the 12 grain faces, each shared by
-  // two hexagons), no overlap (centres at least 2r apart, periodic images included). Fixed
-  // seed: identical on every rank and between runs.
-  const double gb_area = 12. * hc.a * Lz;  // = 2 sqrt(3) * 1.2 um * Lz
-  std::mt19937 rng(2019u);                 // fixed seed for a reproducible initial condition
-  std::uniform_real_distribution<double> unif(0., 1.);
-  for (int k = 0; k < p.control_nb_gb_bubbles;) {
-    // An odd full-cell count requires one unpaired seed. At x = Lx/2, the
-    // horizontal grain boundaries cross the cut at two y locations.
-    const bool on_cut = k == 0 && p.control_nb_gb_bubbles % 2 != 0;
-    const auto before = bubbles.size();
-    for (int attempt = 0; attempt < 2000; ++attempt) {
-      Point center;
-      if (on_cut) {
-        const double y = p.control_layout == "center" ? Ly / 4. : 0.;
-        center = {Lx / 2., y + (unif(rng) < 0.5 ? 0. : Ly / 2.), unif(rng) * Lz};
-      } else {
-        const auto& e = hc.face_edges[static_cast<std::size_t>(unif(rng) * hc.face_edges.size())];
-        const double s = unif(rng) * hc.a;  // along the edge (length a)
-        const double z = unif(rng) * Lz;
-        center = {e[0][0] + s * (e[1][0] - e[0][0]) / hc.a,
-                  e[0][1] + s * (e[1][1] - e[0][1]) / hc.a, z};
-      }
-      if (overlaps(center)) continue;
-      if (!on_cut) {
-        const Point reflected{-center[0], center[1], center[2]};
-        if (distance_squared(center, reflected) < min_dist2 || overlaps(reflected)) continue;
-        bubbles.push_back(reflected);
-      }
-      bubbles.push_back(center);
-      break;
-    }
-    MFEM_VERIFY(
-        bubbles.size() > before,
-        "Could not place all grain-face bubbles without overlap; reduce their count or radius.");
-    k += static_cast<int>(bubbles.size() - before);
-  }
+  on_cut.count = p.control_nb_gb_bubbles % 2;
+  on_cut.radius = RadiusLaw::constant(radius);
+  BubblePlacement<DIM> on_faces;
+  on_faces.sites = hc.topology.face_sites();
+  on_faces.count = p.control_nb_gb_bubbles / 2;
+  on_faces.radius = RadiusLaw::constant(radius);
+  PlacementOptions<DIM> placement_options;
+  placement_options.mirror_planes = {{0, 0.}};
+  placement_options.rng_seed = 2019;
+  const auto& box = hc.tessellation.box();
+  const Microstructure<DIM> microstructure(
+      hc.tessellation,
+      Bubbles<DIM>::place(box, {on_triple_lines, on_cut, on_faces}, placement_options), width);
+  const double gb_area = 12. * Lx / 3. * Lz;  // = 2 sqrt(3) * 1.2 um * Lz
+  const auto nb_tj = on_triple_lines.sites.points.size();
   const auto elements = spatial.get_mesh()->GetGlobalNE();
   if (mfem::Mpi::WorldRank() == 0) {
+    // Geometry for ../../../../scripts/plot_microstructure.py and ParaView (grain boundaries)
+    hc.tessellation.write("microstructure_seeds.txt");
+    microstructure.bubbles().write("microstructure_bubbles.txt");
+    hc.topology.write_vtk("microstructure_boundaries.vtk");
     std::cout << "Hexagonal half-cell: " << elements << " hexahedra on "
               << mesh_lengths[0] << " x " << Ly << " x " << Lz << " nm.\n";
-    std::cout << "Full-cell geometry: " << NB_GRAINS << " grains, 12 grain faces"
-              << " (AGB = " << gb_area << " nm2), " << hc.triple_lines.size() << " triple lines, "
-              << p.control_nb_gb_bubbles << " reflection-symmetric grain-face bubbles (NGB = "
+    std::cout << "Full-cell geometry: " << NB_GRAINS << " grains, " << hc.topology.faces.size()
+              << " grain faces (AGB = " << gb_area << " nm2), "
+              << hc.topology.triple_lines.size() << " triple lines, " << p.control_nb_gb_bubbles
+              << " reflection-symmetric grain-face bubbles (NGB = "
               << 1.e6 * p.control_nb_gb_bubbles / gb_area << "/um2) and " << nb_tj
               << " triple-line bubbles (NTJ = " << 1.e3 * p.control_nb_tj_per_line / Lz
               << "/um), radius " << radius << " nm." << std::endl;
   }
-
-  // The tanh profile is monotone, so evaluate it only at the nearest center.
-  auto bubble_field = [bubbles, width, radius, distance_squared](const mfem::Vector& x) {
-    const Point point{x[0], x[1], x[2]};
-    double nearest = std::numeric_limits<double>::infinity();
-    for (const auto& center : bubbles) {
-      nearest = std::min(nearest, distance_squared(point, center));
-    }
-    return 0.5 - 0.5 * std::tanh(2. * (std::sqrt(nearest) - radius) / width);
-  };
-
-  // Bubble phase: tanh bubbles on the grain faces and grain edges, everywhere in the domain.
-  auto ic_bubble = std::function<double(const mfem::Vector&, double)>(
-      [bubble_field](const mfem::Vector& x, [[maybe_unused]] double time) {
-        return bubble_field(x);
-      });
-  // Grain i: diffuse profile of the signed distance to the boundary of the hexagons of grain i,
-  // cut by the bubbles. The hexagons are the Voronoi cells of the honeycomb centers, numbered as
-  // in ../hex_cell.py (grain_of): centers (m, n) = (off_m + 3i, off_n + 2j + i % 2) in lattice
-  // units x = m a / 2, y = n sqrt(3) a / 2, grain (i % 2) + 2 (j % 2) + 1. The field is defined
-  // everywhere and periodic (x is first brought back into the cell), hence the same on every rank
-  // and at the periodic images (an initial condition projected on the attribute sets "grain_i"
-  // depends on the partition at the shared dofs).
-  struct Site {
-    double x;
-    double y;
-    int grain;
-  };
-  std::vector<Site> sites;
-  const bool centered = p.control_layout == "center";
-  const int off_m = centered ? 3 : 0;
-  const int off_n = centered ? 2 : 0;
-  for (int i = -2; i < 4; ++i) {
-    for (int j = -2; j < 4; ++j) {
-      const int pi = ((i % 2) + 2) % 2;
-      const int pj = ((j % 2) + 2) % 2;
-      const int m = off_m + 3 * i;
-      const int n = off_n + 2 * j + pi;
-      sites.push_back({0.5 * m * hc.a, 0.5 * std::sqrt(3.) * n * hc.a, pi + 2 * pj + 1});
-    }
-  }
-  const auto grain_distance = [sites, Lx, Ly](const mfem::Vector& x, const int grain) {
-    const double px = x[0] - Lx * std::floor(x[0] / Lx);
-    const double py = x[1] - Ly * std::floor(x[1] / Ly);
-    const auto dist2 = [px, py](const Site& c) {
-      return (px - c.x) * (px - c.x) + (py - c.y) * (py - c.y);
-    };
-    // Nearest center of the grain, then the closest bisector with the centers of the other grains
-    const Site* own = nullptr;
-    for (const auto& c : sites) {
-      if (c.grain == grain && (own == nullptr || dist2(c) < dist2(*own))) own = &c;
-    }
-    double distance = std::numeric_limits<double>::infinity();
-    for (const auto& c : sites) {
-      if (c.grain == grain) continue;
-      const double length = std::hypot(c.x - own->x, c.y - own->y);
-      distance = std::min(distance, (dist2(c) - dist2(*own)) / (2. * length));
-    }
-    return distance;
-  };
 
   VARS op_vars;
   std::vector<SPA*> op_spatials;
@@ -404,16 +258,12 @@ int main(int argc, char* argv[]) {
     SPA* s = grain_spas[i - 1].get();
     auto bcs = BoundaryConditions<FECollection, DIM>(s, boundaries);
     const std::string name = "eta_g" + std::to_string(i);
-    const auto ic_grain = AnalyticalFunctions<DIM>(
-        [bubble_field, grain_distance, width, i](const mfem::Vector& x, double) {
-          return (1. - bubble_field(x)) * 0.5 * (1. + std::tanh(2. * grain_distance(x, i) / width));
-        });
-    op_vars.add(VAR(s, bcs, name, Glossary::PhaseField, 2, ic_grain));
+    op_vars.add(VAR(s, bcs, name, Glossary::PhaseField, 2, microstructure.grain_function(i - 1)));
     op_vars.get_variable(name).set_additional_information("eta");
     op_spatials.push_back(s);
   }
   auto op_vb =
-      VAR(&spatial, op_bcs, "eta_b", Glossary::PhaseField, 2, AnalyticalFunctions<DIM>(ic_bubble));
+      VAR(&spatial, op_bcs, "eta_b", Glossary::PhaseField, 2, microstructure.bubble_function());
   op_vb.set_additional_information("eta");
   op_vars.add(op_vb);
   op_spatials.push_back(&spatial);
