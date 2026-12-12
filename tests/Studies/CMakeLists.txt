@@ -1,7 +1,6 @@
 
-if(SLOTH_USE_VORO)
-    add_subdirectory(multigrains)
-endif(SLOTH_USE_VORO)
+# multigrains: periodic Voronoi grains from the kernel generator (no Voro++ needed)
+add_subdirectory(multigrains)
 
 add_subdirectory(sintering)
 add_subdirectory(nucleation)
