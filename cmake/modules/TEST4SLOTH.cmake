@@ -14,6 +14,10 @@ if(NOT MPIEXEC_NUMPROC_FLAG)
   set(MPIEXEC_NUMPROC_FLAG "-np")
 endif()
 # COMPARISON test
+# cols: columns of col_compare.py separated by ";", the first one being the iteration or time
+# column, which is not compared (e.g. "2;3;4" compares the columns 3 and 4 at the times of the
+# column 2), or -1 for all the columns. The numbers of rows of the results and of the reference
+# must be equal.
 function(create_col_comparison test_name reference_file results_file cols criterion threshold test_will_fail test_depend test_label)
   set(DEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/ref_${test_name})
   file(GLOB_RECURSE REF_FILE ${CMAKE_CURRENT_SOURCE_DIR}/ref/${reference_file})
