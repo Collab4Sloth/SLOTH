@@ -16,7 +16,7 @@
     },
     {
         "expression": "(eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*ka) + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*kb)",
-        "constants": "(Va:1.0),(ka:10.0),(kb:10.0),(ca:0.1),(cb:0.9),(eps:1.0e-12)",
+        "constants": "(Va:1.0),(ka:10.0),(kb:10.0),(eps:1.0e-12)",
         "variables": "mu",
         "auxiliary_variables": "eta(1..3)",
         "class_name": "SusceptibilityAagesen2018",
@@ -47,7 +47,7 @@
     },
     {
         "expression": "(eta1*eta1)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*ka) + (eta2*eta2 + eta3*eta3)/(Sum(eta[i]*eta[i], (i, 1, 3))+eps)/(Va*Va*kb)",
-        "constants": "(Va:1.0),(ka:10.0),(kb:10.0),(ca:0.1),(cb:0.9),(eps:1.0e-12)",
+        "constants": "(Va:1.0),(ka:10.0),(kb:10.0),(eps:1.0e-12)",
         "variables": "eta(1..3),mu",
         "class_name": "SusceptibilityMonoAagesen2018",
         "outputfile": "FissionGasCoefficients"
