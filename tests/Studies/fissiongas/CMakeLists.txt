@@ -58,7 +58,12 @@ else()
 endif()
 # The 3D cases share the code of the 2D ones (templates on the dimension): they are built in any
 # case, and registered with CTest only on request (long runs).
-option(FISSIONGAS_3D_TESTS "Register the 3D fission-gas cases test3 and test3sym with CTest" OFF)
+option(FISSIONGAS_3D_TESTS "Register the 3D fission-gas cases test3, test3sym and test4 with CTest" OFF)
 add_subdirectory(test3)
 add_subdirectory(test3sym)
+if(SLOTH_USE_VORO)
+    add_subdirectory(test4)
+else()
+    message(STATUS "FissionGas3Dtest4: enable SLOTH_USE_VORO to build the random Voronoi case")
+endif()
 add_subdirectory(periodic3d)
