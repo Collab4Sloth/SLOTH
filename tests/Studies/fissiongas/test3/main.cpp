@@ -4,6 +4,8 @@
  * @brief 3D version of the Aagesen et al. model on the microstructure of their Fig. 3: four
  * uniform hexagonal grains in the x-y plane, extruded in z, fully periodic (grain faces =
  * vertical grain-boundary surfaces, grain edges = the 8 vertical triple lines).
+ * @version 0.2
+ * @date 2026-12-13
  *
  * L.K. Aagesen, D. Schwen, M.R. Tonks, Y. Zhang, "Phase-field modeling of fission gas bubble
  * growth on grain boundaries and triple junctions in UO2 nuclear fuel", Comput. Mater. Sci. 161
@@ -54,10 +56,6 @@
 #include "../common/FissionGasMonolithic.hpp"
 #include "../common/Honeycomb.hpp"
 #include "./FissionGasCoefficients.hpp"
-#include "AnalyticalFunctions/AnalyticalFunctions.hpp"
-#include "Coefficients/Coefficient.hpp"
-#include "Glossary/Glossary.hpp"
-#include "Options/TimeOptions.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 
@@ -109,8 +107,7 @@ void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
                  "Box size in y (periodic images of the bubbles).");
   args.AddOption(&p.control_lz, "-lz", "--box_lz",
                  "Box size in z (periodic images of the bubbles).");
-  args.AddOption(&p.control_layout, "-layout", "--layout",
-                 "Honeycomb layout: center or corner.");
+  args.AddOption(&p.control_layout, "-layout", "--layout", "Honeycomb layout: center or corner.");
   args.AddOption(&p.control_monolithic, "-mono", "--monolithic", "-staged", "--staged",
                  "Monolithic (eta, mu_v, mu_g) scheme, or staged scheme.");
   parse_run_options(args);
@@ -123,13 +120,17 @@ void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
 ///---------------
 int main(int argc, char* argv[]) {
   //---------------------------------------
-  // Initialize MPI and HYPRE
+  // Initialize MPI, HYPRE and the device
   //---------------------------------------
-  mfem::Mpi::Init(argc, argv);
-  mfem::Hypre::Init();
+  Sloth::Init(argc, argv);  // MPI, HYPRE and device (--device=..., SLOTH_DEVICE)
   //---------------------------------------
+  // Profiling start
   Profiling::getInstance().enable();
+  //---------------------------------------
 
+  // ################ //
+  //   Read options   //
+  // ################ //
   TestParameters p;
   mfem::OptionsParser args(argc, argv);
   common_parameters(args, p);
@@ -149,16 +150,7 @@ int main(int argc, char* argv[]) {
 
   setVerbosity(p.control_verbose ? Verbosity::Debug : Verbosity::Quiet);
 
-  /////////////////////////
-  const int DIM = 3;
-  using FECollection = Test<DIM>::FECollection;
-  using VARS = Test<DIM>::VARS;
-  using VAR = Test<DIM>::VAR;
-  using PST = Test<DIM>::PST;
-  using SPA = Test<DIM>::SPA;
-  /////////////////////////
-  using OPE = TransientOperator<FECollection, DIM>;
-  using PB = Problem<OPE, VARS, PST>;
+  using namespace Sloth3D;
 
   const std::string& main_folder_path = "Saves";
 
@@ -192,9 +184,9 @@ int main(int argc, char* argv[]) {
   //     Boundary conditions     //
   // ##############################
   const std::vector<Boundary> boundaries{Boundary("periodic", 0, "Periodic")};
-  auto op_bcs = BoundaryConditions<FECollection, DIM>(&spatial, boundaries);
-  auto muv_bcs = BoundaryConditions<FECollection, DIM>(&spatial_muv, boundaries);
-  auto mug_bcs = BoundaryConditions<FECollection, DIM>(&spatial_mug, boundaries);
+  auto op_bcs = BCS(&spatial, boundaries);
+  auto muv_bcs = BCS(&spatial_muv, boundaries);
+  auto mug_bcs = BCS(&spatial_mug, boundaries);
 
   // ###########################################
   //            Physical models               //
@@ -270,10 +262,10 @@ int main(int argc, char* argv[]) {
   }
 
   VARS op_vars;
-  std::vector<SPA*> op_spatials;
+  SPAS op_spatials;
   for (int i = 1; i <= NB_GRAINS; i++) {
     SPA* s = grain_spas[i - 1].get();
-    auto bcs = BoundaryConditions<FECollection, DIM>(s, boundaries);
+    auto bcs = BCS(s, boundaries);
     const std::string name = "eta_g" + std::to_string(i);
     op_vars.add(VAR(s, bcs, name, Glossary::PhaseField, 2, microstructure.grain_function(i - 1)));
     op_vars.get_variable(name).set_additional_information("eta");
@@ -359,7 +351,7 @@ int main(int argc, char* argv[]) {
     for (std::size_t i = 0; i < op_vars.get_variables_number(); i++) mono_vars.add(op_vars[i]);
     mono_vars.add(muv_v);
     mono_vars.add(mug_v);
-    std::vector<SPA*> mono_spatials(op_spatials);
+    SPAS mono_spatials(op_spatials);
     mono_spatials.push_back(&spatial_muv);
     mono_spatials.push_back(&spatial_mug);
 
@@ -372,12 +364,11 @@ int main(int argc, char* argv[]) {
     mono_coefs.push_back(
         monolithic_species_coefficients(diffusivity, source_gas, p.control_mono_bdf2));
 
-    OPE mono_oper(mono_spatials, {"AllenCahn", "SourceTerm"},
-                  Parameters(Parameter("species_number", 2)),
-                  monolithic_time_scheme(p.control_mono_bdf2),
-                  "GrandPotentialTimeDerivative");
+    TransientOPE mono_oper(
+        mono_spatials, {"AllenCahn", "SourceTerm"}, Parameters(Parameter("species_number", 2)),
+        monolithic_time_scheme(p.control_mono_bdf2), "GrandPotentialTimeDerivative");
     set_monolithic_solvers(mono_oper, p);
-    PB mono_pb("Monolithic", mono_oper, mono_vars, mono_coefs, mono_pst);
+    TransientPB mono_pb("Monolithic", mono_oper, mono_vars, mono_coefs, mono_pst);
     mono_pb.set_vtk_coefficients(monolithic_phase_fraction_outputs());
     mono_pb.set_integral_coefficients(monolithic_inventories());
 
@@ -395,28 +386,28 @@ int main(int argc, char* argv[]) {
   // ####################
   //     operators     //
   // ####################
-  OPE op_oper(op_spatials, {"AllenCahn"}, TimeScheme::EulerImplicit, "TimeDerivative");
+  TransientOPE op_oper(op_spatials, {"AllenCahn"}, TimeScheme::EulerImplicit, "TimeDerivative");
   set_solvers(op_oper, p);
 
   // Chemical potentials: diffusion, phase change and production (see species_coefficients).
-  std::vector<SPA*> mu_spatials{&spatial_muv};
-  OPE muv_oper(mu_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
-               TimeScheme::EulerImplicit, "MassTimeDerivative");
+  SPAS mu_spatials{&spatial_muv};
+  TransientOPE muv_oper(mu_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
+                        TimeScheme::EulerImplicit, "MassTimeDerivative");
   set_solvers(muv_oper, p);
 
-  std::vector<SPA*> mug_spatials{&spatial_mug};
-  OPE mug_oper(mug_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
-               TimeScheme::EulerImplicit, "MassTimeDerivative");
+  SPAS mug_spatials{&spatial_mug};
+  TransientOPE mug_oper(mug_spatials, {"Fick", "PhaseChangeSource", "SourceTerm"},
+                        TimeScheme::EulerImplicit, "MassTimeDerivative");
   set_solvers(mug_oper, p);
 
   // ####################
   //     problems      //
   // ####################
   // One coefficient block per order parameter (NB_GRAINS grains + the bubble).
-  PB op_pb("OrderParameters", op_oper, op_vars, std::vector<Coefficients>(NB_OPS, op_coef), v_pst,
-           muv_vars, mug_vars);
-  PB muv_pb("MuVac", muv_oper, muv_vars, {muv_coef}, v_pst, op_vars);
-  PB mug_pb("MuGas", mug_oper, mug_vars, {mug_coef}, v_pst, op_vars);
+  TransientPB op_pb("OrderParameters", op_oper, op_vars, std::vector<Coefficients>(NB_OPS, op_coef),
+                    v_pst, muv_vars, mug_vars);
+  TransientPB muv_pb("MuVac", muv_oper, muv_vars, {muv_coef}, v_pst, op_vars);
+  TransientPB mug_pb("MuGas", mug_oper, mug_vars, {mug_coef}, v_pst, op_vars);
 
   mug_pb.set_vtk_coefficients(phase_fraction_outputs());
 
