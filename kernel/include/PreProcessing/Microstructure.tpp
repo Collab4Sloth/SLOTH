@@ -544,12 +544,64 @@ double Tessellation<DIM>::signed_distance(const Point& x, const int grain) const
 }
 
 /**
- * @brief
+ * @brief Signed distances of x to the boundaries of all the grains (see signed_distance). A grain
+ * whose distance is surely below -cutoff is not evaluated and gets -infinity: the plane between
+ * its seed of smallest power and the seed of smallest power of all (another grain) is one of the
+ * planes of the minimum, hence an upper bound of its distance.
  *
- * @tparam DIM
- * @param x
- * @return Tessellation<DIM>::Point
+ * @tparam DIM Spatial dimension
+ * @param x Point
+ * @param cutoff Non-negative cutoff
+ * @return std::vector<double> Signed distance of each grain (-infinity beyond the cutoff)
  */
+template <int DIM>
+std::vector<double> Tessellation<DIM>::signed_distances(const Point& x, const double cutoff) const {
+  MFEM_VERIFY(cutoff >= 0., "Tessellation: negative cutoff.");
+  const double infinity = std::numeric_limits<double>::infinity();
+  const auto nb_grains = static_cast<std::size_t>(this->nb_grains_);
+  // Seed of smallest power of each grain, and of all the seeds (same choice as
+  // nearest_seed_of_grain: first seed of smallest power)
+  std::vector<int> own(nb_grains, -1);
+  std::vector<double> own_power(nb_grains, infinity);
+  int nearest = -1;
+  double smallest = infinity;
+  for (int i = 0; i < static_cast<int>(this->seeds_.size()); ++i) {
+    const auto g = static_cast<std::size_t>(this->seeds_[static_cast<std::size_t>(i)].grain);
+    const double p = this->power(x, i);
+    if (p < own_power[g]) {
+      own_power[g] = p;
+      own[g] = i;
+    }
+    if (p < smallest) {
+      smallest = p;
+      nearest = i;
+    }
+  }
+  const auto& s_n = this->seeds_[static_cast<std::size_t>(nearest)];
+
+  std::vector<double> distances(nb_grains, -infinity);
+  for (std::size_t g = 0; g < nb_grains; ++g) {
+    if (static_cast<int>(g) != s_n.grain) {
+      // Upper bound: plane of equal power between the seed of g and s_n (image of offset 0)
+      const auto& s_i = this->seeds_[static_cast<std::size_t>(own[g])];
+      const Point y = this->box_.difference(x, s_i.position);
+      const Point t = this->box_.difference(s_n.position, s_i.position);
+      double y2 = 0., t2 = 0., yt2 = 0.;
+      for (int k = 0; k < DIM; ++k) {
+        y2 += y[k] * y[k];
+        t2 += t[k] * t[k];
+        yt2 += (y[k] - t[k]) * (y[k] - t[k]);
+      }
+      if (t2 > 0. &&
+          ((yt2 - s_n.weight) - (y2 - s_i.weight)) / (2. * std::sqrt(t2)) < -cutoff) {
+        continue;
+      }
+    }
+    distances[g] = this->signed_distance(x, static_cast<int>(g));
+  }
+  return distances;
+}
+
 /**
  * @brief Point of the first DIM coordinates of x
  *
@@ -1098,7 +1150,8 @@ int Microstructure<DIM>::nb_bubble_phases() const {
 }
 
 /**
- * @brief Fields of the bubble phases at x, eta_{b,k} = 1/2 (1 - tanh(2 d_k / width))
+ * @brief Fields of the bubble phases at x, eta_{b,k} = p(-d_k) / max(1, sum_l p(-d_l)) with
+ * p(d) = 1/2 (1 + tanh(2 d / width))
  *
  * @tparam DIM Spatial dimension
  * @param data Data of the microstructure
@@ -1111,11 +1164,18 @@ std::vector<double> Microstructure<DIM>::bubble_fractions(const Data& data, cons
   for (std::size_t k = 0; k < fractions.size(); ++k) {
     fractions[k] = profile(-data.bubbles.signed_distance(x, static_cast<int>(k)), data.width);
   }
+  // Overlapping bubbles of different phases: the bubble fractions sum to 1 at most
+  double sum = 0.;
+  for (const double f : fractions) sum += f;
+  if (sum > 1.) {
+    for (double& f : fractions) f /= sum;
+  }
   return fractions;
 }
 
 /**
- * @brief Fraction of the matrix (the grains), max(0, 1 - sum_k eta_{b,k})
+ * @brief Fraction of the matrix (the grains), 1 - sum_k eta_{b,k} (max with 0 against the
+ * roundoff)
  *
  * @tparam DIM Spatial dimension
  * @param fractions Fields of the bubble phases
@@ -1129,7 +1189,32 @@ double Microstructure<DIM>::matrix_fraction(const std::vector<double>& fractions
 }
 
 /**
- * @brief Field of the grain g at x: max(0, 1 - sum_k eta_{b,k}) 1/2 (1 + tanh(2 d_g / width))
+ * @brief Fields of all the grains at x: eta_g = (1 - sum_k eta_{b,k}) p(d_g) / sum_h p(d_h). The
+ * grains farther than 10 width are not evaluated (p(-10 width) < 1e-17); the grain of the seed
+ * of smallest power at x has d >= 0, so that the sum is at least 1/2.
+ *
+ * @tparam DIM Spatial dimension
+ * @param data Data of the microstructure
+ * @param x Point
+ * @return std::vector<double> Field of each grain
+ */
+template <int DIM>
+std::vector<double> Microstructure<DIM>::grain_fractions(const Data& data, const Point& x) {
+  const double matrix = matrix_fraction(bubble_fractions(data, x));
+  const auto distances = data.tessellation.signed_distances(x, 10. * data.width);
+  std::vector<double> fractions(distances.size(), 0.);
+  double sum = 0.;
+  for (std::size_t g = 0; g < distances.size(); ++g) {
+    if (distances[g] == -std::numeric_limits<double>::infinity()) continue;
+    fractions[g] = profile(distances[g], data.width);
+    sum += fractions[g];
+  }
+  for (double& f : fractions) f *= matrix / sum;
+  return fractions;
+}
+
+/**
+ * @brief Field of the grain g at x (see grain_fractions)
  *
  * @tparam DIM Spatial dimension
  * @param x Point
@@ -1138,13 +1223,12 @@ double Microstructure<DIM>::matrix_fraction(const std::vector<double>& fractions
  */
 template <int DIM>
 double Microstructure<DIM>::grain(const Point& x, const int g) const {
-  const Data& data = *this->data_;
-  return matrix_fraction(bubble_fractions(data, x)) *
-         profile(data.tessellation.signed_distance(x, g), data.width);
+  MFEM_VERIFY(g >= 0 && g < this->nb_grains(), "Microstructure: grain " << g << " out of range.");
+  return grain_fractions(*this->data_, x)[static_cast<std::size_t>(g)];
 }
 
 /**
- * @brief Field of the bubble phase at x: 1/2 (1 - tanh(2 d_phase / width))
+ * @brief Field of the bubble phase at x (see bubble_fractions)
  *
  * @tparam DIM Spatial dimension
  * @param x Point
@@ -1153,12 +1237,14 @@ double Microstructure<DIM>::grain(const Point& x, const int g) const {
  */
 template <int DIM>
 double Microstructure<DIM>::bubble(const Point& x, const int phase) const {
-  return profile(-this->data_->bubbles.signed_distance(x, phase), this->data_->width);
+  MFEM_VERIFY(phase >= 0 && phase < this->nb_bubble_phases(),
+              "Microstructure: bubble phase " << phase << " out of range.");
+  return bubble_fractions(*this->data_, x)[static_cast<std::size_t>(phase)];
 }
 
 /**
  * @brief Mixture of a value in the matrix and of values in the bubble phases at x:
- * max(0, 1 - sum_k eta_{b,k}) v_m + sum_k eta_{b,k} v_k
+ * (1 - sum_k eta_{b,k}) v_m + sum_k eta_{b,k} v_k
  *
  * @tparam DIM Spatial dimension
  * @param x Point
@@ -1191,8 +1277,7 @@ AnalyticalFunctions<DIM> Microstructure<DIM>::grain_function(const int g) const 
   return AnalyticalFunctions<DIM>(std::function<double(const mfem::Vector&, double)>(
       [data = this->data_, g](const mfem::Vector& x, [[maybe_unused]] double time) {
         const auto p = microstructure_detail::to_point<DIM>(x);
-        return matrix_fraction(bubble_fractions(*data, p)) *
-               profile(data->tessellation.signed_distance(p, g), data->width);
+        return grain_fractions(*data, p)[static_cast<std::size_t>(g)];
       }));
 }
 
@@ -1211,7 +1296,7 @@ AnalyticalFunctions<DIM> Microstructure<DIM>::bubble_function(const int phase) c
   return AnalyticalFunctions<DIM>(std::function<double(const mfem::Vector&, double)>(
       [data = this->data_, phase](const mfem::Vector& x, [[maybe_unused]] double time) {
         const auto p = microstructure_detail::to_point<DIM>(x);
-        return profile(-data->bubbles.signed_distance(p, phase), data->width);
+        return bubble_fractions(*data, p)[static_cast<std::size_t>(phase)];
       }));
 }
 

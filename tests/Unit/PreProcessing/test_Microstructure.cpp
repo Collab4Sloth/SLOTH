@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
 #include <functional>
@@ -496,6 +497,55 @@ TEST_CASE("Bubbles: several phases", "[PreProcessing]") {
                                         "10 , 10\n1 , 2 , 0 , 0.5 , 0\n5 , 5 , 0 , 1 , 1\n");
     CHECK(Bubbles<2>::from_merope_csv(csv.path(), box).nb_phases() == 2);
   }
+}
+
+TEST_CASE("Tessellation: signed distances of all the grains with a cutoff", "[PreProcessing]") {
+  const auto box = square(10., true);
+  const auto tess = Tessellation<2>::random(box, 20, 11, 1.);
+  PortableRandom rng(4);
+  for (int n = 0; n < 200; ++n) {
+    const std::array<double, 2> x{rng.uniform(0., 10.), rng.uniform(0., 10.)};
+    const auto distances = tess.signed_distances(x, 0.5);
+    for (int g = 0; g < tess.nb_grains(); ++g) {
+      const double exact = tess.signed_distance(x, g);
+      const double d = distances[static_cast<std::size_t>(g)];
+      if (d == -std::numeric_limits<double>::infinity()) {
+        CHECK(exact < -0.5);  // skipped only beyond the cutoff
+      } else {
+        CHECK(d == exact);
+      }
+    }
+    // The grain of x and its neighbours within the cutoff are evaluated
+    CHECK(distances[static_cast<std::size_t>(
+              tess.seeds()[static_cast<std::size_t>(tess.nearest_seed(x))].grain)] >= 0.);
+  }
+}
+
+TEST_CASE("Microstructure: partition of unity at the triple junctions", "[PreProcessing]") {
+  // Random periodic Voronoi (triple junctions) with bubbles on random points, two phases
+  const auto box = square(10., true);
+  const auto tess = Tessellation<2>::random(box, 12, 5, 1.5);
+  const Bubbles<2> bubbles(box, {{{2., 2.}, 0.4, 0}, {{6., 7.}, 0.6, 1}, {{6.5, 7.}, 0.3, 0}});
+  const double width = GENERATE(0.3, 0.);
+  const Microstructure<2> micro(tess, bubbles, width);
+  PortableRandom rng(8);
+  double largest_grain_sum = 0.;
+  for (int n = 0; n < 500; ++n) {
+    const std::array<double, 2> x{rng.uniform(0., 10.), rng.uniform(0., 10.)};
+    double sum = micro.bubble(x, 0) + micro.bubble(x, 1);
+    double grains = 0.;
+    for (int g = 0; g < micro.nb_grains(); ++g) {
+      const double eta = micro.grain(x, g);
+      CHECK((eta >= 0. && eta <= 1.));
+      grains += eta;
+    }
+    largest_grain_sum = std::max(largest_grain_sum, grains);
+    CHECK_THAT(sum + grains, WithinAbs(1., 1.e-12));
+  }
+  CHECK(largest_grain_sum <= 1. + 1.e-12);
+  // Overlapping bubbles of different phases (centers 0.5 apart, radii 0.6 and 0.3): the bubble
+  // fields sum to 1 between them, no negative matrix
+  CHECK_THAT(micro.bubble({6.3, 7.}, 0) + micro.bubble({6.3, 7.}, 1), WithinAbs(1., 1.e-12));
 }
 
 TEST_CASE("Microstructure: bubble phases and mixture", "[PreProcessing]") {

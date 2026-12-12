@@ -124,6 +124,7 @@ class Tessellation {
   int nearest_seed(const Point& x) const;
   double signed_distance(const Point& x, const int grain) const;
   double signed_distance(const mfem::Vector& x, const int grain) const;
+  std::vector<double> signed_distances(const Point& x, const double cutoff) const;
 
   void write(const std::string& path) const;
 
@@ -254,16 +255,20 @@ class Bubbles {
 };
 
 /**
- * @brief Initial fields of a polycrystal with bubbles: for a grain g and a bubble phase k,
- *   eta_{b,k} = 1/2 (1 - tanh(2 d_k / width)),
- *   eta_g = max(0, 1 - sum_k eta_{b,k}) 1/2 (1 + tanh(2 d_g / width)),
+ * @brief Initial fields of a polycrystal with bubbles, a partition of unity
+ * (sum_g eta_g + sum_k eta_{b,k} = 1 everywhere): for a grain g and a bubble phase k, with the
+ * profiles p(d) = 1/2 (1 + tanh(2 d / width)),
+ *   eta_{b,k} = p(-d_k) / max(1, sum_l p(-d_l)),
+ *   eta_g = (1 - sum_k eta_{b,k}) p(d_g) / sum_h p(d_h),
  * d_g being the signed distance to the boundary of the cells of g (Tessellation, positive in g)
  * and d_k the signed distance to the nearest bubble surface of the phase k (Bubbles, negative
- * inside). width = 0 gives step profiles (1/2 on the boundaries). The max protects against
- * overlapping bubbles of different phases (e.g. read from files).
+ * inside). The normalization of the grains matters near the triple junctions (on a boundary
+ * between two grains p(d_g) + p(d_h) = 1 already); the one of the bubbles only for overlapping
+ * bubbles of different phases (e.g. read from files). width = 0 gives step profiles (1/2 on the
+ * boundaries). The grains farther than 10 width from x are not evaluated (p < 1e-17).
  *
  * The mixture of values v_m in the matrix (the grains) and v_k in the bubbles of the phase k,
- *   v = max(0, 1 - sum_k eta_{b,k}) v_m + sum_k eta_{b,k} v_k,
+ *   v = (1 - sum_k eta_{b,k}) v_m + sum_k eta_{b,k} v_k,
  * gives the initial condition of another field with the same interfaces (e.g. a chemical
  * potential or a concentration).
  *
@@ -305,6 +310,7 @@ class Microstructure {
   static double profile(const double distance, const double width);
   static std::vector<double> bubble_fractions(const Data& data, const Point& x);
   static double matrix_fraction(const std::vector<double>& fractions);
+  static std::vector<double> grain_fractions(const Data& data, const Point& x);
 };
 
 #include "PreProcessing/Microstructure.tpp"
