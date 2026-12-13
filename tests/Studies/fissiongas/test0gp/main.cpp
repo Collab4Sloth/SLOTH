@@ -245,7 +245,7 @@ int main(int argc, char* argv[]) {
     //   order parameters; M grad mu . grad psi for mu (Capillary 1, FreeEnergy 0, Mobility
     //   M = D chi);
     // - GrandPotentialTimeDerivative: d eta/dt for the order parameters,
-    //   (rho(u) - rho(u_old)) / dt for mu, rho = -d omega/d mu (omega: "GrandPotential" of
+    //   (rho(u) - rho(u_old)) / dt for mu, rho = -d omega/d mu (omega: GrandPotential of
     //   block 0), exact discrete conservation of the species.
     const Coefficient omega(Glossary::FreeEnergy, Scheme::Implicit,
                             GrandPotentialMonoAagesen2018());
@@ -253,7 +253,7 @@ int main(int argc, char* argv[]) {
     const Coefficients eta0_coefficients(
         omega, Coefficient(Glossary::Capillary, kappa), Coefficient(Glossary::Mobility, mobility),
         grad_energy,
-        Coefficient(CustomQuantity("GrandPotential"), Scheme::Implicit,
+        Coefficient(Glossary::GrandPotential, Scheme::Implicit,
                     GrandPotentialMonoAagesen2018()));
     const Coefficients eta_coefficients(omega, Coefficient(Glossary::Capillary, kappa),
                                         Coefficient(Glossary::Mobility, mobility), grad_energy);

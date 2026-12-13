@@ -135,6 +135,7 @@ enum class GlossaryType {
   ElasticEnergy,
   Density,
   Susceptibility,
+  GrandPotential,
   Custom  ///< Quantity defined outside the kernel, identified by its name (see CustomQuantity())
 };
 
@@ -363,6 +364,16 @@ static const GlossaryQuantity Density = GlossaryQuantity(
 static const GlossaryQuantity Susceptibility =
     GlossaryQuantity(GlossaryType::Susceptibility, GlossaryUnit::None,
                      "Susceptibility of a conserved species (derivative of its density)");
+
+/**
+ * @brief Quantity associated with the grand-potential density omega of the grand-potential model,
+ *        function of the order parameters and of the chemical potentials.
+ *
+ * @remark Used by the GrandPotentialTimeDerivative integrator: densities of the species
+ *         rho_s = -d omega / d mu_s.
+ */
+static const GlossaryQuantity GrandPotential = GlossaryQuantity(
+    GlossaryType::GrandPotential, GlossaryUnit::None, "Grand-potential density (dimensionless)");
 
 /**
  * @brief Quantity associated with the free energy used in phase-field equations

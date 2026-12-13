@@ -245,7 +245,7 @@ int main(int argc, char* argv[]) {
     //   Mobility M_s = D chi);
     // - SourceTerm: production s_s^0 h_m (explicit) for mu_v and mu_g, zero for eta;
     // - GrandPotentialTimeDerivative: d eta/dt for the order parameters, (rho_s(u) - rho_s(u_old))
-    //   / dt for mu_v and mu_g, rho_s = -d omega/d mu_s (omega: "GrandPotential" of block 0),
+    //   / dt for mu_v and mu_g, rho_s = -d omega/d mu_s (omega: GrandPotential of block 0),
     //   exact discrete conservation of the species up to the source.
     const Coefficient omega(Glossary::FreeEnergy, Scheme::Implicit, FgGrandPotential());
     const Coefficient no_source(Glossary::SourceTerm, 0.);
@@ -254,7 +254,7 @@ int main(int argc, char* argv[]) {
           omega, Coefficient(Glossary::Capillary, kappa), Coefficient(Glossary::Mobility, mobility),
           Coefficient(Glossary::GradEnergy, Scheme::Implicit, FgGradEnergy()), no_source);
       if (with_grand_potential) {
-        c.add(Coefficient(CustomQuantity("GrandPotential"), Scheme::Implicit, FgGrandPotential()));
+        c.add(Coefficient(Glossary::GrandPotential, Scheme::Implicit, FgGrandPotential()));
       }
       return c;
     };

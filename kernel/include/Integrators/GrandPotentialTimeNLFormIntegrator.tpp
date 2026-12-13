@@ -45,7 +45,7 @@
  * @param u_old        Vector of previous-time-step solution fields.
  * @param params       Parameters of the integrator ("species_number").
  * @param auxvars      Auxiliary variables required by the integrator.
- * @param coefficients List of coefficients ("GrandPotential" of block 0).
+ * @param coefficients List of coefficients (Glossary::GrandPotential of block 0).
  */
 template <class VARS>
 GrandPotentialTimeNLFormIntegrator<VARS>::GrandPotentialTimeNLFormIntegrator(
@@ -58,8 +58,8 @@ GrandPotentialTimeNLFormIntegrator<VARS>::GrandPotentialTimeNLFormIntegrator(
 }
 
 /**
- * @brief Retrieve the grand potential omega: custom coefficient "GrandPotential" of block 0,
- * implicit, with all the blocks as variables. An explicit copy evaluates it at u_old.
+ * @brief Retrieve the grand potential omega: coefficient of type GlossaryType::GrandPotential of
+ * block 0, implicit, with all the blocks as variables. An explicit copy evaluates it at u_old.
  *
  * @remark omega must be implicit: with a semi-implicit omega, rho_s at the end of a step would
  * differ from rho_s at u_old of the next step, and the inventory would not be conserved.
@@ -68,8 +68,8 @@ GrandPotentialTimeNLFormIntegrator<VARS>::GrandPotentialTimeNLFormIntegrator(
  */
 template <class VARS>
 void GrandPotentialTimeNLFormIntegrator<VARS>::get_coefficients() {
-  // Block 0 only: check_custom_coefficient_names would require the coefficient for every block
-  this->omega_ = this->get_coefficient(0, "GrandPotential", 0);
+  // Block 0 only: check_coefficient_types would require the coefficient for every block
+  this->omega_ = this->get_coefficient(0, GlossaryType::GrandPotential, 0);
   MFEM_VERIFY(this->omega_.has_value(),
               "GrandPotentialTime: coefficient 'GrandPotential' expected for block 0.");
   MFEM_VERIFY(this->omega_->is_implicit(),

@@ -48,9 +48,9 @@
  * Jacobian with respect to k: identity on the order parameters, d rho_s / du_j at the end of
  * the step on the species rows (no factor dt).
  *
- * The grand potential omega is the custom coefficient "GrandPotential" of block 0, implicit,
- * with all the blocks as variables. The integrator evaluates it at the end of the step and,
- * through an explicit copy, at u_old: rho_s(u_old) is then computed at the same quadrature
+ * The grand potential omega is the coefficient of type GlossaryType::GrandPotential of block 0,
+ * implicit, with all the blocks as variables. The integrator evaluates it at the end of the step
+ * and, through an explicit copy, at u_old: rho_s(u_old) is then computed at the same quadrature
  * points, so that the species inventory is conserved exactly with implicit Euler.
  *
  * BDF2 (history given by TransientOperator, see SlothNLFormIntegrator::multistep_history_):

@@ -223,14 +223,14 @@ int main(int argc, char* argv[]) {
     // - AllenCahn on the three blocks: L (kappa grad eta . grad psi + d omega/d eta psi) for the
     //   order parameters; M grad mu . grad psi for mu (Capillary 1, FreeEnergy 0, M = D chi);
     // - GrandPotentialTimeDerivative: d eta/dt for the order parameters,
-    //   (rho(u) - rho(u_old)) / dt for mu, rho = -d omega/d mu (omega: "GrandPotential" of
+    //   (rho(u) - rho(u_old)) / dt for mu, rho = -d omega/d mu (omega: GrandPotential of
     //   block 0), exact discrete conservation of the species.
     const Coefficient omega(Glossary::FreeEnergy, Scheme::Implicit, PlateGrandPotentialMono());
     const Coefficient grad_energy(Glossary::GradEnergy, Scheme::Implicit, PlateGradEnergy());
     const Coefficients eta0_coefficients(
         omega, Coefficient(Glossary::Capillary, kappa), Coefficient(Glossary::Mobility, mobility),
         grad_energy,
-        Coefficient(CustomQuantity("GrandPotential"), Scheme::Implicit, PlateGrandPotentialMono()));
+        Coefficient(Glossary::GrandPotential, Scheme::Implicit, PlateGrandPotentialMono()));
     const Coefficients eta_coefficients(omega, Coefficient(Glossary::Capillary, kappa),
                                         Coefficient(Glossary::Mobility, mobility), grad_energy);
     const Coefficients mu_coefficients(

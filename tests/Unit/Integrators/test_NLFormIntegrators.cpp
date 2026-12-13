@@ -185,11 +185,11 @@ Coefficients velocity_with_inflow(double vx, double vy, double inflow, int bdr) 
 }
 
 /// @brief Grand-potential model with three order parameters and one chemical potential (blocks
-/// eta1, eta2, eta3, mu): time derivative alone, omega ("GrandPotential") on block 0
+/// eta1, eta2, eta3, mu): time derivative alone, omega (Glossary::GrandPotential) on block 0
 std::function<mfem::BlockNonlinearFormIntegrator*(const Context&)> grand_potential_time_maker() {
   const Coefficients none;
   const std::vector<Coefficients> coefficients{
-      Coefficients(Coefficient(CustomQuantity("GrandPotential"), Scheme::Implicit,
+      Coefficients(Coefficient(Glossary::GrandPotential, Scheme::Implicit,
                                GrandPotentialTest())),
       none, none, none};
   return [coefficients](const Context& c) {

@@ -23,7 +23,7 @@
  *   with BDF2), zero for the order parameters;
  * - GrandPotentialTimeDerivative: d eta/dt for the order parameters,
  *   (rho_s(u) - rho_s(u_old)) / dt for mu_v and mu_g, rho_s = -d omega/d mu_s (omega:
- *   "GrandPotential" of block 0), exact discrete conservation of the species up to the source
+ *   GrandPotential of block 0), exact discrete conservation of the species up to the source
  *   (BDF2: rho_s(u_old) replaced by a rho_s(u^n) - b rho_s(u^{n-1})).
  */
 #pragma once
@@ -39,8 +39,8 @@
  * @brief Coefficients of one order parameter in the monolithic scheme: fully implicit grand
  *        potential, gradient energy, kappa, the Allen-Cahn mobility and no source.
  *
- * @param with_grand_potential true for block 0 only: it also carries omega as the named
- *        coefficient "GrandPotential" read by GrandPotentialTimeDerivative.
+ * @param with_grand_potential true for block 0 only: it also carries omega as the coefficient
+ *        Glossary::GrandPotential read by GrandPotentialTimeDerivative.
  */
 inline Coefficients monolithic_order_parameter_coefficients(const double kappa,
                                                             const double mobility,
@@ -50,7 +50,7 @@ inline Coefficients monolithic_order_parameter_coefficients(const double kappa,
                  Coefficient(Glossary::GradEnergy, Scheme::Implicit, FgGradEnergy()),
                  Coefficient(Glossary::SourceTerm, 0.));
   if (with_grand_potential) {
-    c.add(Coefficient(CustomQuantity("GrandPotential"), Scheme::Implicit, FgGrandPotential()));
+    c.add(Coefficient(Glossary::GrandPotential, Scheme::Implicit, FgGrandPotential()));
   }
   return c;
 }
