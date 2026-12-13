@@ -58,6 +58,8 @@ struct TestParameters : FissionGasRunParameters {
   double control_box_size = 1200.;
   int control_seed = 2026;
   double control_min_distance = 300.;
+  // External CSV file of the grain seeds instead of the random seeds (empty: random seeds)
+  const char* control_seeds_csv = "";
   // Initial bubbles: densities on the grain faces (per um2, as in test3) and on the triple lines
   // (per um), and number of bubbles on the corners; radius (lognormal if radius_sd > 0). The
   // density of test3 on the triple lines (7.14/um, two bubbles at fixed places on each line)
@@ -80,6 +82,9 @@ void common_parameters(mfem::OptionsParser& args, TestParameters& p) {
   args.AddOption(&p.control_seed, "-seed", "--seed", "Seed of the random grain seeds.");
   args.AddOption(&p.control_min_distance, "-dmin", "--min_distance",
                  "Minimal distance between two grain seeds (nm).");
+  args.AddOption(&p.control_seeds_csv, "-csv", "--seeds_csv",
+                 "External CSV file of the grain seeds (box lengths, then x , y , z , r , phase "
+                 "per line; Laguerre weight r^2), instead of the random seeds.");
   args.AddOption(&p.control_gb_density, "-ngb", "--gb_density",
                  "Number of initial bubbles per um2 of grain face.");
   args.AddOption(&p.control_tj_density, "-ntj", "--tj_density",
@@ -200,8 +205,15 @@ int main(int argc, char* argv[]) {
   Box<DIM> box;
   box.length = periods;
   box.periodic = {true, true, true};
-  const auto tessellation = Tessellation<DIM>::random(
-      box, NB_GRAINS, static_cast<std::uint32_t>(p.control_seed), p.control_min_distance);
+  const std::string seeds_csv(p.control_seeds_csv);
+  const auto tessellation =
+      seeds_csv.empty()
+          ? Tessellation<DIM>::random(box, NB_GRAINS, static_cast<std::uint32_t>(p.control_seed),
+                                      p.control_min_distance)
+          : Tessellation<DIM>::from_external_csv(seeds_csv, box);
+  MFEM_VERIFY(tessellation.nb_grains() == NB_GRAINS,
+              "The seeds of " << seeds_csv << " give " << tessellation.nb_grains() << " grains, "
+                              << NB_GRAINS << " expected (coefficients).");
   const auto topology = compute_topology(tessellation);
   double gb_area = 0.;
   for (const auto& face : topology.faces) gb_area += topology.face_measure(face);
@@ -237,7 +249,8 @@ int main(int argc, char* argv[]) {
     tessellation.write("microstructure_seeds.txt");
     microstructure.bubbles().write("microstructure_bubbles.txt");
     topology.write_vtk("microstructure_boundaries.vtk");
-    std::cout << "Random Voronoi polycrystal, " << n_elements[0] << "^3 hexahedra on a " << L
+    std::cout << (seeds_csv.empty() ? "Random Voronoi polycrystal" : "Polycrystal of " + seeds_csv)
+              << ", " << n_elements[0] << "^3 hexahedra on a " << L
               << " nm periodic cube: " << NB_GRAINS << " grains, " << topology.faces.size()
               << " grain faces (AGB = " << gb_area << " nm2), " << topology.triple_lines.size()
               << " triple lines (" << tj_length << " nm), " << topology.corners.size()

@@ -24,6 +24,13 @@ Built by the generator of SLOTH (`kernel/include/PreProcessing`), which needs Vo
   `-rsd` if positive;
 - initial fields as a partition of unity (diffuse interface 30 nm).
 
+The random seeds can be replaced by the seeds of an external CSV file (`-csv <file>`,
+`Tessellation::from_external_csv`): the box lengths on the first line (equal to `-L`), then one
+sphere per line, `x , y , z , r , phase`, coordinates relative to the box origin, Laguerre weight
+r². The file must give `NB_GRAINS` grains. `seeds_test4.csv`, copied to the build directory, holds
+the default random seeds (Voronoi, r = 0): `-csv seeds_test4.csv` gives the same microstructure
+as the default run.
+
 With the default seed, the cube holds 63 grain faces, 110 triple lines (27.6 µm) and 55 corners:
 166 face, 111 triple-line and 4 corner bubbles, about 5.8 % of the volume (about 4 % in `test3`).
 The density of `test3` on the triple lines (7.14 per µm) cannot be reached here: `test3` puts two
