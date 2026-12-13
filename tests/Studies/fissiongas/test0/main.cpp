@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
- * @author Tommaso Barani
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
+ * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Morphology relaxation of Aagesen et al. (2018): one particle on a grain boundary
  * @version 0.2
  * @date 2026-12-12

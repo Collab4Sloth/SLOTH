@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
- * @author Tommaso Barani
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
+ * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Two intergranular bubbles in a bicrystal, Kim et al.'s 1800 K standalone phase-field case,
  * staged or monolithic scheme
  * @version 0.2

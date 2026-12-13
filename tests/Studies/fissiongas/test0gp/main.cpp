@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
  * @author Clément Introïni (clement.introini@cea.fr)
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief Morphology relaxation of Aagesen et al. (2018), grand-potential model: one particle on a
  * grain boundary, staged or monolithic scheme
  * @version 0.2

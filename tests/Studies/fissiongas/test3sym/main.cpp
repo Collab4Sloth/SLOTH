@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
- * @author Tommaso Barani
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
+ * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Fission gas growth in a reflection-symmetric half of the four-grain cell of
  * Aagesen et al., Comput. Mater. Sci. 161 (2019) 35–45, Fig. 3. The x faces at 0 and Lx/2
  * have zero normal flux; y and z are periodic. The initial bubbles are mirrored in x.

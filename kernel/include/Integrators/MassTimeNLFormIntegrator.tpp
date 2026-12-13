@@ -1,6 +1,7 @@
 /**
  * @file MassTimeNLFormIntegrator.tpp
  * @author Clément Introïni (clement.introini@cea.fr)
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief VF of the time derivative of a conserved species with a capacity coefficient
  * @version 0.1
  * @date 2026-12-09

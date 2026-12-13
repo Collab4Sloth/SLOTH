@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Authors: Tommaso Barani (tommaso.barani@cea.fr), Clément Introïni (clement.introini@cea.fr)
 """Generate the coefficients.json of the fission-gas cases (test1 to test3sym) for any number
 of grains.
 

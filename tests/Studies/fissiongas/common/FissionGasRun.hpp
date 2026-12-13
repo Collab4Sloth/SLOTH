@@ -1,6 +1,7 @@
 /**
  * @file FissionGasRun.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief Run options and time-step law shared by the fission-gas cases test2, test3 and test3sym
  * @version 0.1
  * @date 2026-12-09

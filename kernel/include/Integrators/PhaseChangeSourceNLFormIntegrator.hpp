@@ -1,6 +1,6 @@
 /**
  * @file PhaseChangeSourceNLFormIntegrator.hpp
- * @author tb263902
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief Contribution of a phase change to the conservation equation of a species solved in terms
  *        of its chemical potential.
  * @version 0.2

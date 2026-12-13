@@ -1,6 +1,7 @@
 /**
  * @file Honeycomb.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief Four-grain hexagonal cell of test3 and test3sym for the microstructure generator
  * @version 0.1
  * @date 2026-12-12

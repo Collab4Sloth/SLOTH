@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
- * @author Tommaso Barani
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
+ * @author Clément Introïni (clement.introini@cea.fr)
  * @brief 3D version of the Aagesen et al. model on the microstructure of their Fig. 3: four
  * uniform hexagonal grains in the x-y plane, extruded in z, fully periodic (grain faces =
  * vertical grain-boundary surfaces, grain edges = the 8 vertical triple lines).

@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
  * @author Clément Introïni (clement.introini@cea.fr)
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief Kinetics verification of Aagesen et al. (2018): diffusion-controlled growth of a beta
  * plate, staged or monolithic scheme
  * @version 0.2

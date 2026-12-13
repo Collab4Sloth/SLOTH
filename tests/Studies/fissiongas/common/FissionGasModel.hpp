@@ -1,6 +1,7 @@
 /**
  * @file FissionGasModel.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief Coefficients and solvers of the staggered fission-gas model shared by test2, test3 and
  *        test3sym
  * @version 0.1

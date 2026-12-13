@@ -1,6 +1,7 @@
 /**
  * @file FissionGasMonolithic.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief Coefficients and solvers of the monolithic grand-potential scheme of the fission-gas
  *        cases (order parameters and chemical potentials in one Newton)
  * @version 0.1

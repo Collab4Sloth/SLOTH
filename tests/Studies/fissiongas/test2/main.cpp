@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
- * @author Tommaso Barani
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
+ * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Periodic 2D Voro++ polycrystal with grain-boundary bubbles, based on Kim et al.,
  * Materials Theory 6:7 (2022), Figs. 3–4. Kelly AMR on the order parameters (-amr, default) or
  * fixed mesh (-noamr); fixed grain centroids (default) or drawn from -seed.

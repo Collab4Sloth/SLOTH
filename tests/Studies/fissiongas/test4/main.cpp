@@ -1,6 +1,7 @@
 /**
  * @file main.cpp
  * @author Clément Introïni (clement.introini@cea.fr)
+ * @author Tommaso Barani (tommaso.barani@cea.fr)
  * @brief Fission gas bubbles in a random 3D periodic Voronoi polycrystal, with the model and the
  * parameters of Aagesen et al., Comput. Mater. Sci. 161 (2019) 35-45 (see test3).
  * @version 0.2
