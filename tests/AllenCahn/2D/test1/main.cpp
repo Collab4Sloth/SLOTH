@@ -49,7 +49,7 @@ int main(int argc, char* argv[]) {
   std::vector<std::string> vect_elem{"InlineSquareWithQuadrangles"};
   // std::vector<int> vect_order{1, 2};
   std::vector<int> vect_order{1};
-  std::vector<int> vect_NN{30};  // 60, 90, 120};
+  std::vector<int> vect_NN{30, 60, 90, 120};
   for (const auto& elem_type : vect_elem) {
     for (const auto order : vect_order) {
       for (const auto NN : vect_NN) {
@@ -146,9 +146,9 @@ int main(int argc, char* argv[]) {
 #ifdef SLOTH_USE_MUMPS
         if (NN == 30) {
           // mat_type 1: SYMMETRIC_POSITIVE_DEFINITE, reordering_strategy 0: AUTOMATIC
-          oper.overload_solver(DirectSolverType::MUMPS,
-                               Parameters(Parameter("mat_type", 1),
-                                          Parameter("reordering_strategy", 0)));
+          oper.overload_solver(
+              DirectSolverType::MUMPS,
+              Parameters(Parameter("mat_type", 1), Parameter("reordering_strategy", 0)));
           oper.overload_preconditioner(PreconditionerType::NO);
         } else {
           oper.overload_solver(HypreSolverType::HYPRE_GMRES);
