@@ -152,8 +152,8 @@ typename Box<DIM>::Point Box<DIM>::wrap(const Point& a) const {
 
 namespace microstructure_detail {
 /**
- * @brief Spheres of a CSV file of Merope (printCSV): first line, the box lengths (checked against
- * the box); then one sphere per line, "x , y , z , r , phase" (z = 0 in 2D; phase 0 if absent),
+ * @brief Spheres of an external CSV file: first line, the box lengths (checked against the box);
+ * then one sphere per line, "x , y , z , r , phase" (z = 0 in 2D; phase 0 if absent),
  * coordinates relative to the box origin. Separators: commas or spaces.
  *
  * @tparam DIM Spatial dimension
@@ -162,9 +162,9 @@ namespace microstructure_detail {
  * @return std::vector<Bubble<DIM>> Centers, radii and phases of the spheres
  */
 template <int DIM>
-std::vector<Bubble<DIM>> read_merope_csv(const std::string& path, const Box<DIM>& box) {
+std::vector<Bubble<DIM>> read_external_csv(const std::string& path, const Box<DIM>& box) {
   std::ifstream in(path);
-  MFEM_VERIFY(in, "Microstructure: cannot open the Merope file " << path << ".");
+  MFEM_VERIFY(in, "Microstructure: cannot open the CSV file " << path << ".");
   std::vector<Bubble<DIM>> spheres;
   std::string line;
   int line_number = 0;
@@ -315,18 +315,10 @@ Tessellation<DIM> Tessellation<DIM>::from_file(const std::string& path, const Bo
 }
 
 /**
- * @brief
- *
- * @tparam DIM
- * @param path
- * @param box
- * @return Tessellation<DIM>
- */
-/**
- * @brief Spheres of a CSV file of Merope (printCSV): first line, the box lengths (checked against
- * the box); then one sphere per line, "x , y , z , r , phase" (z = 0 in 2D), coordinates relative
- * to the box origin. Separators: commas or spaces. Laguerre weight r^2, grain = index of the
- * sphere.
+ * @brief Spheres of an external CSV file (see read_external_csv): first line, the box lengths
+ * (checked against the box); then one sphere per line, "x , y , z , r , phase" (z = 0 in 2D),
+ * coordinates relative to the box origin. Separators: commas or spaces. Laguerre weight r^2,
+ * grain = index of the sphere.
  *
  * @tparam DIM Spatial dimension
  * @param path CSV file
@@ -334,9 +326,10 @@ Tessellation<DIM> Tessellation<DIM>::from_file(const std::string& path, const Bo
  * @return Tessellation Tessellation of the box
  */
 template <int DIM>
-Tessellation<DIM> Tessellation<DIM>::from_merope_csv(const std::string& path, const Box<DIM>& box) {
+Tessellation<DIM> Tessellation<DIM>::from_external_csv(const std::string& path,
+                                                       const Box<DIM>& box) {
   std::vector<Seed<DIM>> seeds;
-  for (const auto& sphere : microstructure_detail::read_merope_csv(path, box)) {
+  for (const auto& sphere : microstructure_detail::read_external_csv(path, box)) {
     seeds.push_back({sphere.center, sphere.radius * sphere.radius, static_cast<int>(seeds.size())});
   }
   return Tessellation(box, std::move(seeds));
@@ -943,8 +936,8 @@ Bubbles<DIM> Bubbles<DIM>::from_file(const std::string& path, const Box<DIM>& bo
 }
 
 /**
- * @brief Bubbles of a CSV file of Merope (printCSV), e.g. intragranular bubbles of a sphere
- * packing; the phase column of the file gives the phase of the bubbles
+ * @brief Bubbles of an external CSV file (see read_external_csv), e.g. intragranular bubbles of
+ * a sphere packing; the phase column of the file gives the phase of the bubbles
  *
  * @tparam DIM Spatial dimension
  * @param path CSV file
@@ -952,8 +945,8 @@ Bubbles<DIM> Bubbles<DIM>::from_file(const std::string& path, const Box<DIM>& bo
  * @return Bubbles Bubbles read
  */
 template <int DIM>
-Bubbles<DIM> Bubbles<DIM>::from_merope_csv(const std::string& path, const Box<DIM>& box) {
-  return Bubbles(box, microstructure_detail::read_merope_csv(path, box));
+Bubbles<DIM> Bubbles<DIM>::from_external_csv(const std::string& path, const Box<DIM>& box) {
+  return Bubbles(box, microstructure_detail::read_external_csv(path, box));
 }
 
 /**

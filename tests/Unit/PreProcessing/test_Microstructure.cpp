@@ -223,15 +223,15 @@ TEST_CASE("Tessellation: seed files", "[PreProcessing]") {
     const auto laguerre = Tessellation<2>::from_file(radii.path(), box, true);
     CHECK_THAT(laguerre.signed_distance({1.5, 1.}, 0), WithinAbs(0.75, 1.e-14));  // x = 2.25
   }
-  SECTION("Merope CSV file") {
+  SECTION("external CSV file") {
     const sloth_unit::TemporaryFile csv("spheres.csv",
                                         "4 , 2\n1 , 1 , 0 , 1 , 0\n3 , 1 , 0 , 0 , 1\n");
-    const auto tess = Tessellation<2>::from_merope_csv(csv.path(), box);
+    const auto tess = Tessellation<2>::from_external_csv(csv.path(), box);
     CHECK(tess.nb_grains() == 2);
     CHECK_THAT(tess.signed_distance({1.5, 1.}, 0), WithinAbs(0.75, 1.e-14));
 
     const sloth_unit::TemporaryFile other_box("spheres_box.csv", "5 , 2\n1 , 1 , 0 , 1 , 0\n");
-    SLOTH_CHECK_MFEM_ERROR(Tessellation<2>::from_merope_csv(other_box.path(), box));
+    SLOTH_CHECK_MFEM_ERROR(Tessellation<2>::from_external_csv(other_box.path(), box));
   }
   SECTION("unreadable line") {
     const sloth_unit::TemporaryFile bad("bad.txt", "1 1\n3\n");
@@ -381,9 +381,9 @@ TEST_CASE("Bubbles: files", "[PreProcessing]") {
   CHECK_THAT(read.bubbles()[0].radius, WithinAbs(0.75, 1.e-15));
 
   const sloth_unit::TemporaryFile csv("bubbles.csv", "10 , 10\n1 , 2 , 0 , 0.5 , 0\n");
-  const auto merope = Bubbles<2>::from_merope_csv(csv.path(), box);
-  REQUIRE(merope.bubbles().size() == 1);
-  CHECK_THAT(merope.signed_distance({1., 2.}), WithinAbs(-0.5, 1.e-15));
+  const auto external = Bubbles<2>::from_external_csv(csv.path(), box);
+  REQUIRE(external.bubbles().size() == 1);
+  CHECK_THAT(external.signed_distance({1., 2.}), WithinAbs(-0.5, 1.e-15));
 }
 
 TEST_CASE("Microstructure: fields of the grains and of the bubbles", "[PreProcessing]") {
@@ -495,7 +495,7 @@ TEST_CASE("Bubbles: several phases", "[PreProcessing]") {
 
     const sloth_unit::TemporaryFile csv("bubbles_phases.csv",
                                         "10 , 10\n1 , 2 , 0 , 0.5 , 0\n5 , 5 , 0 , 1 , 1\n");
-    CHECK(Bubbles<2>::from_merope_csv(csv.path(), box).nb_phases() == 2);
+    CHECK(Bubbles<2>::from_external_csv(csv.path(), box).nb_phases() == 2);
   }
 }
 

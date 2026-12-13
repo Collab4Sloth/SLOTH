@@ -113,7 +113,7 @@ class Tessellation {
 
   static Tessellation from_file(const std::string& path, const Box<DIM>& box,
                                 const bool with_radius = false);
-  static Tessellation from_merope_csv(const std::string& path, const Box<DIM>& box);
+  static Tessellation from_external_csv(const std::string& path, const Box<DIM>& box);
   static Tessellation random(const Box<DIM>& box, const int nb_seeds, const std::uint32_t rng_seed,
                              const double min_distance = 0.);
 
@@ -236,7 +236,7 @@ class Bubbles {
   static Bubbles place(const Box<DIM>& box, const std::vector<BubblePlacement<DIM>>& placements,
                        const PlacementOptions<DIM>& options);
   static Bubbles from_file(const std::string& path, const Box<DIM>& box);
-  static Bubbles from_merope_csv(const std::string& path, const Box<DIM>& box);
+  static Bubbles from_external_csv(const std::string& path, const Box<DIM>& box);
 
   const Box<DIM>& box() const;
   const std::vector<Bubble<DIM>>& bubbles() const;
