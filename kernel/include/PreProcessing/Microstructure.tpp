@@ -93,14 +93,6 @@ inline double PortableRandom::normal() {
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief
- *
- * @tparam DIM
- * @param a
- * @param b
- * @return Box<DIM>::Point
- */
-/**
  * @brief Difference a - b, brought back to [-L/2, L/2] in the periodic directions (minimum image)
  *
  * @tparam DIM Spatial dimension
@@ -118,13 +110,6 @@ typename Box<DIM>::Point Box<DIM>::difference(const Point& a, const Point& b) co
   return d;
 }
 
-/**
- * @brief
- *
- * @tparam DIM
- * @param a
- * @return Box<DIM>::Point
- */
 /**
  * @brief Point brought back into [origin, origin + length) in the periodic directions (unchanged
  * in the other directions)
@@ -269,15 +254,6 @@ Tessellation<DIM>::Tessellation(const Box<DIM>& box, std::vector<Seed<DIM>> seed
 }
 
 /**
- * @brief
- *
- * @tparam DIM
- * @param path
- * @param box
- * @param with_radius
- * @return Tessellation<DIM>
- */
-/**
  * @brief Seeds read from a text file: one seed per line, DIM coordinates, then the radius of the
  * generating sphere if with_radius (Laguerre weight r^2). Other columns are ignored (e.g. z in 2D),
  * empty lines and lines starting with '#' skipped. Grain = index of the seed.
@@ -378,14 +354,6 @@ Tessellation<DIM> Tessellation<DIM>::random(const Box<DIM>& box, const int nb_se
 }
 
 /**
- * @brief
- *
- * @tparam DIM
- * @param x
- * @param i
- * @return double
- */
-/**
  * @brief Box of the tessellation
  *
  * @tparam DIM Spatial dimension
@@ -436,13 +404,6 @@ double Tessellation<DIM>::power(const Point& x, const int i) const {
 }
 
 /**
- * @brief
- *
- * @tparam DIM
- * @param x
- * @return int
- */
-/**
  * @brief Seed of smallest power at x, i.e. the cell containing x
  *
  * @tparam DIM Spatial dimension
@@ -463,14 +424,6 @@ int Tessellation<DIM>::nearest_seed(const Point& x) const {
   return nearest;
 }
 
-/**
- * @brief
- *
- * @tparam DIM
- * @param x
- * @param grain
- * @return int
- */
 /**
  * @brief Seed of the grain of smallest power at x
  *
@@ -611,14 +564,6 @@ typename Tessellation<DIM>::Point Tessellation<DIM>::to_point(const mfem::Vector
   return p;
 }
 
-/**
- * @brief
- *
- * @tparam DIM
- * @param x
- * @param grain
- * @return double
- */
 /**
  * @brief Signed distance of x to the boundary of the cells of the grain (see the Point overload)
  *
