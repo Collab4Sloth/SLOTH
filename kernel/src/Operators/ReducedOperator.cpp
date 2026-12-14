@@ -98,8 +98,9 @@ mfem::Operator& PhaseFieldReducedOperator::GetGradient(const mfem::Vector& k) co
 
   add(*unk_, dt_, k, z);
 
-  // Gets gradients of RHS_ and LHS_
-  mfem::BlockOperator& LHS_grad = this->LHS_->GetGradient(z);
+  // Gets gradients of RHS_ and LHS_, at the same points as in Mult: the integrators of the time
+  // derivative (LHS_) take k = du/dt as unknown, the spatial ones (RHS_) u = unk + dt k
+  mfem::BlockOperator& LHS_grad = this->LHS_->GetGradient(k);
   mfem::BlockOperator& RHS_grad = this->RHS_->GetGradient(z);
 
   for (int i = 0; i < this->fes_size_; ++i) {

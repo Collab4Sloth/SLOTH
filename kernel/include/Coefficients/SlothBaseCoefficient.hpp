@@ -115,6 +115,7 @@ class SlothBaseCoefficient {
   bool is_implicit() const;
   bool is_explicit() const;
   bool is_semi_implicit() const;
+  void set_scheme(Scheme scheme);
   bool is_scalar() const;
   bool is_file() const;
 

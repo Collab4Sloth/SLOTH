@@ -27,6 +27,7 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <limits>
 #include <map>
 #include <set>
@@ -77,10 +78,20 @@ BoundaryConditions<T, DIM>::BoundaryConditions(SpatialDiscretization<T, DIM>* sp
     mesh_max_bdr_attributes = spatial->get_max_bdr_attributes();
   }
 
-  Neumann_bdr_.SetSize(mesh_max_bdr_attributes);
-  Robin_bdr_.SetSize(mesh_max_bdr_attributes);
-  Dirichlet_bdr_.SetSize(mesh_max_bdr_attributes);
-  Dirichlet_value_.SetSize(mesh_max_bdr_attributes);
+  // Marker arrays: one entry per boundary attribute of the mesh. A periodic mesh keeps the boundary
+  // elements of the identified faces (mfem::Mesh::MakePeriodic), whose attributes index the markers
+  // in GetEssentialTrueDofs: the markers cover them all (zero entries), otherwise these reads are
+  // out of bounds and the essential dofs are arbitrary.
+  const mfem::Array<int>& mesh_bdr_attributes = this->fespace_->GetMesh()->bdr_attributes;
+  const std::size_t marker_size =
+      std::max(mesh_max_bdr_attributes,
+               mesh_bdr_attributes.Size() > 0
+                   ? static_cast<std::size_t>(std::max(mesh_bdr_attributes.Max(), 0))
+                   : std::size_t{0});
+  Neumann_bdr_.SetSize(static_cast<int>(marker_size));
+  Robin_bdr_.SetSize(static_cast<int>(marker_size));
+  Dirichlet_bdr_.SetSize(static_cast<int>(marker_size));
+  Dirichlet_value_.SetSize(static_cast<int>(marker_size));
   Neumann_bdr_ = 0;
   Robin_bdr_ = 0;
   Dirichlet_bdr_ = 0;

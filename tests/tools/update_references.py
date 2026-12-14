@@ -32,6 +32,8 @@ from argparse import ArgumentParser, RawTextHelpFormatter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# No __pycache__ next to col_compare.py in the source tree
+sys.dont_write_bytecode = True
 from col_compare import calculate_error, read_csv, _to_float  # noqa: E402
 
 

@@ -49,6 +49,7 @@
 #include "Parameters/Parameters.hpp"
 #include "Solvers/LSolver.hpp"
 #include "Solvers/NLSolver.hpp"
+#include "Solvers/NewtonRoundOffController.hpp"
 #include "Spatial/Spatial.hpp"
 #include "Utils/Utils.hpp"
 #include "Variables/Variables.hpp"
@@ -94,6 +95,9 @@ class OperatorBase : public mfem::Operator {
 
   NLSolver* rhs_solver_;
   std::shared_ptr<mfem::NewtonSolver> newton_solver_;
+  /// Optional stop of the Newton solver at the round-off floor of u = u_old + dt k
+  /// (nonlinear solver parameter "round_off_control", see NewtonRoundOffController)
+  std::shared_ptr<NewtonRoundOffController> round_off_controller_;
 
   /// Boundary conditions
   std::vector<BoundaryConditions<T, DIM>*> bcs_;
@@ -166,6 +170,9 @@ class OperatorBase : public mfem::Operator {
                        const double upper_bound);
   void ComputeEnergies(const int& it, const double& t, const double& dt,
                        const std::vector<mfem::Vector>& u);
+  void ComputeCoefficientIntegrals(const int& it, const double& t, const double& dt,
+                                   const std::vector<mfem::Vector>& u,
+                                   std::vector<Coefficient> coefficients);
 
   void ComputeIsoVal(const int& it, const double& t, const double& dt, const int var_id,
                      const std::string& var_name, const mfem::Vector& u, const double& iso_value);

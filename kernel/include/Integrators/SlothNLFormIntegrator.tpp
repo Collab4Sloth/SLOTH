@@ -700,6 +700,28 @@ double SlothNLFormIntegrator<VARS>::get_physical_time_step() const {
 }
 
 /**
+ * @brief Set the history of the multistep scheme of the current step (BDF2 with a previous
+ * step): u^{n+1} - a u^n + b u^{n-1} = beta dt_n f(u^{n+1}), beta dt_n being time_step_.
+ *
+ * Stored only: an integrator needing the history (e.g. a conservative time derivative) reads
+ * multistep_history_ during the assembly.
+ *
+ * @tparam VARS Type representing the problem variables.
+ * @param u_n u^n of each block
+ * @param u_nm1 u^{n-1} of each block
+ * @param a coefficient of u^n
+ * @param b coefficient of u^{n-1}
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::set_multistep_history(std::vector<mfem::ParGridFunction> u_n,
+                                                        std::vector<mfem::ParGridFunction> u_nm1,
+                                                        const double a, const double b) {
+  MFEM_VERIFY(u_n.size() == u_nm1.size(),
+              "SlothNLFormIntegrator: multistep history with different numbers of blocks.");
+  this->multistep_history_ = MultistepHistory{std::move(u_n), std::move(u_nm1), a, b};
+}
+
+/**
  * @brief Set the weight of the theta-scheme (see theta_)
  *
  * @tparam VAR Type representing the problem variables.
@@ -1188,7 +1210,9 @@ void SlothNLFormIntegrator<VARS>::prepare_quadrature_points(
     mesh_values.u_uold.SetSize(0);
     mesh_values.aux.SetSize(0);
   }
-  if (std::ranges::none_of(this->mesh_values_, [](const MeshValues& v) { return v.used; })) {
+  const bool values_used =
+      std::ranges::any_of(this->mesh_values_, [](const MeshValues& v) { return v.used; });
+  if (!values_used) {
     return;  // nothing to prepare for this assembly
   }
 
@@ -1771,6 +1795,85 @@ typename SlothNLFormIntegrator<VARS>::SystemEnergies SlothNLFormIntegrator<VARS>
     this->classic_system_energies(fe, Tr, ir, elfun, energies.density, energies.interface);
   }
   return energies;
+}
+
+/**
+ * @brief Integrals of coefficients on an element (value only), with the current values of the
+ * variables and of the auxiliary variables.
+ *
+ * The integration points are those of the assembly (integration_rule): a quantity conserved by
+ * the discrete equations at these points (e.g. the density of a species with the
+ * GrandPotentialTimeDerivative integrator) is then exactly conserved by its integral. The
+ * axisymmetric factor is included, as in the assembly.
+ *
+ * @param coefficients Coefficients to integrate
+ * @param el Finite elements of the blocks (the same for all the blocks)
+ * @param Tr Element transformation
+ * @param elfun Element dofs of the blocks
+ * @return Integral of each coefficient on the element
+ */
+template <class VARS>
+std::vector<double> SlothNLFormIntegrator<VARS>::coefficient_integrals(
+    std::vector<Coefficient>& coefficients, const mfem::Array<const mfem::FiniteElement*>& el,
+    mfem::ElementTransformation& Tr, const mfem::Array<const mfem::Vector*>& elfun) {
+  MFEM_VERIFY(same_finite_elements(el),
+              "Error: integrals of coefficients: the variables must share the same finite "
+              "element.");
+  const mfem::FiniteElement& fe = *el[0];
+  const mfem::IntegrationRule& ir = this->integration_rule(fe, Tr);
+  // Tables of prepare_element_values: values of the assembly, not valid here
+  this->ipv_ir_ = nullptr;
+  this->ipv_element_ = -1;
+
+  std::vector<double> integrals(coefficients.size(), 0.);
+  for (std::size_t c = 0; c < coefficients.size(); ++c) {
+    this->eval_coefficient_at_points(coefficients[c], 0, CoefValue, fe, Tr, ir, elfun,
+                                     this->aux_gf_, this->ci_values_, ValuesAt::Current);
+    for (int q = 0; q < ir.GetNPoints(); ++q) {
+      const mfem::IntegrationPoint& ip = ir.IntPoint(q);
+      Tr.SetIntPoint(&ip);
+      double weight = ip.weight * Tr.Weight();
+      if (this->isAxisymmetric()) {
+        weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
+      }
+      integrals[c] += this->ci_values_.value(q) * weight;
+    }
+  }
+  return integrals;
+}
+
+/**
+ * @brief Coefficient at the integration points of an element for given element dofs, e.g. those
+ * of a previous state (multistep schemes), with the values {u, u} (ValuesAt::Current).
+ *
+ * The tables of prepare_element_values hold the values of the assembly for this element: they
+ * are invalidated, so that the coefficient is evaluated with elfun. They are prepared again by
+ * the next call to prepare_element_values.
+ *
+ * @remark coef must not be declared with prepare_on_mesh for ValuesAt::Current: its prepared
+ * values (those of the assembly) would be read instead.
+ *
+ * @param coef Coefficient to evaluate
+ * @param var_blk Block of the variable of a coefficient of one variable (see eval_coefficient)
+ * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
+ * @param fe Finite element of the blocks
+ * @param Tr Transformation of the element
+ * @param ir Integration rule
+ * @param elfun Element dofs of each block
+ * @param aux_gf Auxiliary fields
+ * @param out Values at the points
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::eval_coefficient_with_dofs(
+    Coefficient& coef, const int var_blk, const unsigned int outputs, const mfem::FiniteElement& fe,
+    mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+    const mfem::Array<const mfem::Vector*>& elfun, const std::vector<mfem::ParGridFunction>& aux_gf,
+    CoefficientAtPoints& out) {
+  // Tables of prepare_element_values: values of the assembly, not valid for these dofs
+  this->ipv_ir_ = nullptr;
+  this->ipv_element_ = -1;
+  this->eval_coefficient_at_points(coef, var_blk, outputs, fe, Tr, ir, elfun, aux_gf, out,
+                                   ValuesAt::Current);
 }
 
 /**

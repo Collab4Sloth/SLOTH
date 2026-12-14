@@ -603,6 +603,25 @@ void OperatorBase<T, DIM>::SetNewtonAlgorithm(mfem::Operator* oper) {
                    this->precond_, this->precond_params_, *oper);
   this->newton_solver_.reset();
   this->newton_solver_ = this->rhs_solver_->get_nl_solver();
+
+  // Optional stop at the round-off floor of u = u_old + dt k (time-dependent operators: the step
+  // data are given in ImplicitSolve)
+  this->round_off_controller_.reset();
+  if (this->nl_solver_params_.template get_param_value_or_default<bool>("round_off_control",
+                                                                        false)) {
+    const double factor = this->nl_solver_params_.template get_param_value_or_default<double>(
+        "round_off_factor", 100.);
+    const double residual_ratio =
+        this->nl_solver_params_.template get_param_value_or_default<double>(
+            "round_off_residual_ratio", 1.e-6);
+    const double stagnation = this->nl_solver_params_.template get_param_value_or_default<double>(
+        "round_off_stagnation", 0.5);
+    const bool print =
+        this->nl_solver_params_.template get_param_value_or_default<bool>("round_off_print", false);
+    this->round_off_controller_ = std::make_shared<NewtonRoundOffController>(
+        this->block_trueOffsets_, factor, residual_ratio, stagnation, print);
+    this->newton_solver_->SetController(*this->round_off_controller_);
+  }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -790,6 +809,70 @@ void OperatorBase<T, DIM>::ComputeEnergies(const int& it, const double& t, const
   if (energies.has_interface_energy()) {
     this->time_specialized_.emplace(IterationKey(it, dt, t),
                                     SpecializedValue("Sigma[J.m-3]", global[1]));
+  }
+}
+
+/**
+ * @brief Compute the integrals of coefficients on the domain (column "<name>_integral[-]" of the
+ * time-specialized outputs)
+ *
+ * Computed element by element by SlothNLFormIntegrator::coefficient_integrals, at the
+ * integration points of the assembly, with the current values of the variables and of the
+ * auxiliary variables.
+ *
+ * @tparam T Finite Element collection (mfem object)
+ * @tparam DIM Spatial dimension
+ * @param it Current iteration
+ * @param t Current time
+ * @param dt Current time step
+ * @param u Current values of the variables (true dofs)
+ * @param coefficients Coefficients to integrate (named, see ProblemBase::set_integral_coefficients)
+ */
+template <class T, int DIM>
+void OperatorBase<T, DIM>::ComputeCoefficientIntegrals(const int& it, const double& t,
+                                                       const double& dt,
+                                                       const std::vector<mfem::Vector>& u,
+                                                       std::vector<Coefficient> coefficients) {
+  Catch_Time_Section("OperatorBase::ComputeCoefficientIntegrals");
+  const std::size_t nb = u.size();
+  std::vector<mfem::ParGridFunction> vun;
+  vun.reserve(nb);
+  for (std::size_t b = 0; b < nb; ++b) {
+    mfem::ParGridFunction un(this->fes_[b]);
+    un.SetFromTrueDofs(u[b]);
+    vun.emplace_back(std::move(un));
+  }
+
+  SystemEnergyNLFormIntegrator<Variables<T, DIM>> evaluator(
+      this->geometry_, vun, this->params_ - this->default_p_, this->auxvariables_,
+      this->coefficients_);
+
+  mfem::Array<const mfem::FiniteElement*> el(static_cast<int>(nb));
+  mfem::Array<const mfem::Vector*> elfun(static_cast<int>(nb));
+  std::vector<mfem::Vector> el_dofs(nb);
+  mfem::Array<int> vdofs;
+  std::vector<mfem::real_t> local(coefficients.size(), 0.0);
+  for (int e = 0; e < this->fes_[0]->GetNE(); ++e) {
+    for (std::size_t b = 0; b < nb; ++b) {
+      const auto ib = static_cast<int>(b);
+      el[ib] = this->fes_[b]->GetFE(e);
+      this->fes_[b]->GetElementVDofs(e, vdofs);
+      vun[b].GetSubVector(vdofs, el_dofs[b]);
+      elfun[ib] = &el_dofs[b];
+    }
+    mfem::ElementTransformation* Tr = this->fes_[0]->GetElementTransformation(e);
+    const std::vector<double> element =
+        evaluator.coefficient_integrals(coefficients, el, *Tr, elfun);
+    for (std::size_t c = 0; c < coefficients.size(); ++c) local[c] += element[c];
+  }
+
+  std::vector<mfem::real_t> global(coefficients.size(), 0.0);
+  MPI_Allreduce(local.data(), global.data(), static_cast<int>(local.size()),
+                mfem::MPITypeMap<mfem::real_t>::mpi_type, MPI_SUM, MPI_COMM_WORLD);
+  for (std::size_t c = 0; c < coefficients.size(); ++c) {
+    this->time_specialized_.emplace(
+        IterationKey(it, dt, t),
+        SpecializedValue(coefficients[c].get_name() + "_integral[-]", global[c]));
   }
 }
 
@@ -1046,6 +1129,10 @@ SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::get_rhs_integrat
     }
     case Integrators::ElasticEnergy: {
       return new ElasticEnergyNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+    }
+    case Integrators::PhaseChangeSource: {
+      return new PhaseChangeSourceNLFormIntegrator<Variables<T, DIM>>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     default:

@@ -85,6 +85,8 @@ class ProblemBase {
 
   std::vector<Coefficients> coefficients_;
   std::vector<Coefficient> vect_vtk_coefficient_;
+  /// Coefficients integrated on the domain (time-specialized outputs)
+  std::vector<Coefficient> vect_integral_coefficient_;
 
   std::optional<std::reference_wrapper<PST>> pst_;
 
@@ -108,6 +110,7 @@ class ProblemBase {
   void save_amr(const std::vector<VAR*>& all_vars);
   void save_coefficients(const int iter, const double current_time);
   void set_vtk_coefficients(const std::vector<Coefficient>& Coeff);
+  void set_integral_coefficients(const std::vector<Coefficient>& Coeff);
 
   // With PST object
   template <PbVar<VAR>... Args>

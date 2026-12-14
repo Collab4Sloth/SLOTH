@@ -10,8 +10,10 @@ import sympy as sp
 
 from VariationalForm import DEFAULT_REGULARIZATION
 
+import hashlib
 import shutil
 import logging
+import time
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Tuple, Optional
@@ -1180,23 +1182,6 @@ def generate_class_with_functions(list_expr_str1, var_names, explicit_var_names,
                                      is_conditional_expression)
 
     logging.info(f"Class {class_name} generated in {cpp_file}")
-    # ======================
-    # clang-format if found
-    # ======================
-    clang_format_options = [
-        "clang-format",
-        "-i",  # Formater le fichier en place
-        f"-style={{BasedOnStyle: Google, ColumnLimit: 100, Cpp11BracedListStyle: true, IncludeBlocks: Preserve}}",  
-        cpp_file
-    ]
-    try:
-        subprocess.run(clang_format_options, check=True)
-        print(f"{cpp_file} is formatted with clang-format")
-    except subprocess.CalledProcessError as e:
-        print(f"Error when running clang-format: {e}")
-    except FileNotFoundError:
-        print("clang-format is not found. C++ file not formatted.")
-    # ======================
 
 
 ########################################################################################
@@ -1411,17 +1396,22 @@ def write_variational_class(f, spec, form, explicit, auxiliary, coord_vars, isot
 def format_cpp(cpp_file):
     """
     Format the C++ file with clang-format, if found.
+
+    Returns:
+        bool: False if clang-format is not found (file not formatted). An error of clang-format
+        is reported as a warning.
     """
     options = ["clang-format", "-i",
                "-style={BasedOnStyle: Google, ColumnLimit: 100, Cpp11BracedListStyle: true, "
                "IncludeBlocks: Preserve}", cpp_file]
     try:
         subprocess.run(options, check=True)
-        print(f"{cpp_file} is formatted with clang-format")
+        logging.info(f"{cpp_file} is formatted with clang-format")
     except subprocess.CalledProcessError as e:
-        print(f"Error when running clang-format: {e}")
+        logging.warning(f"Error when running clang-format on {cpp_file}: {e}")
     except FileNotFoundError:
-        print("clang-format is not found. C++ file not formatted.")
+        return False
+    return True
 
 
 def generate_variational_class(spec):
@@ -1459,7 +1449,6 @@ def generate_variational_class(spec):
         write_variational_class(f, spec, form, explicit, auxiliary, coord_vars,
                                 isotropic is not None)
     logging.info(f"Variational class {class_name} generated in {cpp_file}")
-    format_cpp(cpp_file)
 
 
 # ==========================================================
@@ -1622,6 +1611,13 @@ def parse_args() -> Namespace:
     )
 
     parser.add_argument("-r", "--remove", dest="remove", help="Remove output cpp files is already exist\n", action="store_true")
+    parser.add_argument("-v", "--verbose", dest="verbose", action="store_true",
+                        help="Detail of the generation (one line per class); also with the\n"
+                             "environment variable SLOTH_COEF_VERBOSE=1. By default, one line per\n"
+                             "JSON file, warnings and errors in full")
+    parser.add_argument("--force", dest="force", action="store_true",
+                        help="Generate the C++ files even if they are up to date (see the\n"
+                             "fingerprint file .<json name>.sha256 in the current directory)")
     parser.add_argument("--check", dest="check", action="store_true",
                         help="Only check the consistency of the JSON file (see CoefficientChecker.py);\n"
                              "the check is always done before the generation")
@@ -1651,23 +1647,101 @@ def parse_args() -> Namespace:
 ########################################################################################
 ########################################################################################
 
+class WarningCounter(logging.Handler):
+    """Number of warnings and errors logged (summary line of the generation)."""
+
+    def __init__(self):
+        super().__init__(level=logging.WARNING)
+        self.count = 0
+
+    def emit(self, record):
+        self.count += 1
+
+
+# Scripts whose content determines the generated C++ files (fingerprint of the generation)
+GENERATOR_SCRIPTS = ("GenerateCoefficient.py", "CoefficientChecker.py", "CoefficientReport.py",
+                     "VariationalForm.py")
+
+
+def generation_fingerprint(input_file):
+    """
+    sha256 of what determines the generated C++ files: path and content of the JSON file and
+    content of the generator scripts.
+    """
+    digest = hashlib.sha256()
+    digest.update(str(input_file).encode())
+    digest.update(Path(input_file).read_bytes())
+    script_dir = Path(__file__).resolve().parent
+    for name in GENERATOR_SCRIPTS:
+        script = script_dir / name
+        if script.is_file():
+            digest.update(script.read_bytes())
+    return digest.hexdigest()
+
+
+def fingerprint_file(input_file):
+    """Fingerprint of the last generation from input_file, in the current directory."""
+    return Path(f".{Path(input_file).stem}.sha256")
+
+
+def up_to_date(input_file, fingerprint):
+    """
+    Data of the last generation (classes, output files, warnings) if it was made with the same
+    fingerprint and its output files still exist, None otherwise.
+    """
+    stamp = fingerprint_file(input_file)
+    if not stamp.is_file():
+        return None
+    try:
+        last = json.loads(stamp.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if last.get("fingerprint") != fingerprint:
+        return None
+    if not all(Path(output).is_file() for output in last.get("outputs", [])):
+        return None
+    return last
+
+
+def short_path(path, parts=3):
+    """Last components of a path (summary lines)."""
+    return str(Path(*Path(path).parts[-parts:]))
+
+
 if __name__ == "__main__":
     """
     The script GenerateCoefficient.py performs the following tasks:
 
     1. Loads coefficient definitions from a JSON file (via `-f`) and checks their consistency
        (see CoefficientChecker.py): errors stop the script, `--check` stops after the check.
-    2. Optionally removes previously generated C++ output files (flag `-r`).
-    3. Generates C++ classes using the `generate_class_with_functions` function.
-    4. Optionally writes a LaTeX report of the coefficients (`--report`, see CoefficientReport.py).
-    """
+    2. Skips the generation if the C++ files are up to date: same JSON file and generator scripts
+       as the last generation (fingerprint .<json name>.sha256 in the current directory, see
+       generation_fingerprint), output files present. `--force` generates them anyway.
+    3. Optionally removes previously generated C++ output files (flag `-r`).
+    4. Generates C++ classes using the `generate_class_with_functions` function, then formats
+       each output file once with clang-format, if found.
+    5. Optionally writes a LaTeX report of the coefficients (`--report`, see CoefficientReport.py).
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="[%(asctime)s][%(levelname)s] %(message)s",
-        datefmt="%H:%M:%S",
-    )
+    Messages: one summary line per JSON file; warnings and errors in full; one line per class
+    with `-v` or SLOTH_COEF_VERBOSE=1.
+    """
     args = parse_args()
+    verbose = args.verbose or os.environ.get("SLOTH_COEF_VERBOSE", "0") not in ("", "0")
+    logging.getLogger().setLevel(logging.INFO if verbose or args.check else logging.WARNING)
+    warnings = WarningCounter()
+    logging.getLogger().addHandler(warnings)
+    start_time = time.perf_counter()
+
+    # Up to date: nothing to generate (the report is always written if requested)
+    fingerprint = None
+    if args.input_file is not None and not args.check and args.report is None:
+        fingerprint = generation_fingerprint(args.input_file)
+        last = None if args.force else up_to_date(args.input_file, fingerprint)
+        if last is not None:
+            note = f", {last['warnings']} warning(s) at generation" if last.get("warnings") else ""
+            print(f"[coefficients] {short_path(args.input_file)}: up to date "
+                  f"({last.get('classes', 0)} classes{note})")
+            sys.exit(0)
 
     # Check and read data
     coefficients = []
@@ -1689,12 +1763,13 @@ if __name__ == "__main__":
         if args.report_only:
             sys.exit(0)
 
+    # Output files, in the order of the coefficients
+    outputs = list(dict.fromkeys(f"{coef.output_file}.hpp" for coef in coefficients))
+
     # Remove existing Cpp files
     if args.remove:
-        for coef in coefficients:
-            cpp_file = f"{coef.output_file}.hpp"
-            path = Path(cpp_file).resolve()
-            if path.is_file():
+        for cpp_file in outputs:
+            if Path(cpp_file).resolve().is_file():
                 os.remove(cpp_file)
 
     # Generate Cpp files
@@ -1706,3 +1781,23 @@ if __name__ == "__main__":
                                       coef.auxiliary_variables, coef.constants, coef.class_name,
                                       coef.output_file, coef.is_gradient, coef.is_conditional,
                                       coef.coordinates, coef.bounds)
+
+    # clang-format once per output file
+    formatted = all([format_cpp(cpp_file) for cpp_file in outputs])
+
+    if args.input_file is not None:
+        # Fingerprint of this generation (see up_to_date)
+        if fingerprint is None:
+            fingerprint = generation_fingerprint(args.input_file)
+        fingerprint_file(args.input_file).write_text(json.dumps(
+            {"fingerprint": fingerprint, "classes": len(coefficients), "outputs": outputs,
+             "warnings": warnings.count}))
+        notes = []
+        if warnings.count:
+            notes.append(f"{warnings.count} warning(s)")
+        if outputs and not formatted:
+            notes.append("not formatted: clang-format not found")
+        note = "; " + ", ".join(notes) if notes else ""
+        print(f"[coefficients] {short_path(args.input_file)}: {len(coefficients)} classes -> "
+              f"{', '.join(Path(o).name for o in outputs)} "
+              f"({time.perf_counter() - start_time:.1f} s{note})")
