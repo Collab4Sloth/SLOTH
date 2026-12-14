@@ -568,12 +568,15 @@ typename Tessellation<DIM>::Point Tessellation<DIM>::to_point(const mfem::Vector
  * @brief Signed distance of x to the boundary of the cells of the grain (see the Point overload)
  *
  * @tparam DIM Spatial dimension
+ * @tparam Vector mfem::Vector only (template: a braced list selects the Point overload)
  * @param x Coordinates (at least DIM)
  * @param grain Grain
  * @return double Signed distance
  */
 template <int DIM>
-double Tessellation<DIM>::signed_distance(const mfem::Vector& x, const int grain) const {
+template <class Vector>
+  requires std::same_as<Vector, mfem::Vector>
+double Tessellation<DIM>::signed_distance(const Vector& x, const int grain) const {
   return this->signed_distance(to_point(x), grain);
 }
 
@@ -951,11 +954,14 @@ double Bubbles<DIM>::signed_distance(const Point& x) const {
  * @brief Signed distance of x to the nearest bubble surface (see the Point overload)
  *
  * @tparam DIM Spatial dimension
+ * @tparam Vector mfem::Vector only (template: a braced list selects the Point overload)
  * @param x Coordinates (at least DIM)
  * @return double Signed distance
  */
 template <int DIM>
-double Bubbles<DIM>::signed_distance(const mfem::Vector& x) const {
+template <class Vector>
+  requires std::same_as<Vector, mfem::Vector>
+double Bubbles<DIM>::signed_distance(const Vector& x) const {
   return this->signed_distance(microstructure_detail::to_point<DIM>(x));
 }
 

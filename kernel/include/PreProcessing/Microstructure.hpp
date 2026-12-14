@@ -27,6 +27,7 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <memory>
 #include <random>
@@ -123,7 +124,9 @@ class Tessellation {
 
   int nearest_seed(const Point& x) const;
   double signed_distance(const Point& x, const int grain) const;
-  double signed_distance(const mfem::Vector& x, const int grain) const;
+  template <class Vector>
+    requires std::same_as<Vector, mfem::Vector>
+  double signed_distance(const Vector& x, const int grain) const;
   std::vector<double> signed_distances(const Point& x, const double cutoff) const;
 
   void write(const std::string& path) const;
@@ -243,7 +246,9 @@ class Bubbles {
   int nb_phases() const;
 
   double signed_distance(const Point& x) const;
-  double signed_distance(const mfem::Vector& x) const;
+  template <class Vector>
+    requires std::same_as<Vector, mfem::Vector>
+  double signed_distance(const Vector& x) const;
   double signed_distance(const Point& x, const int phase) const;
 
   void write(const std::string& path) const;
