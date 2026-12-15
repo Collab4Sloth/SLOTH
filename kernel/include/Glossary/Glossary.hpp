@@ -127,6 +127,15 @@ enum class GlossaryType {
   Velocity,
   VelocityPrefactor,
   Inflow,
+  LatentHeat,
+  RelaxationTime,
+  Displacement,
+  LameFirstParameter,
+  ShearModulus,
+  ElasticEnergy,
+  Density,
+  Susceptibility,
+  GrandPotential,
   Custom  ///< Quantity defined outside the kernel, identified by its name (see CustomQuantity())
 };
 
@@ -168,8 +177,7 @@ struct GlossaryQuantity {
  * @param id Identifier, to distinguish several coefficients of the same quantity.
  */
 inline GlossaryQuantity CustomQuantity(const std::string& name, const std::string& unit = "",
-                                       const std::string& description = "",
-                                       unsigned int id = 0) {
+                                       const std::string& description = "", unsigned int id = 0) {
   std::string text = description.empty() ? name : description;
   if (!unit.empty()) {
     text += " in " + unit;
@@ -338,6 +346,36 @@ static const GlossaryQuantity DrivingForce =
                      "Driving force in " + toString(GlossaryUnit::Joules));
 
 /**
+ * @brief Quantity associated with the density of a conserved species (per volume), expressed as a
+ *        function of the solved variables and of the auxiliary variables.
+ *
+ * @remark Used by the PhaseChangeSource integrator: time variation of the density due to the
+ *         auxiliary variables (order parameters).
+ */
+static const GlossaryQuantity Density = GlossaryQuantity(
+    GlossaryType::Density, GlossaryUnit::None, "Density of a conserved species (per volume)");
+
+/**
+ * @brief Quantity associated with the susceptibility of a conserved species, i.e. the derivative of
+ *        its density with respect to the solved variable (chi = d rho / d mu).
+ *
+ * @remark Used by the MassTimeDerivative integrator as capacity coefficient (1 if not provided).
+ */
+static const GlossaryQuantity Susceptibility =
+    GlossaryQuantity(GlossaryType::Susceptibility, GlossaryUnit::None,
+                     "Susceptibility of a conserved species (derivative of its density)");
+
+/**
+ * @brief Quantity associated with the grand-potential density omega of the grand-potential model,
+ *        function of the order parameters and of the chemical potentials.
+ *
+ * @remark Used by the GrandPotentialTimeDerivative integrator: densities of the species
+ *         rho_s = -d omega / d mu_s.
+ */
+static const GlossaryQuantity GrandPotential = GlossaryQuantity(
+    GlossaryType::GrandPotential, GlossaryUnit::None, "Grand-potential density (dimensionless)");
+
+/**
  * @brief Quantity associated with the free energy used in phase-field equations
  *
  */
@@ -436,6 +474,64 @@ static const GlossaryQuantity Inflow = GlossaryQuantity(GlossaryType::Inflow, Gl
                                                         "Inflow value of the advected variable");
 
 /**
+ * @brief Quantity associated with the latent heat L of the linear form L dphi/dt of the
+ * LatentHeat integrator
+ *
+ */
+static const GlossaryQuantity LatentHeat = GlossaryQuantity(
+    GlossaryType::LatentHeat, GlossaryUnit::None, "Latent heat of the linear form L dphi/dt");
+
+/**
+ * @brief Quantity associated with the relaxation time tau of the RelaxationTimeDerivative
+ * integrator (tau dphi/dt)
+ *
+ */
+static const GlossaryQuantity RelaxationTime =
+    GlossaryQuantity(GlossaryType::RelaxationTime, GlossaryUnit::None,
+                     "Relaxation time tau of the time derivative tau dphi/dt");
+
+/**
+ * @brief Quantities associated with the components of a displacement field
+ * (LinearElasticity integrator: one variable per component). The ID of the quantity is the
+ * index of the component.
+ *
+ */
+static const GlossaryQuantity Displacement_X =
+    GlossaryQuantity(GlossaryType::Displacement, GlossaryUnit::Meter,
+                     "Displacement, x component in " + toString(GlossaryUnit::Meter), 0);
+static const GlossaryQuantity Displacement_Y =
+    GlossaryQuantity(GlossaryType::Displacement, GlossaryUnit::Meter,
+                     "Displacement, y component in " + toString(GlossaryUnit::Meter), 1);
+static const GlossaryQuantity Displacement_Z =
+    GlossaryQuantity(GlossaryType::Displacement, GlossaryUnit::Meter,
+                     "Displacement, z component in " + toString(GlossaryUnit::Meter), 2);
+
+/**
+ * @brief Quantity associated with the first Lame parameter (lambda)
+ *
+ */
+static const GlossaryQuantity LameFirstParameter =
+    GlossaryQuantity(GlossaryType::LameFirstParameter, GlossaryUnit::Pascal,
+                     "First Lame parameter in " + toString(GlossaryUnit::Pascal));
+
+/**
+ * @brief Quantity associated with the shear modulus (second Lame parameter, mu)
+ *
+ */
+static const GlossaryQuantity ShearModulus =
+    GlossaryQuantity(GlossaryType::ShearModulus, GlossaryUnit::Pascal,
+                     "Shear modulus in " + toString(GlossaryUnit::Pascal));
+
+/**
+ * @brief Quantity associated with an elastic energy density (variables psi and H of the
+ * phase-field fracture model)
+ *
+ */
+static const GlossaryQuantity ElasticEnergyDensity =
+    GlossaryQuantity(GlossaryType::ElasticEnergy, GlossaryUnit::JoulesPerCubicMeter,
+                     "Elastic energy density in " + toString(GlossaryUnit::JoulesPerCubicMeter));
+
+/**
  * @brief Quantity associated with the MPI rank
  *
  */
@@ -471,5 +567,11 @@ static const GlossaryQuantity ExplicitTime_A = GlossaryQuantity(
 static const GlossaryQuantity ExplicitTime_B = GlossaryQuantity(
     GlossaryType::ExplicitTime, GlossaryUnit::None,
     "Quantity used for coefficients associated with time derivative with explicit solvers", 1);
+
+/**
+ * @brief Pre-defined quantity from its name (name of an object of this namespace,
+ *        case-insensitive), e.g. "FreeEnergy" -> Glossary::FreeEnergy
+ */
+GlossaryQuantity from(const std::string& name);
 
 }  // namespace Glossary

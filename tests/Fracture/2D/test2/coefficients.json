@@ -1,0 +1,49 @@
+[
+    {
+        "expression": "E0*nu/((1+nu)*(1-2*nu))*((1-d)**2+k)",
+        "variables": "ux,uy",
+        "auxiliary_variables": "d",
+        "constants": "(E0:1.0),(nu:0.2),(k:1.0e-6)",
+        "class_name": "DegradedLambda",
+        "outputfile": "HomogeneousBarCoefficients"
+    },
+    {
+        "expression": "E0/(2*(1+nu))*((1-d)**2+k)",
+        "variables": "ux,uy",
+        "auxiliary_variables": "d",
+        "constants": "(E0:1.0),(nu:0.2),(k:1.0e-6)",
+        "class_name": "DegradedMu",
+        "outputfile": "HomogeneousBarCoefficients"
+    },
+    {
+        "expression": "E0*nu/((1+nu)*(1-2*nu))",
+        "variables": "psi",
+        "constants": "(E0:1.0),(nu:0.2)",
+        "class_name": "Lambda0",
+        "outputfile": "HomogeneousBarCoefficients"
+    },
+    {
+        "expression": "E0/(2*(1+nu))",
+        "variables": "psi",
+        "constants": "(E0:1.0),(nu:0.2)",
+        "class_name": "Mu0",
+        "outputfile": "HomogeneousBarCoefficients"
+    },
+    {
+        "expression": "gcl*(d*d + lc**2*dot(grad(d),grad(d))) + (1-d)**2*H",
+        "variables": "d",
+        "auxiliary_variables": "H",
+        "constants": "(gcl:0.5),(lc:1.0)",
+        "variational": true,
+        "dimension": 2,
+        "class_name": "CrackEnergyAT2",
+        "outputfile": "HomogeneousBarCoefficients"
+    },
+    {
+        "expression": "rate*t",
+        "variables": "ux",
+        "constants": "(t:T),(rate:0.01)",
+        "class_name": "ImposedDisplacement",
+        "outputfile": "HomogeneousBarCoefficients"
+    }
+]

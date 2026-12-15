@@ -84,7 +84,8 @@ AdvectionBoundaryNLFormIntegrator<VARS>::AdvectionBoundaryNLFormIntegrator(
 }
 
 /**
- * @brief Initialize the integrator: coefficients and auxiliary fields.
+ * @brief Initialize the integrator: coefficients and auxiliary fields; velocity and inflow value
+ * declared to be evaluated at all the quadrature points of the boundary (see values_at_points).
  */
 template <class VARS>
 void AdvectionBoundaryNLFormIntegrator<VARS>::init() {
@@ -99,6 +100,18 @@ void AdvectionBoundaryNLFormIntegrator<VARS>::init() {
   for (std::size_t i = 0; i < this->aux_infos_.size(); ++i) {
     this->vaux_gf_.emplace_back(std::move(this->aux_gf_[i]));
   }
+
+  // Velocity (residual and Jacobian) and inflow value (residual only) evaluated at all the
+  // quadrature points of the boundary before each assembly
+  const unsigned int value = SlothNLBase::CoefValue;
+  if (this->velocity_.mode() == VelocityField::Mode::Components) {
+    for (int d = 0; d < this->sdim_; ++d) {
+      this->prepare_on_mesh(this->velocity_.component(d), 0, value, value, this->vaux_gf_);
+    }
+  } else {
+    this->prepare_on_mesh(this->velocity_.prefactor(), 0, value, value, this->vaux_gf_);
+  }
+  this->prepare_on_mesh(this->inflow_, 0, value, 0u, this->vaux_gf_);
 }
 
 /**
@@ -164,7 +177,57 @@ void AdvectionBoundaryNLFormIntegrator<VARS>::prepare_element(
 }
 
 /**
+ * @brief Velocity (and inflow value) at all the integration points of the boundary element, when
+ * all the blocks have the same finite element: components, prefactor and inflow value evaluated
+ * once per element (see SlothNLFormIntegrator::eval_coefficient_at_points), same values as
+ * evaluate_at_ip point by point.
+ *
+ * @return false if the blocks have different finite elements (evaluation point by point)
+ */
+template <class VARS>
+bool AdvectionBoundaryNLFormIntegrator<VARS>::values_at_points(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun,
+    const bool with_inflow) {
+  if (!this->same_finite_elements(el)) {
+    return false;
+  }
+  const int nip = ir.GetNPoints();
+  this->velocity_at_points_.SetSize(this->sdim_, nip);
+  if (this->velocity_.mode() == VelocityField::Mode::Components) {
+    for (int d = 0; d < this->sdim_; ++d) {
+      this->eval_coefficient_at_points(this->velocity_.component(d), 0, SlothNLBase::CoefValue,
+                                       *el[0], Tr, ir, elfun, this->vaux_gf_,
+                                       this->coefficient_at_points_);
+      for (int q = 0; q < nip; ++q) {
+        this->velocity_at_points_(d, q) = this->coefficient_at_points_.value(q);
+      }
+    }
+  } else {
+    // v = alpha grad(a), gradient taken in the adjacent element
+    this->eval_coefficient_at_points(this->velocity_.prefactor(), 0, SlothNLBase::CoefValue, *el[0],
+                                     Tr, ir, elfun, this->vaux_gf_, this->coefficient_at_points_);
+    const mfem::ParGridFunction& a =
+        this->vaux_gf_[static_cast<std::size_t>(this->velocity_.gradient_index())];
+    for (int q = 0; q < nip; ++q) {
+      this->set_int_point(Tr, ir.IntPoint(q));
+      a.GetGradient(Tr, this->grad_);
+      const double alpha = this->coefficient_at_points_.value(q);
+      for (int d = 0; d < this->sdim_; ++d) {
+        this->velocity_at_points_(d, q) = alpha * this->grad_(d);
+      }
+    }
+  }
+  if (with_inflow) {
+    this->eval_coefficient_at_points(this->inflow_, 0, SlothNLBase::CoefValue, *el[0], Tr, ir,
+                                     elfun, this->vaux_gf_, this->inflow_at_points_);
+  }
+  return true;
+}
+
+/**
  * @brief Evaluate shapes, unknowns, auxiliary fields (if needed), normal and velocity at ip.
+ * The velocity is read in velocity_at_points_ (point q) if by_element (see values_at_points).
  *
  * @return weight * (v.n). The normal from CalcOrtho is not normalized and carries the surface
  *         measure, hence no Tr.Weight() factor. Axisymmetric factor included.
@@ -173,7 +236,7 @@ template <class VARS>
 double AdvectionBoundaryNLFormIntegrator<VARS>::evaluate_at_ip(
     const mfem::Array<const mfem::FiniteElement*>& el,
     const mfem::Array<const mfem::Vector*>& elfun, mfem::ElementTransformation& Tr,
-    const mfem::IntegrationPoint& ip) {
+    const mfem::IntegrationPoint& ip, const int q, const bool by_element) {
   this->set_int_point(Tr, ip);
 
   // Normal first, while Tr is set at ip
@@ -190,19 +253,22 @@ double AdvectionBoundaryNLFormIntegrator<VARS>::evaluate_at_ip(
     this->u_values_[b] = (*elfun[b]) * this->shape_[b];
     this->u_values_[b + nb] = this->u_old_[b].GetValue(Tr, ip);
   }
-  if (this->needs_aux_) {
-    for (std::size_t k = 0; k < this->vaux_gf_.size(); ++k) {
-      this->aux_values_[k] = this->vaux_gf_[k].GetValue(Tr, ip);
+  if (by_element) {
+    this->velocity_at_points_.GetColumn(q, this->v_);
+  } else {
+    if (this->needs_aux_) {
+      for (std::size_t k = 0; k < this->vaux_gf_.size(); ++k) {
+        this->aux_values_[k] = this->vaux_gf_[k].GetValue(Tr, ip);
+      }
     }
+    const std::span<const double> u(this->u_values_);
+    const std::span<const double> aux(this->aux_values_);
+    const auto coef = [this, &u, &aux](const Coefficient& c) {
+      Coefficient copy = c;  // eval_coefficient may set the coordinates of the coefficient
+      return this->eval_coefficient(copy, u, aux);
+    };
+    this->velocity_.eval(Tr, this->vaux_gf_, coef, this->v_);
   }
-
-  const std::span<const double> u(this->u_values_);
-  const std::span<const double> aux(this->aux_values_);
-  const auto coef = [this, &u, &aux](const Coefficient& c) {
-    Coefficient copy = c;  // eval_coefficient may set the coordinates of the coefficient
-    return this->eval_coefficient(copy, u, aux);
-  };
-  this->velocity_.eval(Tr, this->vaux_gf_, coef, this->v_);
 
   double weight = ip.weight;
   if (this->isAxisymmetric()) {
@@ -213,6 +279,8 @@ double AdvectionBoundaryNLFormIntegrator<VARS>::evaluate_at_ip(
 
 /**
  * @brief Assemble the boundary residual: R_r = ( (v.n)^+ u_c + (v.n)^- u_in, psi_r ).
+ *
+ * Theta-scheme: u_c = theta u_c + (1 - theta) u_c_old, u_in evaluated at t^{n + theta}.
  */
 template <class VARS>
 void AdvectionBoundaryNLFormIntegrator<VARS>::AssembleElementVector(
@@ -229,22 +297,30 @@ void AdvectionBoundaryNLFormIntegrator<VARS>::AssembleElementVector(
   const std::span<const double> u(this->u_values_);
   const std::span<const double> aux(this->aux_values_);
   const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
+  this->set_theta_time();
+  const bool by_element = this->values_at_points(el, Tr, ir, elfun, true);
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
     const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    const double w_vn = this->evaluate_at_ip(el, elfun, Tr, ip);  // weight * (v.n)
+    const double w_vn = this->evaluate_at_ip(el, elfun, Tr, ip, q, by_element);  // weight * (v.n)
     if (w_vn == 0.0) {
       continue;  // wall
     }
-    // Outflow: interior value; inflow: imposed value
-    const double advected = (w_vn > 0.0) ? this->u_values_[this->var_blk_]
-                                         : this->eval_coefficient(this->inflow_, u, aux);
+    // Outflow: interior value (theta u + (1 - theta) u_old); inflow: imposed value
+    const auto var = static_cast<std::size_t>(this->var_blk_);
+    const double u_old = this->u_values_[var + static_cast<std::size_t>(nb)];
+    double advected = this->theta_ * this->u_values_[var] + (1. - this->theta_) * u_old;
+    if (w_vn < 0.0) {
+      advected = by_element ? this->inflow_at_points_.value(q)
+                            : this->eval_coefficient(this->inflow_, u, aux);
+    }
     elvect[this->row_blk_]->Add(w_vn * advected, this->shape_[this->row_blk_]);
   }
+  this->restore_time();
 }
 
 /**
- * @brief Assemble the boundary Jacobian: J_rc = ( (v.n)^+ phi_c, psi_r ).
+ * @brief Assemble the boundary Jacobian: J_rc = theta ( (v.n)^+ phi_c, psi_r ).
  *
  * Only block (r, c) is non-zero, but all blocks are sized and reset (no stale contribution
  * from other integrators).
@@ -265,14 +341,52 @@ void AdvectionBoundaryNLFormIntegrator<VARS>::AssembleElementGrad(
   }
 
   const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
+  const bool by_element = this->values_at_points(el, Tr, ir, elfun, false);
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
     const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    const double w_vn = this->evaluate_at_ip(el, elfun, Tr, ip);  // weight * (v.n)
+    const double w_vn = this->evaluate_at_ip(el, elfun, Tr, ip, q, by_element);  // weight * (v.n)
     if (w_vn <= 0.0) {
       continue;  // wall or inflow: no dependence on the unknowns
     }
-    mfem::AddMult_a_VWt(w_vn, this->shape_[this->row_blk_], this->shape_[this->var_blk_],
-                        *elmats(this->row_blk_, this->var_blk_));
+    mfem::AddMult_a_VWt(w_vn * this->theta_, this->shape_[this->row_blk_],
+                        this->shape_[this->var_blk_], *elmats(this->row_blk_, this->var_blk_));
   }
+}
+
+/**
+ * @brief Theta-scheme: time of the inflow coefficient set to t - (1 - theta) dt (t^{n + theta}),
+ * t being its current time (time of the step). Nothing for theta = 1.
+ *
+ * @remark The inflow coefficient may be shared with other integrators: its time is restored by
+ * restore_time() after the evaluation.
+ */
+template <class VARS>
+void AdvectionBoundaryNLFormIntegrator<VARS>::set_theta_time() {
+  if (this->theta_ == 1.) return;
+  this->inflow_time_ = this->inflow_.get_time();
+  this->inflow_.set_time(this->inflow_time_ - (1. - this->theta_) * this->get_physical_time_step());
+}
+
+/**
+ * @brief Restore the time of the inflow coefficient changed by set_theta_time()
+ */
+template <class VARS>
+void AdvectionBoundaryNLFormIntegrator<VARS>::restore_time() {
+  if (this->theta_ == 1.) return;
+  this->inflow_.set_time(this->inflow_time_);
+}
+
+/**
+ * @brief Theta-scheme: the coefficients prepared at all the quadrature points of the mesh (see
+ * SlothNLFormIntegrator::prepare_quadrature_points) are evaluated at t^{n + theta}, as during the
+ * assembly (see set_theta_time). Nothing changed for theta = 1.
+ */
+template <class VARS>
+void AdvectionBoundaryNLFormIntegrator<VARS>::prepare_quadrature_points(
+    const mfem::Array<mfem::FiniteElementSpace*>& fes, const mfem::BlockVector& x,
+    const typename SlothNLBase::Assembly assembly, const mfem::Array<int>* bdr_marker) {
+  this->set_theta_time();
+  SlothNLBase::prepare_quadrature_points(fes, x, assembly, bdr_marker);
+  this->restore_time();
 }

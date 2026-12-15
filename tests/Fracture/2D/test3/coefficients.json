@@ -1,0 +1,11 @@
+[
+    {
+        "expression": "gcl*(d*d + lc**2*dot(grad(d),grad(d)))",
+        "variables": "d",
+        "constants": "(gcl:5.0),(lc:0.1)",
+        "variational": true,
+        "dimension": 2,
+        "class_name": "CrackEnergyAT2",
+        "outputfile": "CrackProfileCoefficients"
+    }
+]

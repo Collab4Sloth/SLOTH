@@ -76,6 +76,7 @@ BlockAllenCahnNLFormIntegrator<VARS>::BlockAllenCahnNLFormIntegrator(
  * 1. Verifies that the list of expected coefficient types is not empty.
  * 2. Checks that all coefficients contain the expected types.
  * 3. Retrieves and stores the coefficients internally.
+ * 4. Declares the coefficients evaluated at all the quadrature points of the local mesh.
  *
  * @tparam VARS Template parameter defining the variables used
  *              in the integrator.
@@ -91,6 +92,16 @@ void BlockAllenCahnNLFormIntegrator<VARS>::init() {
   for (std::size_t i = 0; i < this->aux_infos_.size(); ++i) {
     this->vaux_gf_.emplace_back(std::move(this->aux_gf_[i]));
   }
+
+  // Coefficients evaluated at all the quadrature points of the local mesh before each assembly,
+  // with the outputs of the residual and of the Jacobian: capillary coefficient and free energy
+  // of the equation of block 0, mobility of the equation of block 1 (variable of block 0)
+  const unsigned int value = SlothNLBase::CoefValue;
+  const unsigned int first = SlothNLBase::CoefFirstDerivative;
+  const unsigned int second = SlothNLBase::CoefSecondDerivative;
+  this->prepare_on_mesh(this->lambda[0], 0, value, value, this->vaux_gf_);
+  this->prepare_on_mesh(this->double_well_energy[0], 0, first, second, this->vaux_gf_);
+  this->prepare_on_mesh(this->mobility[1], 0, value, value, this->vaux_gf_);
 }
 
 /**
@@ -126,10 +137,12 @@ template <class VARS>
 void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementVector(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array<mfem::Vector*>& elvect) {
-  // {u, u_old} and auxiliary fields at the integration points (same rule as below)
-  this->prepare_element_values(
-      el, Tr, elfun, this->vaux_gf_,
-      mfem::IntRules.Get(el[0]->GetGeomType(), 2 * el[0]->GetOrder() + Tr.OrderW()));
+  // {u, u_old} and auxiliary fields at the integration points (same rule as below): not needed if
+  // the coefficients are prepared on the mesh
+  const mfem::IntegrationRule& ir_values = this->integration_rule(*el[0], Tr);
+  if (!this->values_prepared_on_mesh(Tr.ElementNo, ir_values)) {
+    this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
+  }
 
   //
   // Block 0 R(phi)=eta psi + w'psi + lambda grad phi grad psi
@@ -146,8 +159,13 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementVector(
     gradU.SetSize(dim);
     elvect[blk]->SetSize(nd);
     *elvect[blk] = 0.;
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+    // Coefficients at all the integration points of the element
+    this->eval_coefficient_at_points(lambda[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
+                                     elfun, this->vaux_gf_, this->lambda_at_points_);
+    this->eval_coefficient_at_points(double_well_energy[blk], 0, SlothNLBase::CoefFirstDerivative,
+                                     *el[blk], Tr, *ir, elfun, this->vaux_gf_,
+                                     this->energy_at_points_);
     ///// CCI
     for (int i = 0; i < ir->GetNPoints(); i++) {
       const mfem::IntegrationPoint& ip = ir->IntPoint(i);
@@ -155,8 +173,6 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementVector(
       this->set_int_point(Tr, ip);
 
       const auto& eta = *elfun[off_blk] * Psi;
-
-      const auto ipv = this->values_at_ip(*ir, i, Psi, elfun, this->vaux_gf_, Tr);
 
       double weight_coef = ip.weight * Tr.Weight();
       if (this->isAxisymmetric()) {
@@ -166,11 +182,10 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementVector(
       el[blk]->CalcPhysDShape(Tr, gradPsi);
       gradPsi.MultTranspose(*elfun[blk], gradU);
 
-      gradU *= weight_coef * this->eval_coefficient(lambda[blk], ipv.u, ipv.aux);
+      gradU *= weight_coef * this->lambda_at_points_.value(i);
       gradPsi.AddMult(gradU, *elvect[blk]);
 
-      const double ww = weight_coef * (eta + this->eval_gradient_energy_coefficient(
-                                                 double_well_energy[blk], blk, ipv.u, ipv.aux));
+      const double ww = weight_coef * (eta + this->energy_at_points_.energy_derivative(i, blk));
 
       add(*elvect[blk], ww, Psi, *elvect[blk]);
     }
@@ -189,8 +204,9 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementVector(
     gradU.SetSize(dim);
     elvect[blk]->SetSize(nd);
     *elvect[blk] = 0.;
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+    this->eval_coefficient_at_points(mobility[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
+                                     elfun, this->vaux_gf_, this->mobility_at_points_);
 
     for (int i = 0; i < ir->GetNPoints(); i++) {
       const mfem::IntegrationPoint& ip = ir->IntPoint(i);
@@ -198,14 +214,13 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementVector(
       this->set_int_point(Tr, ip);
 
       const auto& eta = *elfun[blk] * Psi;
-      const auto ipv = this->values_at_ip(*ir, i, Psi, elfun, this->vaux_gf_, Tr);
 
       double weight_coef = ip.weight * Tr.Weight();
       if (this->isAxisymmetric()) {
         weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
       }
 
-      const double coef_mob = this->eval_coefficient(mobility[blk], ipv.u, ipv.aux) * weight_coef;
+      const double coef_mob = this->mobility_at_points_.value(i) * weight_coef;
 
       const double ww = -coef_mob * eta;
 
@@ -236,10 +251,12 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementGrad(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun,
     const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
-  // {u, u_old} and auxiliary fields at the integration points (same rule as below)
-  this->prepare_element_values(
-      el, Tr, elfun, this->vaux_gf_,
-      mfem::IntRules.Get(el[0]->GetGeomType(), 2 * el[0]->GetOrder() + Tr.OrderW()));
+  // {u, u_old} and auxiliary fields at the integration points (same rule as below): not needed if
+  // the coefficients are prepared on the mesh
+  const mfem::IntegrationRule& ir_values = this->integration_rule(*el[0], Tr);
+  if (!this->values_prepared_on_mesh(Tr.ElementNo, ir_values)) {
+    this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
+  }
 
   // Block 0  0 dR(phi)dphi = d(eta psi + w'psi + lambda grad phi grad psi)/dphi
   {
@@ -255,13 +272,17 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementGrad(
     elmats(blk, blk)->SetSize(nd);
     *elmats(blk, blk) = 0.0;
 
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+    // Coefficients at all the integration points of the element
+    this->eval_coefficient_at_points(lambda[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
+                                     elfun, this->vaux_gf_, this->lambda_at_points_);
+    this->eval_coefficient_at_points(double_well_energy[blk], 0, SlothNLBase::CoefSecondDerivative,
+                                     *el[blk], Tr, *ir, elfun, this->vaux_gf_,
+                                     this->energy_at_points_);
     for (int i = 0; i < ir->GetNPoints(); i++) {
       const mfem::IntegrationPoint& ip = ir->IntPoint(i);
       el[blk]->CalcShape(ip, Psi);
       this->set_int_point(Tr, ip);
-      const auto ipv = this->values_at_ip(*ir, i, Psi, elfun, this->vaux_gf_, Tr);
 
       double weight_coef = ip.weight * Tr.Weight();
       if (this->isAxisymmetric()) {
@@ -270,12 +291,11 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementGrad(
 
       el[blk]->CalcPhysDShape(Tr, gradPsi);
 
-      const double coef_lambda = this->eval_coefficient(lambda[blk], ipv.u, ipv.aux);
+      const double coef_lambda = this->lambda_at_points_.value(i);
 
       AddMult_a_AAt(weight_coef * coef_lambda, gradPsi, *elmats(blk, blk));
 
-      double fun_val = weight_coef * this->eval_hessian_coefficient(double_well_energy[blk], blk,
-                                                                    blk, ipv.u, ipv.aux);
+      double fun_val = weight_coef * this->energy_at_points_.second_derivative(i, blk, blk);
       AddMult_a_VVt(fun_val, Psi, *elmats(blk, blk));
     }
   }
@@ -294,8 +314,7 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementGrad(
 
     elmats(blk, off_blk)->SetSize(nd);
     *elmats(blk, off_blk) = 0.0;
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
     for (int i = 0; i < ir->GetNPoints(); i++) {
       const mfem::IntegrationPoint& ip = ir->IntPoint(i);
       el[blk]->CalcShape(ip, Psi);
@@ -337,22 +356,21 @@ void BlockAllenCahnNLFormIntegrator<VARS>::AssembleElementGrad(
 
     elmats(blk, blk)->SetSize(nd);
     *elmats(blk, blk) = 0.0;
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+    this->eval_coefficient_at_points(mobility[blk], 0, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
+                                     elfun, this->vaux_gf_, this->mobility_at_points_);
     ///// CCI
     for (int i = 0; i < ir->GetNPoints(); i++) {
       const mfem::IntegrationPoint& ip = ir->IntPoint(i);
       el[blk]->CalcShape(ip, Psi);  //
       this->set_int_point(Tr, ip);
 
-      const auto ipv = this->values_at_ip(*ir, i, Psi, elfun, this->vaux_gf_, Tr);
-
       double weight_coef = ip.weight * Tr.Weight();
       if (this->isAxisymmetric()) {
         weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
       }
 
-      const double coef_mob = -this->eval_coefficient(mobility[blk], ipv.u, ipv.aux) * weight_coef;
+      const double coef_mob = -this->mobility_at_points_.value(i) * weight_coef;
 
       AddMult_a_VVt(coef_mob, Psi, *elmats(blk, blk));
     }

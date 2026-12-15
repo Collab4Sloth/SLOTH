@@ -1,0 +1,25 @@
+[
+    {
+        "expression": "lambda2 + (lambda1-lambda2)*(1 - sign(x - x0))/2",
+        "variables": "ux,uy",
+        "coordinates": "x,y",
+        "constants": "(lambda1:50.0),(lambda2:1.0),(x0:4.0)",
+        "class_name": "TwoMaterialsLambda",
+        "outputfile": "BeamCoefficients"
+    },
+    {
+        "expression": "mu2 + (mu1-mu2)*(1 - sign(x - x0))/2",
+        "variables": "ux,uy",
+        "coordinates": "x,y",
+        "constants": "(mu1:50.0),(mu2:1.0),(x0:4.0)",
+        "class_name": "TwoMaterialsMu",
+        "outputfile": "BeamCoefficients"
+    },
+    {
+        "expression": "g",
+        "variables": "uy",
+        "constants": "(g:-0.01)",
+        "class_name": "PullDown",
+        "outputfile": "BeamCoefficients"
+    }
+]

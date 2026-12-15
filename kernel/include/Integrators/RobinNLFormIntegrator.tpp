@@ -114,7 +114,8 @@ RobinNLFormIntegrator<VARS>::RobinNLFormIntegrator(
 /**
  * @brief Initialize the integrator.
  *
- * This method retrieves and stores the coefficients, or raises an error if they were not provided.
+ * This method retrieves and stores the coefficients, or raises an error if they were not provided,
+ * and declares a and b evaluated at all the quadrature points of the boundary.
  *
  * @tparam VARS Template parameter defining the variables used
  *              in the integrator.
@@ -125,6 +126,14 @@ void RobinNLFormIntegrator<VARS>::init() {
   for (std::size_t i = 0; i < this->aux_infos_.size(); ++i) {
     this->vaux_gf_.emplace_back(std::move(this->aux_gf_[i]));
   }
+
+  // a and b evaluated at all the quadrature points of the boundary before each assembly, with the
+  // outputs of the residual and of the Jacobian
+  const unsigned int value = SlothNLBase::CoefValue;
+  const unsigned int first = SlothNLBase::CoefFirstDerivative;
+  const int blk = static_cast<int>(this->blk_);
+  this->prepare_on_mesh(this->robin_a, blk, value, value | first, this->vaux_gf_);
+  this->prepare_on_mesh(this->robin_b, blk, value, first, this->vaux_gf_);
 }
 
 /**
@@ -149,8 +158,6 @@ void RobinNLFormIntegrator<VARS>::AssembleElementVector(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array<mfem::Vector*>& elvect) {
   int num_blocks = el.Size();
-  std::vector<double> u_values(2 * num_blocks);
-  std::vector<double> vaux_gf_at_ip;
   for (int blk = 0; blk < num_blocks; ++blk) {
     // Set all blocks to zero
     int nd = el[blk]->GetDof();
@@ -160,8 +167,12 @@ void RobinNLFormIntegrator<VARS>::AssembleElementVector(
 
     // Add Robin on the right block
     if (blk == static_cast<int>(blk_)) {
-      const mfem::IntegrationRule* ir =
-          &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+      const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+      // a and b at all the integration points of the boundary element
+      this->eval_coefficient_at_points(robin_a, blk, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
+                                       elfun, this->vaux_gf_, this->robin_a_at_points_);
+      this->eval_coefficient_at_points(robin_b, blk, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
+                                       elfun, this->vaux_gf_, this->robin_b_at_points_);
 
       // Loop over integration points
       for (int i = 0; i < ir->GetNPoints(); i++) {
@@ -169,28 +180,14 @@ void RobinNLFormIntegrator<VARS>::AssembleElementVector(
 
         el[blk]->CalcShape(ip, Psi);
         this->set_int_point(Tr, ip);
-
-        // Get aux values at ip TODO(cci) (move in method)
-        vaux_gf_at_ip.clear();
-        for (const auto& aux_gf : vaux_gf_) {
-          vaux_gf_at_ip.emplace_back(std::move(aux_gf.GetValue(Tr, ip)));
-        }
-        // Get values
-        for (int off_blk = 0; off_blk < num_blocks; ++off_blk) {
-          u_values[off_blk] = (*elfun[off_blk]) * Psi;
-          u_values[off_blk + num_blocks] = this->u_old_[off_blk].GetValue(Tr, ip);
-        }
+        const double u = (*elfun[blk]) * Psi;
 
         double weight_coef = ip.weight * Tr.Weight();
         if (this->isAxisymmetric()) {
           weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
         }
-        const double val =
-            weight_coef * (this->eval_coefficient(robin_a, std::span<const double>(u_values),
-                                                  std::span<const double>(vaux_gf_at_ip), blk) *
-                               u_values[blk] -
-                           this->eval_coefficient(robin_b, std::span<const double>(u_values),
-                                                  std::span<const double>(vaux_gf_at_ip), blk));
+        const double val = weight_coef * (this->robin_a_at_points_.value(i) * u -
+                                          this->robin_b_at_points_.value(i));
 
         add(*elvect[blk], val, Psi, *elvect[blk]);
       }
@@ -219,8 +216,16 @@ void RobinNLFormIntegrator<VARS>::AssembleElementGrad(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array2D<mfem::DenseMatrix*>& elmat) {
   int num_blocks = el.Size();
-  std::vector<double> u_values(2 * num_blocks);
-  std::vector<double> vaux_gf_at_ip;
+  // elmat is shared by all the integrators of the nonlinear form and is not reset by MFEM
+  // between them: the off-diagonal blocks, not computed here, are emptied so that MFEM skips
+  // them (Height() == 0) instead of adding the blocks of another integrator.
+  for (int i = 0; i < num_blocks; ++i) {
+    for (int j = 0; j < num_blocks; ++j) {
+      if (i != j) {
+        elmat(i, j)->SetSize(0);
+      }
+    }
+  }
   for (int blk = 0; blk < num_blocks; ++blk) {
     // Set all blocks to zero
     int nd = el[blk]->GetDof();
@@ -232,23 +237,18 @@ void RobinNLFormIntegrator<VARS>::AssembleElementGrad(
 
     // Add Robin on the right block
     if (blk == static_cast<int>(blk_)) {
-      const mfem::IntegrationRule* ir =
-          &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+      const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+      // a, da/du and db/du at all the integration points of the boundary element
+      this->eval_coefficient_at_points(
+          robin_a, blk, SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative, *el[blk], Tr,
+          *ir, elfun, this->vaux_gf_, this->robin_a_at_points_);
+      this->eval_coefficient_at_points(robin_b, blk, SlothNLBase::CoefFirstDerivative, *el[blk], Tr,
+                                       *ir, elfun, this->vaux_gf_, this->robin_b_at_points_);
 
       for (int i = 0; i < ir->GetNPoints(); i++) {
         const mfem::IntegrationPoint& ip = ir->IntPoint(i);
         el[blk]->CalcShape(ip, Psi);
-
-        // Get aux values at ip TODO(cci) (move in method)
-        vaux_gf_at_ip.clear();
-        for (const auto& aux_gf : vaux_gf_) {
-          vaux_gf_at_ip.emplace_back(std::move(aux_gf.GetValue(Tr, ip)));
-        }
-        // Get values
-        for (int off_blk = 0; off_blk < num_blocks; ++off_blk) {
-          u_values[off_blk] = (*elfun[off_blk]) * Psi;
-          u_values[off_blk + num_blocks] = this->u_old_[off_blk].GetValue(Tr, ip);
-        }
+        const double u = (*elfun[blk]) * Psi;
 
         this->set_int_point(Tr, ip);
         double weight_coef = ip.weight * Tr.Weight();
@@ -258,13 +258,8 @@ void RobinNLFormIntegrator<VARS>::AssembleElementGrad(
 
         // d/du (a(u) u - b(u)) = a + a'(u) u - b'(u)
         const double coeff_robin =
-            (this->eval_coefficient(robin_a, std::span<const double>(u_values),
-                                    std::span<const double>(vaux_gf_at_ip), blk) +
-             this->eval_gradient_coefficient(robin_a, blk, std::span<const double>(u_values),
-                                             std::span<const double>(vaux_gf_at_ip), blk) *
-                 u_values[blk] -
-             this->eval_gradient_coefficient(robin_b, blk, std::span<const double>(u_values),
-                                             std::span<const double>(vaux_gf_at_ip), blk)) *
+            (this->robin_a_at_points_.value(i) + this->robin_a_at_points_.derivative(i, blk) * u -
+             this->robin_b_at_points_.derivative(i, blk)) *
             weight_coef;
         AddMult_a_VVt(coeff_robin, Psi, *elmat(blk, blk));
       }

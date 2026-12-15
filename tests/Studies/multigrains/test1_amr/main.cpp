@@ -12,13 +12,10 @@
  */
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <functional>
 #include <iostream>
-#include <limits>
 #include <map>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -27,30 +24,6 @@
 #include "./GrainsCoefficients.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
-#include "voro++.hh"
-
-using namespace voro;
-
-/**
- * @brief Distance between two points of a periodic square domain [0, L)^2
- *        (minimum image convention: the closest periodic copy is used).
- */
-double periodic_distance(double x1, double y1, double x2, double y2, double L) {
-  double dx = std::abs(x2 - x1);
-  double dy = std::abs(y2 - y1);
-  dx = std::min(dx, L - dx);
-  dy = std::min(dy, L - dy);
-  return std::sqrt(dx * dx + dy * dy);
-}
-
-/**
- * @brief Map a coordinate into [0, L)
- */
-double wrap(double x, double L) {
-  double xw = std::fmod(x, L);
-  if (xw < 0.) xw += L;
-  return xw;
-}
 
 struct TestParameters {
   // Physics
@@ -121,8 +94,7 @@ int main(int argc, char* argv[]) {
   //---------------------------------------
   // Initialize MPI
   //---------------------------------------
-  mfem::Mpi::Init(argc, argv);
-  mfem::Hypre::Init();
+  Sloth::Init(argc, argv);  // MPI, HYPRE and device (--device=..., SLOTH_DEVICE)
   //---------------------------------------
   // Profiling start
   Profiling::getInstance().enable();
@@ -148,80 +120,29 @@ int main(int argc, char* argv[]) {
   const auto L = p.control_length;
   const auto NN = p.control_nb_elements;
 
-  const std::string filename = p.control_seeds_file;
-  std::ifstream inputFile(filename);
+  // Periodic Voronoi grains of the seed file (kernel generator, PreProcessing/Microstructure.hpp):
+  // step fields (width 0), 1 in the grain of the nearest seed (minimum image) and 0 elsewhere,
+  // grain i = seed i of the file (x y per line, other columns ignored). The fields are periodic
+  // and defined everywhere, hence the same on every rank.
+  Box<DIM> box;
+  box.length = {L, L};
+  box.periodic = {true, true};
+  const auto tessellation = Tessellation<DIM>::from_file(p.control_seeds_file, box);
+  const Microstructure<DIM> microstructure(tessellation, Bubbles<DIM>(box, {}), 0.);
 
-  if (!inputFile) {
-    std::cerr << "Error while opening " << filename << " for reading." << std::endl;
-    return 1;
-  }
-
-  // Vector of tuples to store the data
-  std::vector<std::tuple<double, double>> data;
-
-  // Read and parse the file
-  std::string line;
-  while (std::getline(inputFile, line)) {
-    std::istringstream iss(line);
-    double col1, col2;
-    if (!(iss >> col1 >> col2)) {
-      std::cerr << "Error parsing line: " << line << std::endl;
-      continue;
-    }
-    // Seeds are mapped into [0, L) so that the periodic distance is valid
-    data.emplace_back(wrap(col1, L), wrap(col2, L));
-  }
-
-  // Close the file
-  inputFile.close();
-
-  if (static_cast<int>(data.size()) != ngrains) {
+  if (tessellation.nb_grains() != ngrains) {
     if (mfem::Mpi::WorldRank() == 0) {
-      std::cerr << "The seed file " << filename << " contains " << data.size()
-                << " grains whereas this test is compiled for " << ngrains << " grains."
-                << std::endl;
+      std::cerr << "The seed file " << p.control_seeds_file << " contains "
+                << tessellation.nb_grains() << " grains whereas this test is compiled for "
+                << ngrains << " grains." << std::endl;
     }
     return 1;
-  }
-
-  container con(0., L,              // x bounds
-                0., L,              // y bounds
-                -0.5, 0.5,          // z bounds (set to zero for 2D case)
-                NN, NN, 1,          // Number of grid subdivisions
-                true, true, false,  // Periodic in x and y
-                NN);
-
-  for (int i = 0; i < ngrains; ++i) {
-    con.put(i, std::get<0>(data[i]), std::get<1>(data[i]), 0.0);
   }
 
   std::vector<std::function<double(const mfem::Vector&, double)>> vect_user_func;
   vect_user_func.reserve(ngrains);
   for (int id_grain = 0; id_grain < ngrains; ++id_grain) {
-    auto user_func = std::function<double(const mfem::Vector&, double)>(
-        [id_grain, &con, L](const mfem::Vector& x, [[maybe_unused]] double time) {
-          int closest_particle_id = -1;
-          double min_distance = std::numeric_limits<double>::max();
-          // Loop through all particles to find the one closest to the grid point
-          c_loop_all vl(con);
-          double xx, y, z;
-          if (vl.start()) {
-            do {
-              // Get the current particle's position
-              vl.pos(xx, y, z);
-              // Periodic distance from the grid point to the current particle
-              double dist = periodic_distance(x[0], x[1], xx, y, L);
-              if (dist < min_distance) {
-                min_distance = dist;
-                // Get the particle ID (Voronoi cell index)
-                closest_particle_id = vl.pid();
-              }
-            } while (vl.inc());
-          }
-          const auto func = (closest_particle_id == id_grain) ? 1. : 0.;
-          return func;
-        });
-    vect_user_func.emplace_back(user_func);
+    vect_user_func.emplace_back(microstructure.grain_function(id_grain).getFunction());
   }
 
   // ###########################################

@@ -87,7 +87,7 @@ Problem<OPE, VAR, PST>::Problem(const OPE& oper, VAR& variables,
               "Error: the number of Coefficients objects must be equal to the number of primary "
               "variables. Please check your data.");
   if (this->has_pst()) {
-    this->oper_.set_coefficients(Coeff, this->get_pst().get_enable_compute_energies());
+    this->oper_.set_coefficients(Coeff);
   }
 }
 
@@ -134,7 +134,7 @@ Problem<OPE, VAR, PST>::Problem(const OPE& oper, VAR& variables,
   MFEM_VERIFY(variables.get_variables_number() == Coeff.size(),
               "Error: the number of Coefficients objects must be equal to the number of primary "
               "variables. Please check your data.");
-  this->oper_.set_coefficients(Coeff, false);
+  this->oper_.set_coefficients(Coeff);
 }
 
 /**
@@ -180,7 +180,7 @@ Problem<OPE, VAR, PST>::Problem(const OPE& oper, VAR& variables,
               "Error: the number of Coefficients objects must be equal to the number of primary "
               "variables. Please check your data.");
   if (this->has_pst()) {
-    this->oper_.set_coefficients(Coeff, this->get_pst().get_enable_compute_energies());
+    this->oper_.set_coefficients(Coeff);
   }
 }
 
@@ -224,7 +224,7 @@ Problem<OPE, VAR, PST>::Problem(const OPE& oper, VAR& variables,
   MFEM_VERIFY(variables.get_variables_number() == Coeff.size(),
               "Error: the number of Coefficients objects must be equal to the number of primary "
               "variables. Please check your data.");
-  this->oper_.set_coefficients(Coeff, false);
+  this->oper_.set_coefficients(Coeff);
 }
 
 /**
@@ -274,7 +274,7 @@ Problem<OPE, VAR, PST>::Problem(const std::string& name, const OPE& oper, VAR& v
               "Error: the number of Coefficients objects must be equal to the number of primary "
               "variables. Please check your data.");
   if (this->has_pst()) {
-    this->oper_.set_coefficients(Coeff, this->get_pst().get_enable_compute_energies());
+    this->oper_.set_coefficients(Coeff);
   }
 }
 
@@ -321,7 +321,7 @@ Problem<OPE, VAR, PST>::Problem(const std::string& name, const OPE& oper, VAR& v
   MFEM_VERIFY(variables.get_variables_number() == Coeff.size(),
               "Error: the number of Coefficients objects must be equal to the number of primary "
               "variables. Please check your data.");
-  this->oper_.set_coefficients(Coeff, false);
+  this->oper_.set_coefficients(Coeff);
 }
 
 /**
@@ -368,7 +368,7 @@ Problem<OPE, VAR, PST>::Problem(const std::string& name, const OPE& oper, VAR& v
               "Error: the number of Coefficients objects must be equal to the number of primary "
               "variables. Please check your data.");
   if (this->has_pst()) {
-    this->oper_.set_coefficients(Coeff, this->get_pst().get_enable_compute_energies());
+    this->oper_.set_coefficients(Coeff);
   }
 }
 
@@ -412,7 +412,7 @@ Problem<OPE, VAR, PST>::Problem(const std::string& name, const OPE& oper, VAR& v
   MFEM_VERIFY(variables.get_variables_number() == Coeff.size(),
               "Error: the number of Coefficients objects must be equal to the number of primary "
               "variables. Please check your data.");
-  this->oper_.set_coefficients(Coeff, false);
+  this->oper_.set_coefficients(Coeff);
 }
 
 /**
@@ -527,15 +527,14 @@ void Problem<OPE, VAR, PST>::save_csv(const int iter, const double current_time)
 
     for (unsigned int iv = 0; iv < nvars; iv++) {
       auto vv = this->variables_[iv];
-      auto solution = vv.get_analytical_solution();
+      auto solution = vv.get_analytical_solution_coefficient();
       auto unk = vv.get_unknown();
       auto unk_name = vv.getVariableName();
 
       // Errors : automatically done if an analytical solution is provided in Variable's definition
       if (solution != nullptr) {
-        auto solution_func = solution.get();
         this->oper_.ComputeError(iter, current_time, current_time_step, iv, unk_name, unk,
-                                 *solution_func);
+                                 *solution);
       }
 
       // Isovalues : control at the uppest level of the scheme; automatically disable if Problem's
@@ -558,6 +557,11 @@ void Problem<OPE, VAR, PST>::save_csv(const int iter, const double current_time)
     // Compute Energies is required (True by default)
     if (this->get_pst().get_enable_compute_energies()) {
       this->oper_.ComputeEnergies(iter, current_time, current_time_step, u_vect);
+    }
+    // Integrals of coefficients (set_integral_coefficients)
+    if (!this->vect_integral_coefficient_.empty()) {
+      this->oper_.ComputeCoefficientIntegrals(iter, current_time, current_time_step, u_vect,
+                                              this->vect_integral_coefficient_);
     }
   }
   // // Save variables for visualization

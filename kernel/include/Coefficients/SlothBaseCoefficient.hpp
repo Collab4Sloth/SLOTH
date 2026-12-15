@@ -2,7 +2,6 @@
  * @file SlothBaseCoefficient.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Base class definining a coefficient from an analytical formula
- * @remark Depends on ExprTk library (MIT license)
  * @version 0.1
  * @date 2025-11-06
  *
@@ -48,6 +47,7 @@ class SlothBaseCoefficient {
   GlossaryQuantity coefficient_quantity_;
   std::shared_ptr<FunctionCoefficient> coefficient_;
   std::vector<int> bdr_index_;
+  std::vector<std::string> bdr_names_;
 
   Scheme scheme_;
 
@@ -115,16 +115,44 @@ class SlothBaseCoefficient {
   bool is_implicit() const;
   bool is_explicit() const;
   bool is_semi_implicit() const;
+  void set_scheme(Scheme scheme);
   bool is_scalar() const;
   bool is_file() const;
 
   void set_time(double time);
+  double get_time() const;
+  void set_time_step(double dt);
   bool uses_coordinates() const;
   bool is_single_variable() const;
   void set_coordinates(std::span<const double> x);
+
+  // Evaluation at a set of points (see FunctionCoefficient::eval_batch): false if the
+  // coefficient has no evaluation structure (constant, file, hand-written...)
+  bool eval_batch(const int npts, const mfem::Vector& values, const mfem::Vector& explicit_values,
+                  const mfem::Vector& auxiliary_values, const mfem::Vector& coordinates,
+                  mfem::Vector* F, mfem::Vector* gradient, mfem::Vector* hessian) const;
+  // Number of variables of the evaluation structure, 0 if eval_batch is not available
+  int batch_nb_variables() const;
+
+  // Variational coefficient: energy density f(u, grad u) (see FunctionCoefficient)
+  bool is_variational() const;
+  int variational_dimension() const;
+  int variational_nb_variables() const;
+  bool uses_explicit_gradients() const;
+  bool uses_auxiliary_gradients() const;
+  bool is_isotropic() const;
+  bool eval_variational_batch(const int npts, const mfem::Vector& values,
+                              const mfem::Vector& explicit_values,
+                              const mfem::Vector& auxiliary_values, const mfem::Vector& gradients,
+                              const mfem::Vector& explicit_gradients,
+                              const mfem::Vector& auxiliary_gradients,
+                              const mfem::Vector& coordinates,
+                              const VariationalBatch& outputs) const;
 
   std::string get_name();
   void set_name(const std::string& name);
   void set_bdr_index_coef(std::vector<int> ids);
   std::vector<int> get_bdr_index_coef() const;
+  void set_bdr_names_coef(std::vector<std::string> names);
+  const std::vector<std::string>& get_bdr_names_coef() const;
 };

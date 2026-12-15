@@ -43,11 +43,13 @@
 #include "Extensions/UserIntegrator.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
+#include "Operators/SlothParBlockNonlinearForm.hpp"
 #include "Options/Options.hpp"
 #include "Parameters/Parameter.hpp"
 #include "Parameters/Parameters.hpp"
 #include "Solvers/LSolver.hpp"
 #include "Solvers/NLSolver.hpp"
+#include "Solvers/NewtonRoundOffController.hpp"
 #include "Spatial/Spatial.hpp"
 #include "Utils/Utils.hpp"
 #include "Variables/Variables.hpp"
@@ -74,8 +76,6 @@ class OperatorBase : public mfem::Operator {
  protected:
   Geometry geometry_ = Geometry::Cartesian;
   Parameters nl_solver_params_;
-  std::optional<Coefficient> energy_coefficient_;
-  std::optional<Coefficient> grad_energy_coefficient_;
   std::vector<Coefficients> coefficients_;
   std::vector<Variables<T, DIM>*> auxvariables_;
   std::string description_{"UNKNOWN OPERATOR"};
@@ -91,10 +91,13 @@ class OperatorBase : public mfem::Operator {
   mfem::Array<int> block_trueOffsets_;
 
   /// Right-Hand-Side
-  mfem::ParBlockNonlinearForm* RHS;
+  SlothParBlockNonlinearForm<Variables<T, DIM>>* RHS;
 
   NLSolver* rhs_solver_;
   std::shared_ptr<mfem::NewtonSolver> newton_solver_;
+  /// Optional stop of the Newton solver at the round-off floor of u = u_old + dt k
+  /// (nonlinear solver parameter "round_off_control", see NewtonRoundOffController)
+  std::shared_ptr<NewtonRoundOffController> round_off_controller_;
 
   /// Boundary conditions
   std::vector<BoundaryConditions<T, DIM>*> bcs_;
@@ -102,6 +105,7 @@ class OperatorBase : public mfem::Operator {
 
   double current_dt_;
   double current_time_;
+  double initial_time_{0.};  ///< initial time (see initialize), first step of the theta-scheme
   // Largest number of Newton iterations over the stages of the last time-step (-1: no Newton
   // solve, e.g. explicit schemes)
   int newton_iterations_{-1};
@@ -111,11 +115,19 @@ class OperatorBase : public mfem::Operator {
   std::vector<IntegratorEntry<Variables<T, DIM>>> rhs_integrators_;
 
   /// Mesh change detection (AMR): FE space sequence numbers at last synchronization
-  std::vector<long> fes_sequence_;
+  /// (long: type of FiniteElementSpace::GetSequence())
+  std::vector<long> fes_sequence_;  // NOLINT(runtime/int)
   void record_fes_sequence();
   bool mesh_has_changed() const;
   virtual bool sync_with_mesh();
   std::vector<mfem::Vector> get_auxvars_unknowns() const;
+
+  /// True if the time scheme of the operator allows the theta-scheme in its integrators
+  /// (parameter "<integrator name>.theta" different from 1): implicit Euler only
+  virtual bool allows_theta() const { return false; }
+  void check_theta_parameters() const;
+  double integrator_theta(const std::string& integrator) const;
+  void set_time_step_coefficients(double dt);
 
   void build_rhs_nonlinear_form(const double dt, const std::vector<mfem::Vector>& u);
   void SetNewtonAlgorithm(mfem::Operator* oper);
@@ -137,8 +149,7 @@ class OperatorBase : public mfem::Operator {
   OperatorBase(const std::vector<IntegratorEntry<Variables<T, DIM>>>& integrators,
                std::vector<SpatialDiscretization<T, DIM>*> spatials, const Parameters& params);
 
-  void set_coefficients(const std::vector<Coefficients>& coefficients,
-                        bool enable_compute_energies);
+  void set_coefficients(const std::vector<Coefficients>& coefficients);
 
   inline double get_current_time_step() const { return current_dt_; }
   inline int get_newton_iterations() const { return newton_iterations_; }
@@ -153,12 +164,15 @@ class OperatorBase : public mfem::Operator {
 
   void ComputeError(const int& it, const double& t, const double& dt, const int id_var,
                     const std::string& name, const mfem::Vector& u,
-                    std::function<double(const mfem::Vector&, double)> solution_func);
+                    mfem::Coefficient& solution_coef);
   void ComputeIntegral(const int& it, const double& t, const double& dt, const int id_var,
                        const std::string& name, const mfem::Vector& u, const double lower_bound,
                        const double upper_bound);
   void ComputeEnergies(const int& it, const double& t, const double& dt,
                        const std::vector<mfem::Vector>& u);
+  void ComputeCoefficientIntegrals(const int& it, const double& t, const double& dt,
+                                   const std::vector<mfem::Vector>& u,
+                                   std::vector<Coefficient> coefficients);
 
   void ComputeIsoVal(const int& it, const double& t, const double& dt, const int var_id,
                      const std::string& var_name, const mfem::Vector& u, const double& iso_value);
@@ -204,4 +218,5 @@ class OperatorBase : public mfem::Operator {
                                                              const unsigned int bdr_id);
   void set_time_coefficients(double time);
 };
+
 #include "Operators/OperatorBase.tpp"

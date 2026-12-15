@@ -61,6 +61,8 @@ def plot_data(orders_dict):
     nom_fichier = "convergence_output.csv"
     with open(nom_fichier, mode='w', newline='', encoding='utf-8') as fichier_csv:
         writer = csv.writer(fichier_csv)
+        # Header line: col_compare.py reads the first line as the column names
+        writer.writerow(["order", "h", "L2-error"])
         i = 0
         for order, data in orders_dict.items():
             x_values = [row[0] for row in data]

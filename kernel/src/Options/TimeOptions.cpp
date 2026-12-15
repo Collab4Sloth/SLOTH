@@ -33,6 +33,16 @@
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 
+CoefficientScheme::value CoefficientScheme::from(const std::string& v) {
+  static PhaseFieldPrivate::mmap<CoefficientScheme::value> m{
+      {"Implicit", CoefficientScheme::Implicit},
+      {"Explicit", CoefficientScheme::Explicit},
+      {"SemiImplicit", CoefficientScheme::SemiImplicit},
+      {"Constant", CoefficientScheme::Constant},
+      {"File", CoefficientScheme::File}};
+  return m.find("CoefficientScheme", v);
+}
+
 TimeScheme::value TimeScheme::from(const std::string& v) {
   static PhaseFieldPrivate::mmap<TimeScheme::value> m{{"EulerImplicit", TimeScheme::EulerImplicit},
                                                       {"SDIRK23", TimeScheme::SDIRK23},

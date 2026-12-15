@@ -31,9 +31,7 @@
 #ifdef SLOTH_USE_LIBTORCH
 #include "Calphad/CalphadInformedNeuralNetwork.hpp"
 #endif
-#ifdef SLOTH_USE_EXPRTK
-#include "Coefficients/ExprTkSloth.hpp"
-#endif
+
 #include "AMR/ListAMR.hpp"
 #include "Calphad/AnalyticalIdealSolution.hpp"
 #include "Calphad/CalphadBase.hpp"
@@ -45,11 +43,15 @@
 #include "Factory/ListFactory.hpp"
 #include "Operators/ListOperators.hpp"
 #include "PostProcessing/postprocessing.hpp"
+#include "PreProcessing/GrainBoundaryTopology.hpp"
+#include "PreProcessing/Microstructure.hpp"
 #include "PreProcessing/TabulatedFunction.hpp"
 #include "Problems/ListProblems.hpp"
+#include "Property/ElasticEnergyHistory.hpp"
 #include "Property/InterDiffusionCoefficient.hpp"
 #include "Property/PropertyBase.hpp"
 #include "Spatial/Spatial.hpp"
 #include "Time/Time.hpp"
+#include "Utils/SlothInit.hpp"
 #include "Variables/Variable.hpp"
 #include "Variables/Variables.hpp"

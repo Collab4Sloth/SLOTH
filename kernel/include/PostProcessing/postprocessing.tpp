@@ -28,6 +28,7 @@
 #include <filesystem>  // NOLINT [avoid  <filesystem> is an unapproved C++17 header.]
 #include <fstream>
 #include <functional>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -157,6 +158,8 @@ void PostProcessing<T, DC, DIM>::get_common_parameters() {
 
   this->enable_save_specialized_at_iter_ = this->params_.template get_param_value_or_default<bool>(
       "enable_save_specialized_at_iter", true);
+  this->csv_precision_ = this->params_.template get_param_value_or_default<int>("csv_precision", 6);
+  MFEM_VERIFY(this->csv_precision_ > 0, "PostProcessing: csv_precision must be positive.");
   std::string error_msg =
       "At least one the following parameter is expected: frequency, iterations_list, times_list";
   MFEM_VERIFY(this->params_.has_parameter("frequency") ||
@@ -278,12 +281,14 @@ template <class T, class DC, int DIM>
 std::map<std::string, mfem::ParGridFunction*> PostProcessing<T, DC, DIM>::project_coefficients(
     const double current_time, std::vector<Coefficient>& coeffs, Variables<T, DIM>& vars,
     std::vector<Variables<T, DIM>*> vect_aux_var) {
-  // Auxiliary variables
+  // Auxiliary variables, in declaration order (getVariables()), not name order: the
+  // coefficients index the auxiliary vector positionally (aux[0] = first aux variable), so a
+  // name-sorted map would silently permute the fields when the variable names do not sort in
+  // declaration order (e.g. "eta_b" before "eta_g1").
   std::vector<mfem::ParGridFunction> vaux_gf;
   for (const auto& auxvar_vec : vect_aux_var) {
-    std::map<std::string, mfem::ParGridFunction*> map_aux_var = auxvar_vec->get_map_gridfunction();
-    for (const auto& [aux_name, vgf] : map_aux_var) {
-      vaux_gf.emplace_back(*vgf);
+    for (const auto& auxvar : auxvar_vec->getVariables()) {
+      vaux_gf.emplace_back(auxvar.get_gf());
     }
   }
 
@@ -530,6 +535,7 @@ void PostProcessing<T, DC, DIM>::save_specialized(
   // Values
   ////////////////////////////////////////////
   std::ostringstream text2fic;
+  text2fic << std::setprecision(this->csv_precision_);
   std::set<IterationKey> already_seen_keys;
   for (const auto& [key, value] : mmap_results) {
     if (already_seen_keys.find(key) != already_seen_keys.end()) {

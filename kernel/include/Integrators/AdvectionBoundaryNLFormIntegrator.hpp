@@ -58,6 +58,9 @@
 template <class VARS>
 class AdvectionBoundaryNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
  private:
+  /// Base class of the nonlinear integrators of SLOTH
+  using SlothNLBase = SlothNLFormIntegrator<VARS>;
+
   // Work arrays reused across elements and integration points
   std::vector<mfem::Vector> shape_;
   std::vector<double> u_values_;
@@ -65,11 +68,24 @@ class AdvectionBoundaryNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   mfem::Vector nor_;
   mfem::Vector v_;
 
+  /// Velocity and inflow value at the integration points of the current boundary element, when
+  /// all the blocks have the same finite element: v_d at point q = velocity_at_points_(d, q)
+  mfem::DenseMatrix velocity_at_points_;
+  typename SlothNLBase::CoefficientAtPoints inflow_at_points_;
+  /// Velocity component or prefactor at the integration points (see
+  /// SlothNLFormIntegrator::eval_coefficient_at_points)
+  typename SlothNLBase::CoefficientAtPoints coefficient_at_points_;
+  mfem::Vector grad_;  ///< gradient of the auxiliary variable (Gradient mode)
+
   void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
                        mfem::ElementTransformation& Tr);
+  bool values_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
+                        mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+                        const mfem::Array<const mfem::Vector*>& elfun, const bool with_inflow);
   double evaluate_at_ip(const mfem::Array<const mfem::FiniteElement*>& el,
                         const mfem::Array<const mfem::Vector*>& elfun,
-                        mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
+                        mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip,
+                        const int q, const bool by_element);
   static const mfem::IntegrationRule& get_integration_rule(
       const mfem::Array<const mfem::FiniteElement*>& el, const mfem::ElementTransformation& Tr);
 
@@ -85,6 +101,9 @@ class AdvectionBoundaryNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
   VelocityField velocity_;
   Coefficient inflow_;
   bool needs_aux_{false};
+  double inflow_time_{0.};  ///< time of the inflow coefficient saved by set_theta_time()
+  void set_theta_time();
+  void restore_time();
 
   void get_coefficients() override;
 
@@ -106,6 +125,8 @@ class AdvectionBoundaryNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
                                     const unsigned int block, const unsigned int bdr_id);
 
   void init() override;
+  /// Theta-scheme: outflow with theta u + (1 - theta) u_old, inflow value at t^{n + theta}
+  bool supports_theta() const override { return true; }
 
   void AssembleElementVector(const mfem::Array<const mfem::FiniteElement*>& el,
                              mfem::ElementTransformation& Tr,
@@ -116,6 +137,12 @@ class AdvectionBoundaryNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
                            mfem::ElementTransformation& Tr,
                            const mfem::Array<const mfem::Vector*>& elfun,
                            const mfem::Array2D<mfem::DenseMatrix*>& elmats) override;
+  /// Theta-scheme: the coefficients prepared at all the quadrature points of the mesh are
+  /// evaluated at t^{n + theta}, as during the assembly (see set_theta_time)
+  void prepare_quadrature_points(const mfem::Array<mfem::FiniteElementSpace*>& fes,
+                                 const mfem::BlockVector& x,
+                                 const typename SlothNLBase::Assembly assembly,
+                                 const mfem::Array<int>* bdr_marker) override;
 };
 
 #include "Integrators/AdvectionBoundaryNLFormIntegrator.tpp"

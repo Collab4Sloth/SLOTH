@@ -41,20 +41,26 @@ struct Integrators {
     AllenCahn,
     TimeDerivative,
     HeatTimeDerivative,
+    MassTimeDerivative,
+    GrandPotentialTimeDerivative,
     SplitTimeDerivative,
+    RelaxationTimeDerivative,
     SplitAllenCahn,
     MeltingTemperature,
     MeltingCalphad,
     MeltingConstant,
     MassFlux,
     LatentHeat,
+    PhaseChangeSource,
     Neumann,
     Robin,
     SourceTerm,
     Advection,
     SplitAdvection,
     AdvectionBoundary,
-    AdvectionBoundaryCH
+    AdvectionBoundaryCH,
+    LinearElasticity,
+    ElasticEnergy
   };
   static value from(const std::string&);
 };

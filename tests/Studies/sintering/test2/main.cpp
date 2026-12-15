@@ -18,8 +18,7 @@
 ///---------------
 int main(int argc, char* argv[]) {
   setVerbosity(Verbosity::Verbose);   // output level
-  mfem::Mpi::Init(argc, argv);        // MPI
-  mfem::Hypre::Init();                // Hypre solvers
+  Sloth::Init(argc, argv);            // MPI, HYPRE and device (--device=..., SLOTH_DEVICE)
   Profiling::getInstance().enable();  // Profiling
   using namespace Sloth2D;            // dim., aliases
 
@@ -120,7 +119,6 @@ int main(int argc, char* argv[]) {
       });
 
   auto ch_initial_condition_1 = AnalyticalFunctions<DIM>(ch_initial_condition);
-  double mu_initial_condition = 0.0;
   auto ch_v1 = VAR(&spatial, ch_bcs, "c", Glossary::PhaseField, 2, ch_initial_condition);
   ch_v1.set_additional_information("c");
   auto ch_v2 = VAR(&spatial, ch_bcs, "mu", Glossary::ChemicalPotential, 2, ch_initial_condition_mu);
@@ -523,7 +521,6 @@ int main(int argc, char* argv[]) {
   ac_v9.set_additional_information("eta");
   auto ac_vars = VARS(ac_v1, ac_v2, ac_v3, ac_v4, ac_v5, ac_v6, ac_v7, ac_v8, ac_v9);
 
-
   // ###################################################
   //   Two physics = two operators + integrators      //
   //   TransientOPE + time scheme (eg. EulerImplicit) //
@@ -570,7 +567,6 @@ int main(int argc, char* argv[]) {
       Parameter("specialized_frequency", specialized_frequency),
       Parameter("enable_compute_energies", true),
       Parameter("integral_to_compute", map_threshold_integral));
-  bool vtk_unified = false;
 
   // Post-processing object (unified) associated with a mesh
   auto unified_pst = PST(&spatial, param_unified_pst);
@@ -602,7 +598,7 @@ int main(int argc, char* argv[]) {
   // ###########################################
   // ###########################################
   const double t_initial = 0.0;
-  const double t_final = 2.e-4; 2. ; //100.;
+  const double t_final = 2.e-4;  // 2. ; //100.;
   const double dt = 1.e-4;
   auto time_params = Parameters(
       Parameter("initial_time", t_initial), Parameter("final_time", t_final),

@@ -37,7 +37,10 @@ Integrators::value Integrators::from(const std::string& v) {
   static PhaseFieldPrivate::mmap<Integrators::value> m{
       {"TimeDerivative", Integrators::TimeDerivative},
       {"HeatTimeDerivative", Integrators::HeatTimeDerivative},
+      {"MassTimeDerivative", Integrators::MassTimeDerivative},
+      {"GrandPotentialTimeDerivative", Integrators::GrandPotentialTimeDerivative},
       {"SplitTimeDerivative", Integrators::SplitTimeDerivative},
+      {"RelaxationTimeDerivative", Integrators::RelaxationTimeDerivative},
       {"Fick", Integrators::Fick},
       {"Fourier", Integrators::Fourier},
       {"CahnHilliard", Integrators::CahnHilliard},
@@ -48,12 +51,15 @@ Integrators::value Integrators::from(const std::string& v) {
       {"MeltingConstant", Integrators::MeltingConstant},
       {"MassFlux", Integrators::MassFlux},
       {"LatentHeat", Integrators::LatentHeat},
+      {"PhaseChangeSource", Integrators::PhaseChangeSource},
       {"Neumann", Integrators::Neumann},
       {"Robin", Integrators::Robin},
       {"SourceTerm", Integrators::SourceTerm},
       {"Advection", Integrators::Advection},
       {"SplitAdvection", Integrators::SplitAdvection},
       {"AdvectionBoundary", Integrators::AdvectionBoundary},
-      {"AdvectionBoundaryCH", Integrators::AdvectionBoundaryCH}};
+      {"AdvectionBoundaryCH", Integrators::AdvectionBoundaryCH},
+      {"LinearElasticity", Integrators::LinearElasticity},
+      {"ElasticEnergy", Integrators::ElasticEnergy}};
   return m.find("Integrators", v);
 }

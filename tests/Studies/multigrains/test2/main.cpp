@@ -121,8 +121,7 @@ int main(int argc, char* argv[]) {
   //---------------------------------------
   // Initialize MPI
   //---------------------------------------
-  mfem::Mpi::Init(argc, argv);
-  mfem::Hypre::Init();
+  Sloth::Init(argc, argv);  // MPI, HYPRE and device (--device=..., SLOTH_DEVICE)
   //---------------------------------------
   // Profiling start
   Profiling::getInstance().enable();
@@ -248,7 +247,6 @@ int main(int argc, char* argv[]) {
                 min_distance = dist;
                 closest_particle_id = vl.pid();  // Get the particle ID (Voronoi cell index)
               }
-
             } while (vl.inc());
           }
 

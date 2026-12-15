@@ -290,6 +290,23 @@ void ProblemBase<VAR, PST>::set_name(const std::string& new_name) {
 }
 
 /**
+ * @brief Set the coefficients integrated on the domain at each time-specialized output (column
+ * "<name>_integral[-]"), at the integration points of the assembly
+ *
+ * @param integral_coeffs Named coefficients (see Coefficient::set_name)
+ */
+template <class VAR, class PST>
+void ProblemBase<VAR, PST>::set_integral_coefficients(
+    const std::vector<Coefficient>& integral_coeffs) {
+  this->vect_integral_coefficient_ = integral_coeffs;
+  for (auto& coef : this->vect_integral_coefficient_) {
+    MFEM_VERIFY(!coef.get_name().empty(),
+                "Error while loading integral coefficients. Please define the name of the "
+                "coefficients using set_name()");
+  }
+}
+
+/**
  * @brief Set the vector of Coefficient to save in VTK files
  *
  * @param vtk_coeffs

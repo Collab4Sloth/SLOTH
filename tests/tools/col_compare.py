@@ -15,7 +15,7 @@ from argparse import ArgumentParser, RawTextHelpFormatter
 def calculate_error(a, b, error_type):
     if error_type == 'relativeEpsilon':
         epsilon = 1.e-20
-        return _divide(abs(b - a), abs(max(a, epsilon)))
+        return _divide(abs(b - a), max(abs(a), epsilon))
     elif error_type == 'relative':
         return _divide(abs(b - a), abs(a))
     elif error_type == 'absolute':
@@ -61,8 +61,13 @@ def compare_csv_files(file1, file2, columns, error_type, criterion, skip_lines):
     if columns[0] < 0:
         columns = list(range(len(headers1)))
 
+    # A run stopped before its end (or a reference of another run) has another number of rows
+    if len(rows1) != len(rows2):
+        raise ValueError(
+            f"Error : {len(rows1)} rows in '{file1}', {len(rows2)} rows in '{file2}'")
+
     errors = {i + skip_lines: {} for i in range(len(rows1))}
-    nrows = min(len(rows1), len(rows2))
+    nrows = len(rows1)
 
     # The first listed column (the iteration/time column) is not compared
     for id, col in enumerate(columns):
@@ -116,7 +121,9 @@ if __name__ == '__main__':
     parser.add_argument("-f", "--files", nargs=2,
                         required=True, help="List of files to compare : reference, prediction")
     parser.add_argument("-c", "--columns", nargs='*', type=int, required=True,
-                        help="List of columns to compare (0-indexed, negative value for all)")
+                        help="List of columns (0-indexed, negative value for all): the first one "
+                             "is the iteration or time column,\nnot compared, so that at least "
+                             "two columns are needed (e.g. -c 2 3 compares the column 3)")
     parser.add_argument("-e", "--error", required=True, choices=['relative', 'relativeEpsilon', 'absolute'],
                         help="Type of error: 'relative', 'relativeEpsilon', or 'absolute'")
     parser.add_argument("-k", "--criterion", type=float,

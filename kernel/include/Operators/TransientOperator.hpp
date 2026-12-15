@@ -48,12 +48,25 @@
 #include "Variables/Variables.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
+/// mfem::TimeDependentOperator whose size can be updated by the derived operators (after a
+/// mesh change), without ambiguity with the other mfem::Operator base of TransientOperator
+class SlothTimeDependentOperator : public mfem::TimeDependentOperator {
+ public:
+  using mfem::TimeDependentOperator::TimeDependentOperator;
+
+ protected:
+  void set_time_dependent_size(const int h, const int w) {
+    this->height = h;
+    this->width = w;
+  }
+};
+
 /**
  * @brief TransientOperator class
  *
  */
 template <class T, int DIM>
-class TransientOperator : public OperatorBase<T, DIM>, public mfem::TimeDependentOperator {
+class TransientOperator : public OperatorBase<T, DIM>, public SlothTimeDependentOperator {
  private:
   double solve_time_step_{std::numeric_limits<double>::quiet_NaN()};
   std::shared_ptr<mfem::ODESolver> ode_solver_;
@@ -67,6 +80,7 @@ class TransientOperator : public OperatorBase<T, DIM>, public mfem::TimeDependen
   void report_lagged_auxiliary_variables();
 
   bool is_explicit_;
+  TimeScheme::value time_scheme_{TimeScheme::EulerImplicit};  ///< see set_ODE_solver
   void set_ODE_solver(const TimeScheme::value& ode_solver);
 
   VSolverType mass_solver_;
@@ -77,6 +91,7 @@ class TransientOperator : public OperatorBase<T, DIM>, public mfem::TimeDependen
   void set_default_mass_solver();
   SlothNLFormIntegrator<Variables<T, DIM>>* set_lhs_nlfi_ptr(const double dt,
                                                              const std::vector<mfem::Vector>& u);
+  void set_multistep_history(SlothNLFormIntegrator<Variables<T, DIM>>& lhs, const double dt);
 
   SlothNLFormIntegrator<Variables<T, DIM>>* get_lhs_integrator(
       const double dt, const std::string integrator, const std::vector<mfem::ParGridFunction>& vun,
@@ -86,6 +101,7 @@ class TransientOperator : public OperatorBase<T, DIM>, public mfem::TimeDependen
   void free_memory();
   void free_mass_matrices();
   bool sync_with_mesh() override;
+  bool allows_theta() const override { return this->time_scheme_ == TimeScheme::EulerImplicit; }
 
   Coefficients explicit_time_coefficients_;
   std::optional<Coefficient> get_coefficient(const int blk, GlossaryType type, unsigned int id);
@@ -151,7 +167,7 @@ class TransientOperator : public OperatorBase<T, DIM>, public mfem::TimeDependen
   std::vector<std::shared_ptr<LSolver>> mass_solvers_;  // one mass solver per block
   std::vector<VSharedMFEMSolver> M_solver_;  // Krylov solver for inverting the mass matrix M
   /// Left-Hand-Side
-  mfem::ParBlockNonlinearForm* LHS;
+  SlothParBlockNonlinearForm<Variables<T, DIM>>* LHS;
 
   std::vector<mfem::HypreParMatrix*> Mmat_;
 

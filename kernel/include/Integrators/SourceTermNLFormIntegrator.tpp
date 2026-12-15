@@ -69,6 +69,13 @@ void SourceTermNLFormIntegrator<VARS>::init() {
   for (std::size_t i = 0; i < this->aux_infos_.size(); ++i) {
     this->vaux_gf_.emplace_back(std::move(this->aux_gf_[i]));
   }
+
+  // Source terms evaluated at all the quadrature points of the local mesh before each assembly,
+  // with the outputs of the residual and of the Jacobian (see source_terms_at_points)
+  for (int b = 0; b < static_cast<int>(this->nb_blk_); ++b) {
+    this->prepare_on_mesh(this->source_term_[b], b, SlothNLBase::CoefValue,
+                          SlothNLBase::CoefFirstDerivative, this->vaux_gf_);
+  }
 }
 
 /**
@@ -136,13 +143,15 @@ void SourceTermNLFormIntegrator<VARS>::prepare_element(
  * @brief Evaluate the shape functions at ip and, if needed, the current, previous and
  * auxiliary values (once for all blocks).
  *
+ * @param with_values false if the source terms are already evaluated at the integration points
+ *        of the element (see source_terms_at_points): values not needed
  * @return The quadrature weight at ip (including the axisymmetric factor if needed).
  */
 template <class VARS>
 double SourceTermNLFormIntegrator<VARS>::evaluate_at_ip(
     const mfem::Array<const mfem::FiniteElement*>& el,
     const mfem::Array<const mfem::Vector*>& elfun, mfem::ElementTransformation& Tr,
-    const mfem::IntegrationPoint& ip) {
+    const mfem::IntegrationPoint& ip, const bool with_values) {
   this->set_int_point(Tr, ip);
 
   const int nb = el.Size();
@@ -150,7 +159,7 @@ double SourceTermNLFormIntegrator<VARS>::evaluate_at_ip(
     el[b]->CalcShape(ip, this->shape_[b]);
   }
 
-  if (this->needs_fields_) {
+  if (this->needs_fields_ && with_values) {
     for (int b = 0; b < nb; ++b) {
       this->u_values_[b] = (*elfun[b]) * this->shape_[b];
       this->u_values_[b + nb] = this->u_old_dofs_[b] * this->shape_[b];
@@ -165,6 +174,41 @@ double SourceTermNLFormIntegrator<VARS>::evaluate_at_ip(
     weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
   }
   return weight;
+}
+
+/**
+ * @brief Evaluates the source terms at all the integration points of the element, when all the
+ * blocks have the same finite element (see SlothNLFormIntegrator::eval_coefficient_at_points).
+ * Otherwise, nothing is done: the source terms are evaluated point by point.
+ *
+ * @param el      Array of pointers to finite elements.
+ * @param Tr      Element transformation.
+ * @param ir      Integration rule.
+ * @param elfun   Array of local finite element solution vectors.
+ * @param outputs Requested outputs (see SlothNLFormIntegrator::CoefficientOutput).
+ * @return true if the source terms are evaluated at the integration points (source_at_points_).
+ */
+template <class VARS>
+bool SourceTermNLFormIntegrator<VARS>::source_terms_at_points(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun,
+    const unsigned int outputs) {
+  if (!this->same_finite_elements(el)) {
+    return false;
+  }
+  const int nb = el.Size();
+  // {u, u_old} and auxiliary fields at the points: not needed if the source terms are prepared on
+  // the mesh
+  if (this->needs_fields_ && !this->values_prepared_on_mesh(Tr.ElementNo, ir)) {
+    this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir);
+  }
+  this->source_at_points_.resize(static_cast<std::size_t>(nb));
+  for (int b = 0; b < nb; ++b) {
+    this->eval_coefficient_at_points(this->source_term_[b], b, outputs, *el[0], Tr, ir, elfun,
+                                     this->vaux_gf_,
+                                     this->source_at_points_[static_cast<std::size_t>(b)]);
+  }
+  return true;
 }
 
 /**
@@ -191,16 +235,20 @@ void SourceTermNLFormIntegrator<VARS>::AssembleElementVector(
   const std::span<const double> u(this->u_values_);
   const std::span<const double> aux(this->aux_values_);
   const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
+  this->set_theta_time();
+  const bool at_points = this->source_terms_at_points(el, Tr, ir, elfun, SlothNLBase::CoefValue);
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
     const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip);
+    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip, !at_points);
 
     for (int b = 0; b < nb; ++b) {
-      const double s = this->eval_coefficient(this->source_term_[b], u, aux, b);
+      const double s = at_points ? this->source_at_points_[static_cast<std::size_t>(b)].value(q)
+                                 : this->eval_coefficient(this->source_term_[b], u, aux, b);
       elvect[b]->Add(-s * weight, this->shape_[b]);
     }
   }
+  this->restore_time();
 }
 
 /**
@@ -238,17 +286,22 @@ void SourceTermNLFormIntegrator<VARS>::AssembleElementGrad(
   const std::span<const double> u(this->u_values_);
   const std::span<const double> aux(this->aux_values_);
   const mfem::IntegrationRule& ir = get_integration_rule(el, Tr);
+  this->set_theta_time();
+  const bool at_points =
+      this->source_terms_at_points(el, Tr, ir, elfun, SlothNLBase::CoefFirstDerivative);
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
     const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip);
+    const double weight = this->evaluate_at_ip(el, elfun, Tr, ip, !at_points);
 
     for (int i = 0; i < nb; ++i) {
       if (!this->has_derivative_[i]) {
         continue;
       }
       for (int j = 0; j < nb; ++j) {
-        const double ds = this->eval_gradient_coefficient(this->source_term_[i], j, u, aux, i);
+        const double ds =
+            at_points ? this->source_at_points_[static_cast<std::size_t>(i)].derivative(q, j)
+                      : this->eval_gradient_coefficient(this->source_term_[i], j, u, aux, i);
         if (ds == 0.0) {
           continue;
         }
@@ -256,4 +309,49 @@ void SourceTermNLFormIntegrator<VARS>::AssembleElementGrad(
       }
     }
   }
+  this->restore_time();
+}
+
+/**
+ * @brief Theta-scheme: time of the source terms set to t - (1 - theta) dt (t^{n + theta}), t
+ * being their current time (time of the step). Nothing for theta = 1.
+ *
+ * @remark The source terms may be shared with other integrators: their time is restored by
+ * restore_time() after the evaluation.
+ */
+template <class VARS>
+void SourceTermNLFormIntegrator<VARS>::set_theta_time() {
+  this->saved_times_.clear();
+  if (this->theta_ == 1.) return;
+  const double shift = (1. - this->theta_) * this->get_physical_time_step();
+  for (std::size_t b = 0; b < this->source_term_.size(); ++b) {
+    const double t = this->source_term_[b].get_time();
+    this->saved_times_.push_back(t);
+    this->source_term_[b].set_time(t - shift);
+  }
+}
+
+/**
+ * @brief Restore the time of the source terms changed by set_theta_time()
+ */
+template <class VARS>
+void SourceTermNLFormIntegrator<VARS>::restore_time() {
+  for (std::size_t b = 0; b < this->saved_times_.size(); ++b) {
+    this->source_term_[b].set_time(this->saved_times_[b]);
+  }
+  this->saved_times_.clear();
+}
+
+/**
+ * @brief Theta-scheme: the coefficients prepared at all the quadrature points of the mesh (see
+ * SlothNLFormIntegrator::prepare_quadrature_points) are evaluated at t^{n + theta}, as during the
+ * assembly (see set_theta_time). Nothing changed for theta = 1.
+ */
+template <class VARS>
+void SourceTermNLFormIntegrator<VARS>::prepare_quadrature_points(
+    const mfem::Array<mfem::FiniteElementSpace*>& fes, const mfem::BlockVector& x,
+    const typename SlothNLBase::Assembly assembly, const mfem::Array<int>* bdr_marker) {
+  this->set_theta_time();
+  SlothNLBase::prepare_quadrature_points(fes, x, assembly, bdr_marker);
+  this->restore_time();
 }

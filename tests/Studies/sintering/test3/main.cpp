@@ -18,8 +18,7 @@
 ///---------------
 int main(int argc, char* argv[]) {
   setVerbosity(Verbosity::Verbose);   // output level
-  mfem::Mpi::Init(argc, argv);        // MPI
-  mfem::Hypre::Init();                // Hypre solvers
+  Sloth::Init(argc, argv);  // MPI, HYPRE and device (--device=..., SLOTH_DEVICE)
   Profiling::getInstance().enable();  // Profiling
   using namespace Sloth3D;            // dim., aliases
 
@@ -628,7 +627,7 @@ int main(int argc, char* argv[]) {
   // ###########################################
   // ###########################################
   const double t_initial = 0.0;
-  const double t_final = 2.e-4; 2. ; //100.;
+  const double t_final = 2.e-4;
   const double dt = 1.e-4;
   auto time_params = Parameters(
       Parameter("initial_time", t_initial), Parameter("final_time", t_final),

@@ -98,8 +98,77 @@ SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::set_nlfi_ptr(
                                   "' could not be built.";
   MFEM_VERIFY(rhs_nlfi != nullptr, verify_msg.c_str());
   rhs_nlfi->set_physical_time_step(this->current_dt_ > 0. ? this->current_dt_ : dt);
+
+  // Theta-scheme of the integrator: parameter "<integrator name>.theta" (default: 1)
+  rhs_nlfi->set_theta(this->integrator_theta(integrator_name<Variables<T, DIM>>(nlfi)));
+
   rhs_nlfi->init();
   return rhs_nlfi;
+}
+
+/**
+ * @brief Weight of the theta-scheme of an integrator: parameter "<integrator>.theta" (default: 1)
+ *
+ * First time step with theta = 1 (implicit Euler: damping of the initial condition), unless the
+ * parameter "theta_implicit_first_step" is false.
+ *
+ * @tparam T
+ * @tparam DIM
+ * @param integrator Name of the integrator
+ * @return theta in [0, 1]
+ */
+template <class T, int DIM>
+double OperatorBase<T, DIM>::integrator_theta(const std::string& integrator) const {
+  const double theta =
+      this->params_.template get_param_value_or_default<double>(integrator + ".theta", 1.);
+  MFEM_VERIFY(theta == 1. || this->allows_theta(),
+              "OperatorBase: parameter '" + integrator +
+                  ".theta' different from 1: the theta-scheme is only available with the time "
+                  "scheme EulerImplicit.");
+  const bool implicit_first_step =
+      this->params_.template get_param_value_or_default<bool>("theta_implicit_first_step", true);
+  if (implicit_first_step && this->current_time_ == this->initial_time_) return 1.;
+  return theta;
+}
+
+/**
+ * @brief Set the time step of the current step for all the coefficients (average in time of the
+ * AverageCoefficient objects, see FunctionCoefficient::set_time_step)
+ *
+ * @tparam T
+ * @tparam DIM
+ * @param dt Time step of the current step
+ */
+template <class T, int DIM>
+void OperatorBase<T, DIM>::set_time_step_coefficients(double dt) {
+  for (auto& coefs : this->coefficients_) {
+    coefs.set_time_step(dt);
+  }
+}
+
+/**
+ * @brief Check the parameters "<integrator name>.theta": each one must refer to an integrator of
+ * the operator (a misspelt name would be silently ignored otherwise)
+ *
+ * @tparam T
+ * @tparam DIM
+ */
+template <class T, int DIM>
+void OperatorBase<T, DIM>::check_theta_parameters() const {
+  const std::string suffix = ".theta";
+  for (const auto& p : this->params_.get_vector()) {
+    const std::string& key = p.get_name();
+    if (key.size() <= suffix.size() ||
+        key.compare(key.size() - suffix.size(), suffix.size(), suffix) != 0) {
+      continue;
+    }
+    const std::string name = key.substr(0, key.size() - suffix.size());
+    const bool found = std::any_of(
+        this->rhs_integrators_.begin(), this->rhs_integrators_.end(),
+        [&name](const auto& entry) { return integrator_name<Variables<T, DIM>>(entry) == name; });
+    MFEM_VERIFY(found, "OperatorBase: parameter '" + key + "': no integrator '" + name +
+                           "' in the operator.");
+  }
 }
 
 /**
@@ -140,6 +209,14 @@ SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::set_bdr_nlfi_ptr
   const Parameters& all_params = this->params_ - this->default_p_;
   auto bdr_nlfi = this->get_bdr_integrator(dt, nlfi, vun, vauxn, all_params, block, bdr_id);
   bdr_nlfi->set_physical_time_step(this->current_dt_ > 0. ? this->current_dt_ : dt);
+
+  // Theta-scheme of the inflow/outflow terms: theta of the volume advection integrator
+  // ("Advection.theta" or "SplitAdvection.theta", default: 1)
+  if (nlfi == "AdvectionBoundary" || nlfi == "AdvectionBoundaryCH") {
+    bdr_nlfi->set_theta(
+        this->integrator_theta(nlfi == "AdvectionBoundaryCH" ? "SplitAdvection" : "Advection"));
+  }
+
   bdr_nlfi->init();
   return bdr_nlfi;
 }
@@ -188,25 +265,8 @@ int OperatorBase<T, DIM>::compute_total_width(
  * @param coefficients
  */
 template <class T, int DIM>
-void OperatorBase<T, DIM>::set_coefficients(const std::vector<Coefficients>& coefficients,
-                                            bool enable_compute_energies) {
+void OperatorBase<T, DIM>::set_coefficients(const std::vector<Coefficients>& coefficients) {
   this->coefficients_ = coefficients;
-
-  if (enable_compute_energies) {
-    Coefficients coefs = this->coefficients_[0];
-    for (unsigned int i = 0; i < coefs.size(); i++) {
-      if (coefs[i].get_type() == GlossaryType::FreeEnergy) {
-        this->energy_coefficient_ = coefs[i];
-      }
-      if (coefs[i].get_type() == GlossaryType::GradientEnergy) {
-        this->grad_energy_coefficient_ = coefs[i];
-      }
-    }
-
-    MFEM_VERIFY(
-        this->energy_coefficient_.has_value(),
-        "Error: FreeEnergy coefficient is required for computing energy density of the system.");
-  }
 }
 
 /**
@@ -287,6 +347,7 @@ OperatorBase<T, DIM>::OperatorBase(
   // Sizes above are those of the current mesh: a later mesh change (e.g. pre-refinement by the
   // AMR of another Problem, before initialize()) is detected by mesh_has_changed()
   this->record_fes_sequence();
+  this->check_theta_parameters();
 }
 
 /**
@@ -298,10 +359,11 @@ OperatorBase<T, DIM>::OperatorBase(
  * @param vars
  */
 template <class T, int DIM>
-void OperatorBase<T, DIM>::initialize([[maybe_unused]] const double& initial_time, const double dt,
+void OperatorBase<T, DIM>::initialize(const double& initial_time, const double dt,
                                       Variables<T, DIM>& vars,
                                       std::vector<Variables<T, DIM>*> auxvars) {
   Catch_Time_Section("OperatorBase::initialize");
+  this->initial_time_ = initial_time;
 
   this->auxvariables_ = auxvars;
   const auto nvars = vars.get_variables_number();
@@ -313,6 +375,8 @@ void OperatorBase<T, DIM>::initialize([[maybe_unused]] const double& initial_tim
     auto u = vv.get_unknown();
 
     this->bcs_.emplace_back(vv.get_boundary_conditions());
+    // Boundaries named in the coefficients: indices given by the boundary conditions
+    this->bcs_[iv]->resolve_coefficient_boundaries(this->coefficients_[iv]);
     // The mesh may have changed since the boundary conditions were built (e.g. pre-refinement
     // by the AMR of a Problem initialized before this one): essential dofs on the current mesh
     this->bcs_[iv]->UpdateEssentialDofs();
@@ -422,7 +486,7 @@ void OperatorBase<T, DIM>::build_rhs_nonlinear_form(const double dt,
   if (this->RHS != nullptr) {
     delete this->RHS;
   }
-  this->RHS = new mfem::ParBlockNonlinearForm(this->fes_);
+  this->RHS = new SlothParBlockNonlinearForm<Variables<T, DIM>>(this->fes_);
   for (const auto& integrator : this->rhs_integrators_) {
     auto integrator_ptr = this->set_nlfi_ptr(dt, integrator, u_vect);
     this->RHS->AddDomainIntegrator(integrator_ptr);
@@ -539,6 +603,25 @@ void OperatorBase<T, DIM>::SetNewtonAlgorithm(mfem::Operator* oper) {
                    this->precond_, this->precond_params_, *oper);
   this->newton_solver_.reset();
   this->newton_solver_ = this->rhs_solver_->get_nl_solver();
+
+  // Optional stop at the round-off floor of u = u_old + dt k (time-dependent operators: the step
+  // data are given in ImplicitSolve)
+  this->round_off_controller_.reset();
+  if (this->nl_solver_params_.template get_param_value_or_default<bool>("round_off_control",
+                                                                        false)) {
+    const double factor = this->nl_solver_params_.template get_param_value_or_default<double>(
+        "round_off_factor", 100.);
+    const double residual_ratio =
+        this->nl_solver_params_.template get_param_value_or_default<double>(
+            "round_off_residual_ratio", 1.e-6);
+    const double stagnation = this->nl_solver_params_.template get_param_value_or_default<double>(
+        "round_off_stagnation", 0.5);
+    const bool print =
+        this->nl_solver_params_.template get_param_value_or_default<bool>("round_off_print", false);
+    this->round_off_controller_ = std::make_shared<NewtonRoundOffController>(
+        this->block_trueOffsets_, factor, residual_ratio, stagnation, print);
+    this->newton_solver_->SetController(*this->round_off_controller_);
+  }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -546,22 +629,23 @@ void OperatorBase<T, DIM>::SetNewtonAlgorithm(mfem::Operator* oper) {
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Compute L2 error
+ * @brief Compute errors between a variable and its analytical solution given as an
+ *        mfem::Coefficient
  *
  * @tparam T Finite Element collection (mfem object)
  * @tparam DIM Spatial dimension
- * @param it
- * @param t
- * @param dt
- * @param id_var
- * @param name
- * @param u
- * @param solution_func
+ * @param it Iteration
+ * @param t Time
+ * @param dt Time step
+ * @param id_var Index of the variable
+ * @param name Name of the variable
+ * @param u Unknown vector of the variable
+ * @param solution_coef Analytical solution (its time is set to t)
  */
 template <class T, int DIM>
-void OperatorBase<T, DIM>::ComputeError(
-    const int& it, const double& t, const double& dt, const int id_var, const std::string& name,
-    const mfem::Vector& u, std::function<double(const mfem::Vector&, double)> solution_func) {
+void OperatorBase<T, DIM>::ComputeError(const int& it, const double& t, const double& dt,
+                                        const int id_var, const std::string& name,
+                                        const mfem::Vector& u, mfem::Coefficient& solution_coef) {
   Catch_Time_Section("OperatorBase::ComputeError");
 
   mfem::ParGridFunction gf(this->fes_[id_var]);
@@ -569,7 +653,6 @@ void OperatorBase<T, DIM>::ComputeError(
   zero = 0.0;
 
   gf.SetFromTrueDofs(u);
-  mfem::FunctionCoefficient solution_coef(solution_func);
   solution_coef.SetTime(t);
 
   const auto errorL2 = gf.ComputeLpError(2., solution_coef);
@@ -607,12 +690,12 @@ void OperatorBase<T, DIM>::ComputeIntegral(const int& it, const double& t, const
   Catch_Time_Section("OperatorBase::ComputeIntegral");
 
   mfem::ParGridFunction gf(this->fes_[id_var]);
+  // Values outside [lower_bound, upper_bound] set to zero, on the host
   mfem::Vector u_cut(u.Size());
-  std::transform(u.begin(), u.end(), u_cut.begin(), [&](auto value) {
-    if (value > upper_bound || value < lower_bound) {
-      return 0.0;
-    }
-    return value;
+  const mfem::real_t* h_u = u.HostRead();
+  mfem::real_t* h_cut = u_cut.HostWrite();
+  std::transform(h_u, h_u + u.Size(), h_cut, [&](const mfem::real_t value) {
+    return (value > upper_bound || value < lower_bound) ? mfem::real_t(0) : value;
   });
   gf.SetFromTrueDofs(u_cut);
 
@@ -662,146 +745,134 @@ void OperatorBase<T, DIM>::ComputeIntegral(const int& it, const double& t, const
   this->time_specialized_.emplace(IterationKey(it, dt, t),
                                   SpecializedValue(name + "_average[-]", average));
 }
+
 /**
- * @brief Compute energy density
+ * @brief Energies of the system with the current values of the variables u, from the
+ * coefficients of the operator (FreeEnergy and, if given, GradientEnergy of block 0):
+ *   Density = int (f + g),  Sigma = 2 int g             (FreeEnergy f(u), GradientEnergy g)
+ *   Density = int f,        Sigma = 2 int (f - f(u, 0))  (variational FreeEnergy f(u, grad u))
+ * Computed element by element by SlothNLFormIntegrator::system_energies (evaluation by batch at
+ * the integration points). Sigma is saved if the energies
+ * have an interface part (GradientEnergy given or variational FreeEnergy).
  *
  * @tparam T Finite Element collection (mfem object)
  * @tparam DIM Spatial dimension
- * @param it
- * @param t
- * @param dt
- * @param u
+ * @param it Current iteration
+ * @param t Current time
+ * @param dt Current time step
+ * @param u Current values of the variables (true dofs)
  */
 template <class T, int DIM>
 void OperatorBase<T, DIM>::ComputeEnergies(const int& it, const double& t, const double& dt,
                                            const std::vector<mfem::Vector>& u) {
   Catch_Time_Section("OperatorBase::ComputeEnergies");
+  const std::size_t nb = u.size();
   std::vector<mfem::ParGridFunction> vun;
-  vun.reserve(u.size());
-  for (size_t j = 0; j < u.size(); ++j) {
-    mfem::ParGridFunction un(this->fes_[j]);
-    un.SetFromTrueDofs(u[j]);
+  vun.reserve(nb);
+  for (std::size_t b = 0; b < nb; ++b) {
+    mfem::ParGridFunction un(this->fes_[b]);
+    un.SetFromTrueDofs(u[b]);
     vun.emplace_back(std::move(un));
   }
 
-  std::vector<mfem::ParGridFunction> vaux;
-  for (const auto& auxvar_vec : this->auxvariables_) {
-    for (const auto& auxvar : auxvar_vec->getVariables()) {
-      vaux.emplace_back(auxvar.get_gf());
+  SystemEnergyNLFormIntegrator<Variables<T, DIM>> energies(
+      this->geometry_, vun, this->params_ - this->default_p_, this->auxvariables_,
+      this->coefficients_);
+  MFEM_VERIFY(
+      energies.prepare_system_energies(),
+      "Error: FreeEnergy coefficient is required for computing energy density of the system.");
+
+  mfem::Array<const mfem::FiniteElement*> el(static_cast<int>(nb));
+  mfem::Array<const mfem::Vector*> elfun(static_cast<int>(nb));
+  std::vector<mfem::Vector> el_dofs(nb);
+  mfem::Array<int> vdofs;
+  mfem::real_t local[2] = {0.0, 0.0};
+  for (int e = 0; e < this->fes_[0]->GetNE(); ++e) {
+    for (std::size_t b = 0; b < nb; ++b) {
+      const auto ib = static_cast<int>(b);
+      el[ib] = this->fes_[b]->GetFE(e);
+      this->fes_[b]->GetElementVDofs(e, vdofs);
+      vun[b].GetSubVector(vdofs, el_dofs[b]);
+      elfun[ib] = &el_dofs[b];
     }
-  }
-  const int m = vun.size();
-  const int l = vaux.size();
-  std::vector<mfem::real_t> v1(m);
-  std::vector<mfem::real_t> v2(l);
-
-  mfem::ParGridFunction gf(this->fes_[0]);
-  const bool semi_implicit_coef = (*this->energy_coefficient_).is_semi_implicit();
-
-  for (int i = 0; i < gf.Size(); ++i) {
-    for (int j = 0; j < m; ++j) v1[j] = vun[j][i];
-    for (int j = 0; j < l; ++j) v2[j] = vaux[j][i];
-    gf[i] = semi_implicit_coef ? (*this->energy_coefficient_).compute(v1, v1, v2, -1)
-                               : (*this->energy_coefficient_).compute(v1, v2, -1);
-  }
-
-  // Gradients of the variables and of the auxiliary variables, interpolated with the finite
-  // elements of fes_[0]. Same computation as GridFunction::GetGradient on copies of the fields
-  // defined on fes_[0] (reference gradients of the shape functions, then inverse Jacobian), but
-  // the element dofs of each field are extracted once per element instead of once per field and
-  // integration point, and the shape function gradients once per integration point.
-  const bool with_gradient = this->grad_energy_coefficient_.has_value();
-  std::vector<mfem::Vector> el_dofs_un(static_cast<size_t>(m));
-  std::vector<mfem::Vector> el_dofs_aux(static_cast<size_t>(l));
-  std::vector<mfem::real_t> grad_vun_ip;
-  std::vector<mfem::real_t> grad_vaux_ip;
-  mfem::Array<int> el_vdofs;
-  mfem::DenseMatrix dshape;
-  mfem::Vector grad_ref;
-  mfem::Vector grad_tmp;
-
-  mfem::real_t integral = 0.0;
-  mfem::real_t sigma = 0.0;
-  const mfem::FiniteElement* fe;
-  mfem::ElementTransformation* Tr;
-  mfem::Vector vals;
-
-  for (int i = 0; i < this->fes_[0]->GetNE(); i++) {
-    fe = this->fes_[0]->GetFE(i);
-
-    unsigned int dim = fe->GetDim();
-    grad_vun_ip.assign(static_cast<size_t>(m) * dim, 0.0);
-    grad_vaux_ip.assign(static_cast<size_t>(l) * dim, 0.0);
-    const mfem::IntegrationRule* ir;
-
-    int intorder = 2 * fe->GetOrder() + 3;  // <----------
-    ir = &(mfem::IntRules.Get(fe->GetGeomType(), intorder));
-
-    mfem::real_t int_fo = 0.0;
-    mfem::real_t int_grad = 0.0;
-
-    gf.GetValues(i, *ir, vals);
-
-    Tr = this->fes_[0]->GetElementTransformation(i);
-
-    if (with_gradient) {
-      // Element dofs (indices of fes_[0]) of each field
-      this->fes_[0]->GetElementVDofs(i, el_vdofs);
-      for (int k = 0; k < m; ++k)
-        vun[static_cast<size_t>(k)].GetSubVector(el_vdofs, el_dofs_un[static_cast<size_t>(k)]);
-      for (int k = 0; k < l; ++k)
-        vaux[static_cast<size_t>(k)].GetSubVector(el_vdofs, el_dofs_aux[static_cast<size_t>(k)]);
-      dshape.SetSize(fe->GetDof(), static_cast<int>(dim));
-      grad_ref.SetSize(static_cast<int>(dim));
-      grad_tmp.SetSize(this->fes_[0]->GetMesh()->SpaceDimension());
-    }
-
-    for (int j = 0; j < ir->GetNPoints(); j++) {
-      const mfem::IntegrationPoint& ip = ir->IntPoint(j);
-      Tr->SetIntPoint(&ip);
-
-      // CCI Grad contrib
-      if (with_gradient) {
-        fe->CalcDShape(ip, dshape);
-        const mfem::DenseMatrix& inv_jac = Tr->InverseJacobian();
-        for (int k = 0; k < m; ++k) {
-          dshape.MultTranspose(el_dofs_un[static_cast<size_t>(k)], grad_ref);
-          inv_jac.MultTranspose(grad_ref, grad_tmp);
-          for (unsigned int ii = 0; ii < dim; ii++)
-            grad_vun_ip[static_cast<size_t>(k) * dim + ii] = grad_tmp[static_cast<int>(ii)];
-        }
-        for (int k = 0; k < l; ++k) {
-          dshape.MultTranspose(el_dofs_aux[static_cast<size_t>(k)], grad_ref);
-          inv_jac.MultTranspose(grad_ref, grad_tmp);
-          for (unsigned int ii = 0; ii < dim; ii++)
-            grad_vaux_ip[static_cast<size_t>(k) * dim + ii] = grad_tmp[static_cast<int>(ii)];
-        }
-        int_grad += (*this->grad_energy_coefficient_).compute(grad_vun_ip, grad_vaux_ip, dim) *
-                    ip.weight * Tr->Weight();
-      }
-      int_fo += vals(j) * ip.weight * Tr->Weight();
-    }
-    integral += int_fo + int_grad;
-    sigma += 2.0 * int_grad;
+    mfem::ElementTransformation* Tr = this->fes_[0]->GetElementTransformation(e);
+    const auto element = energies.system_energies(el, *Tr, elfun);
+    local[0] += element.density;
+    local[1] += element.interface;
   }
 
-  mfem::real_t global_integral = 0.0;
-
-  MPI_Allreduce(&integral, &global_integral, 1, mfem::MPITypeMap<mfem::real_t>::mpi_type, MPI_SUM,
+  mfem::real_t global[2] = {0.0, 0.0};
+  MPI_Allreduce(local, global, 2, mfem::MPITypeMap<mfem::real_t>::mpi_type, MPI_SUM,
                 MPI_COMM_WORLD);
-
-  integral = global_integral;
-
   this->time_specialized_.emplace(IterationKey(it, dt, t),
-                                  SpecializedValue("Density[J.m-3]", integral));
-  if (this->grad_energy_coefficient_.has_value()) {
-    mfem::real_t global_sigma = 0.0;
-    MPI_Allreduce(&sigma, &global_sigma, 1, mfem::MPITypeMap<mfem::real_t>::mpi_type, MPI_SUM,
-                  MPI_COMM_WORLD);
-
-    sigma = global_sigma;
+                                  SpecializedValue("Density[J.m-3]", global[0]));
+  if (energies.has_interface_energy()) {
     this->time_specialized_.emplace(IterationKey(it, dt, t),
-                                    SpecializedValue("Sigma[J.m-3]", sigma));
+                                    SpecializedValue("Sigma[J.m-3]", global[1]));
+  }
+}
+
+/**
+ * @brief Compute the integrals of coefficients on the domain (column "<name>_integral[-]" of the
+ * time-specialized outputs)
+ *
+ * Computed element by element by SlothNLFormIntegrator::coefficient_integrals, at the
+ * integration points of the assembly, with the current values of the variables and of the
+ * auxiliary variables.
+ *
+ * @tparam T Finite Element collection (mfem object)
+ * @tparam DIM Spatial dimension
+ * @param it Current iteration
+ * @param t Current time
+ * @param dt Current time step
+ * @param u Current values of the variables (true dofs)
+ * @param coefficients Coefficients to integrate (named, see ProblemBase::set_integral_coefficients)
+ */
+template <class T, int DIM>
+void OperatorBase<T, DIM>::ComputeCoefficientIntegrals(const int& it, const double& t,
+                                                       const double& dt,
+                                                       const std::vector<mfem::Vector>& u,
+                                                       std::vector<Coefficient> coefficients) {
+  Catch_Time_Section("OperatorBase::ComputeCoefficientIntegrals");
+  const std::size_t nb = u.size();
+  std::vector<mfem::ParGridFunction> vun;
+  vun.reserve(nb);
+  for (std::size_t b = 0; b < nb; ++b) {
+    mfem::ParGridFunction un(this->fes_[b]);
+    un.SetFromTrueDofs(u[b]);
+    vun.emplace_back(std::move(un));
+  }
+
+  SystemEnergyNLFormIntegrator<Variables<T, DIM>> evaluator(
+      this->geometry_, vun, this->params_ - this->default_p_, this->auxvariables_,
+      this->coefficients_);
+
+  mfem::Array<const mfem::FiniteElement*> el(static_cast<int>(nb));
+  mfem::Array<const mfem::Vector*> elfun(static_cast<int>(nb));
+  std::vector<mfem::Vector> el_dofs(nb);
+  mfem::Array<int> vdofs;
+  std::vector<mfem::real_t> local(coefficients.size(), 0.0);
+  for (int e = 0; e < this->fes_[0]->GetNE(); ++e) {
+    for (std::size_t b = 0; b < nb; ++b) {
+      const auto ib = static_cast<int>(b);
+      el[ib] = this->fes_[b]->GetFE(e);
+      this->fes_[b]->GetElementVDofs(e, vdofs);
+      vun[b].GetSubVector(vdofs, el_dofs[b]);
+      elfun[ib] = &el_dofs[b];
+    }
+    mfem::ElementTransformation* Tr = this->fes_[0]->GetElementTransformation(e);
+    const std::vector<double> element =
+        evaluator.coefficient_integrals(coefficients, el, *Tr, elfun);
+    for (std::size_t c = 0; c < coefficients.size(); ++c) local[c] += element[c];
+  }
+
+  std::vector<mfem::real_t> global(coefficients.size(), 0.0);
+  MPI_Allreduce(local.data(), global.data(), static_cast<int>(local.size()),
+                mfem::MPITypeMap<mfem::real_t>::mpi_type, MPI_SUM, MPI_COMM_WORLD);
+  for (std::size_t c = 0; c < coefficients.size(); ++c) {
+    this->time_specialized_.emplace(
+        IterationKey(it, dt, t),
+        SpecializedValue(coefficients[c].get_name() + "_integral[-]", global[c]));
   }
 }
 
@@ -825,8 +896,10 @@ void OperatorBase<T, DIM>::ComputeIsoVal(const int& it, const double& t, const d
     variable_time_iso_specialized.merge(this->time_iso_specialized_[var_name]);
   }
 
+  // Values at the local dofs (element dofs are local indices), read on the host
   mfem::ParGridFunction gf(this->fes_[var_id]);
   gf.SetFromTrueDofs(u);
+  const mfem::real_t* h_gf = gf.HostRead();
   std::vector<mfem::Vector> iso_points;
 
   for (int i = 0; i < this->fes_[var_id]->GetNE(); i++) {
@@ -840,7 +913,9 @@ void OperatorBase<T, DIM>::ComputeIsoVal(const int& it, const double& t, const d
     std::vector<double> dof_val;
     dof_val.reserve(dofs.Size());
     for (int j = 0; j < dofs.Size(); j++) {
-      dof_val.emplace_back(u(dofs[j]) - iso_value);
+      // Local dofs of the element: values of the grid function (u holds the true dofs, whose
+      // numbering differs from the local one in parallel and on nonconforming meshes)
+      dof_val.emplace_back(h_gf[dofs[j]] - iso_value);
     }
 
     // At least one positive and one negative value
@@ -873,12 +948,37 @@ void OperatorBase<T, DIM>::ComputeIsoVal(const int& it, const double& t, const d
           }
         }
       }
-      for (size_t i = 0; i < iso_points.size(); i++) {
-        for (size_t d = 0; d < DIM; d++) {
-          variable_time_iso_specialized.emplace(IterationKey(it, dt, t),
-                                                SpecializedValue(vstr[d], iso_points[i](d)));
-        }
-      }
+    }
+  }
+
+  // Points of all the processes, gathered on the process 0 which writes the file
+  std::vector<double> local;
+  local.reserve(iso_points.size() * DIM);
+  for (const auto& point : iso_points) {
+    for (int d = 0; d < DIM; d++) local.push_back(point(d));
+  }
+  const MPI_Comm comm = this->fes_[var_id]->GetComm();
+  int rank = 0, nb_ranks = 1;
+  MPI_Comm_rank(comm, &rank);
+  MPI_Comm_size(comm, &nb_ranks);
+  const int local_size = static_cast<int>(local.size());
+  std::vector<int> sizes(rank == 0 ? nb_ranks : 0), offsets(rank == 0 ? nb_ranks : 0);
+  MPI_Gather(&local_size, 1, MPI_INT, sizes.data(), 1, MPI_INT, 0, comm);
+  std::vector<double> all;
+  if (rank == 0) {
+    int total = 0;
+    for (int r = 0; r < nb_ranks; r++) {
+      offsets[r] = total;
+      total += sizes[r];
+    }
+    all.resize(static_cast<std::size_t>(total));
+  }
+  MPI_Gatherv(local.data(), local_size, MPI_DOUBLE, all.data(), sizes.data(), offsets.data(),
+              MPI_DOUBLE, 0, comm);
+  for (std::size_t i = 0; i + DIM <= all.size(); i += DIM) {
+    for (int d = 0; d < DIM; d++) {
+      variable_time_iso_specialized.emplace(IterationKey(it, dt, t),
+                                            SpecializedValue(vstr[d], all[i + d]));
     }
   }
   this->time_iso_specialized_[var_name] = variable_time_iso_specialized;
@@ -1021,6 +1121,18 @@ SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::get_rhs_integrat
     }
     case Integrators::SplitAdvection: {
       return new SplitAdvectionNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+    }
+    case Integrators::LinearElasticity: {
+      return new LinearElasticityNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+    }
+    case Integrators::ElasticEnergy: {
+      return new ElasticEnergyNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+    }
+    case Integrators::PhaseChangeSource: {
+      return new PhaseChangeSourceNLFormIntegrator<Variables<T, DIM>>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     default:
@@ -1168,12 +1280,6 @@ template <class T, int DIM>
 void OperatorBase<T, DIM>::set_time_coefficients(double time) {
   for (auto& coefs : this->coefficients_) {
     coefs.set_time(time);
-  }
-  if (this->energy_coefficient_.has_value()) {
-    (*this->energy_coefficient_).set_time(time);
-  }
-  if (this->grad_energy_coefficient_.has_value()) {
-    (*this->grad_energy_coefficient_).set_time(time);
   }
 }
 

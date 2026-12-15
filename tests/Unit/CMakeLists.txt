@@ -116,7 +116,8 @@ sloth_add_unit_test(NAME AnalyticalFunctions
 
 sloth_add_unit_test(NAME BCs
                     SOURCES BCs/test_Boundary.cpp
-                            BCs/test_BoundaryConditions.cpp)
+                            BCs/test_BoundaryConditions.cpp
+                    COEFFICIENTS_JSON BCs/BoundaryCoefficients.json)
 
 sloth_add_unit_test(NAME Coefficients
                     SOURCES Coefficients/test_FunctionCoefficients.cpp
@@ -125,6 +126,15 @@ sloth_add_unit_test(NAME Coefficients
                             Coefficients/test_GeneratedCoefficients.cpp
                             Coefficients/test_FileCoefficient.cpp
                             Coefficients/test_MfemCoefficients.cpp
+                            Coefficients/test_VariationalCoefficients.cpp
+                            Coefficients/test_AverageCoefficient.cpp
+                    COEFFICIENTS_JSON Coefficients/CoefficientExample.json)
+
+# eval_at_points with the MFEM "debug" device (memory managed as with a GPU, loops run on the
+# host): own executable, the device is configured once for the whole program
+sloth_add_unit_test(NAME CoefficientsDebugDevice
+                    SOURCES Coefficients/test_EvalDebugDevice.cpp
+                    NPROCS 1
                     COEFFICIENTS_JSON Coefficients/CoefficientExample.json)
 
 sloth_add_unit_test(NAME Convergence
@@ -132,7 +142,8 @@ sloth_add_unit_test(NAME Convergence
                     NPROCS 1)
 
 sloth_add_unit_test(NAME Couplings
-                    SOURCES Couplings/test_Couplings.cpp)
+                    SOURCES Couplings/test_Couplings.cpp
+                    COEFFICIENTS_JSON Couplings/CouplingCoefficients.json)
 
 sloth_add_unit_test(NAME Framework
                     SOURCES framework/test_mpi.cpp)
@@ -146,10 +157,17 @@ sloth_add_unit_test(NAME Integrators
                             Integrators/test_NLFormIntegrators.cpp
                     COEFFICIENTS_JSON Integrators/MobilityCoefficients.json)
 
+# Coefficients evaluated at all the quadrature points of the local mesh: own executable, the
+# generated coefficients can be included by one source file only
+sloth_add_unit_test(NAME QuadraturePoints
+                    SOURCES Integrators/test_QuadraturePoints.cpp
+                    COEFFICIENTS_JSON Integrators/MobilityCoefficients.json)
+
 sloth_add_unit_test(NAME Operators
                     SOURCES Operators/test_ReducedOperators.cpp
                             Operators/test_UserIntegrator.cpp
-                            Operators/test_CustomQuantity.cpp)
+                            Operators/test_CustomQuantity.cpp
+                            Operators/test_SlothParBlockNonlinearForm.cpp)
 
 sloth_add_unit_test(NAME Options
                     SOURCES Options/test_Options.cpp
@@ -160,19 +178,25 @@ sloth_add_unit_test(NAME Parameters
                             Parameters/test_Parameters.cpp)
 
 sloth_add_unit_test(NAME PostProcessing
-                    SOURCES PostProcessing/test_PostProcessing.cpp)
+                    SOURCES PostProcessing/test_PostProcessing.cpp
+                    COEFFICIENTS_JSON PostProcessing/PostProcessingCoefficients.json)
 
 sloth_add_unit_test(NAME PreProcessing
                     SOURCES PreProcessing/test_TabulatedFunction.cpp
+                            PreProcessing/test_Microstructure.cpp
+                            PreProcessing/test_GrainBoundaryTopology.cpp
                     NPROCS 1)
 
 sloth_add_unit_test(NAME Problems
                     SOURCES Problems/test_CahnHilliardDirichlet.cpp
                             Problems/test_MPIProblem.cpp
-                            Problems/test_SteadyAndExplicit.cpp)
+                            Problems/test_SteadyAndExplicit.cpp
+                            Problems/test_LinearElasticity.cpp
+                    COEFFICIENTS_JSON Problems/ProblemCoefficients.json)
 
 sloth_add_unit_test(NAME Property
                     SOURCES Property/test_InterDiffusionCoefficient.cpp
+                            Property/test_ElasticEnergyHistory.cpp
                     NPROCS 1)
 
 sloth_add_unit_test(NAME Solvers
@@ -181,6 +205,9 @@ sloth_add_unit_test(NAME Solvers
 sloth_add_unit_test(NAME Utils
                     SOURCES Utils/test_Utils.cpp
                     NPROCS 1)
+
+sloth_add_unit_test(NAME Variables
+                    SOURCES Variables/test_Variable.cpp)
 
 # ##############################################################################
 # Coverage: see the target cc of the main CMakeLists.txt (make cc_reset,

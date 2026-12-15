@@ -14,6 +14,10 @@ if(NOT MPIEXEC_NUMPROC_FLAG)
   set(MPIEXEC_NUMPROC_FLAG "-np")
 endif()
 # COMPARISON test
+# cols: columns of col_compare.py separated by ";", the first one being the iteration or time
+# column, which is not compared (e.g. "2;3;4" compares the columns 3 and 4 at the times of the
+# column 2), or -1 for all the columns. The numbers of rows of the results and of the reference
+# must be equal.
 function(create_col_comparison test_name reference_file results_file cols criterion threshold test_will_fail test_depend test_label)
   set(DEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/ref_${test_name})
   file(GLOB_RECURSE REF_FILE ${CMAKE_CURRENT_SOURCE_DIR}/ref/${reference_file})
@@ -42,6 +46,7 @@ function(create_col_comparison_convergence test_name reference_file results_file
 endfunction() # COMPARISON test
 
 # CREATION  test
+# Optional arguments after test_cpu: options of the executable for the test run.
 function(create_test exe_name test_name test_will_fail test_label test_cpu)
   set(CURRENT_EXE ${exe_name})
 
@@ -67,7 +72,7 @@ function(create_test exe_name test_name test_will_fail test_label test_cpu)
       )
   endif()
 
-  add_test(NAME ${test_name} COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${test_cpu} ${MPIEXEC_PREFLAGS} ${CMAKE_CURRENT_BINARY_DIR}/${CURRENT_EXE} ${MPIEXEC_POSTFLAGS})
+  add_test(NAME ${test_name} COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${test_cpu} ${MPIEXEC_PREFLAGS} ${CMAKE_CURRENT_BINARY_DIR}/${CURRENT_EXE} ${MPIEXEC_POSTFLAGS} ${ARGN})
   set_tests_properties(${test_name} PROPERTIES WILL_FAIL ${test_will_fail})
   set_tests_properties(${test_name} PROPERTIES LABELS ${test_label})
 
@@ -77,3 +82,19 @@ function(create_test exe_name test_name test_will_fail test_label test_cpu)
   add_dependencies(tests ${CURRENT_EXE})
 
 endfunction(create_test)
+
+# COEFFICIENTS generated from a JSON file
+# The SLOTH generator (Sloth_COEFFICIENT_SCRIPT, run with Python3_EXECUTABLE) writes the classes
+# of json_file, with their first and second derivatives, in
+# <build dir of the test>/<header_name>.hpp (header_name: "outputfile" of the JSON file).
+# The header is regenerated at build time whenever the JSON file changes.
+function(add_generated_coefficients target json_file header_name)
+  set(header ${CMAKE_CURRENT_BINARY_DIR}/${header_name}.hpp)
+  add_custom_command(
+    OUTPUT ${header}
+    COMMAND ${Python3_EXECUTABLE} ${Sloth_COEFFICIENT_SCRIPT} -r -f ${json_file}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    DEPENDS ${json_file}
+    COMMENT "Generating ${header_name}.hpp from ${json_file}")
+  target_sources(${target} PRIVATE ${header})
+endfunction(add_generated_coefficients)

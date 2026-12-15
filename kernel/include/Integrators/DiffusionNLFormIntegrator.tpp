@@ -75,6 +75,7 @@ DiffusionNLFormIntegrator<VARS>::DiffusionNLFormIntegrator(
  * 1. Verifies that the list of expected coefficient types is not empty.
  * 2. Checks that all coefficients contain the expected types.
  * 3. Retrieves and stores the diffusion coefficients internally.
+ * 4. Declares the diffusion coefficients evaluated at all the quadrature points of the local mesh.
  *
  * @tparam VARS Template parameter defining the variables used
  *              in the integrator.
@@ -96,6 +97,14 @@ void DiffusionNLFormIntegrator<VARS>::init() {
 
   for (std::size_t i = 0; i < this->aux_infos_.size(); ++i) {
     this->vaux_gf_.emplace_back(std::move(this->aux_gf_[i]));
+  }
+
+  // Diffusion coefficients evaluated at all the quadrature points of the local mesh before each
+  // assembly, with the outputs of the residual and of the Jacobian
+  const unsigned int value = SlothNLBase::CoefValue;
+  const unsigned int first = SlothNLBase::CoefFirstDerivative;
+  for (int blk = 0; blk < static_cast<int>(this->nb_blk_); ++blk) {
+    this->prepare_on_mesh(this->diffusion[blk], blk, value, value | first, this->vaux_gf_);
   }
 }
 
@@ -120,10 +129,12 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementVector(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array<mfem::Vector*>& elvect) {
   int num_blocks = el.Size();
-  // {u, u_old} and auxiliary fields at the integration points (same rule as below)
-  this->prepare_element_values(
-      el, Tr, elfun, this->vaux_gf_,
-      mfem::IntRules.Get(el[0]->GetGeomType(), 2 * el[0]->GetOrder() + Tr.OrderW()));
+  // {u, u_old} and auxiliary fields at the integration points (same rule as below): not needed if
+  // the coefficients are prepared on the mesh
+  const mfem::IntegrationRule& ir_values = this->integration_rule(*el[0], Tr);
+  if (!this->values_prepared_on_mesh(Tr.ElementNo, ir_values)) {
+    this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
+  }
 
   for (int blk = 0; blk < num_blocks; ++blk) {
     int nd = el[blk]->GetDof();
@@ -135,19 +146,21 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementVector(
     elvect[blk]->SetSize(nd);
     *elvect[blk] = 0.;
 
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+    // Diffusion coefficient at all the integration points of the element
+    this->eval_coefficient_at_points(diffusion[blk], blk, SlothNLBase::CoefValue, *el[blk], Tr, *ir,
+                                     elfun, this->vaux_gf_, this->diffusion_at_points_);
+    // u = theta u + (1 - theta) u_old in the diffusion term (theta-scheme)
+    const mfem::Vector& u_diffusion = this->diffusion_term_dofs(Tr, elfun, blk);
 
     for (int i = 0; i < ir->GetNPoints(); i++) {
       const mfem::IntegrationPoint& ip = ir->IntPoint(i);
       el[blk]->CalcShape(ip, Psi);
       this->set_int_point(Tr, ip);
 
-      const auto ipv = this->values_at_ip(*ir, i, Psi, elfun, this->vaux_gf_, Tr);
-
       el[blk]->CalcPhysDShape(Tr, gradPsi);
-      gradPsi.MultTranspose(*elfun[blk], gradU);
-      double diffu = this->eval_coefficient(diffusion[blk], ipv.u, ipv.aux, blk);
+      gradPsi.MultTranspose(u_diffusion, gradU);
+      double diffu = this->diffusion_at_points_.value(i);
 
       double weight_coef = ip.weight * Tr.Weight();
       if (this->isAxisymmetric()) {
@@ -180,10 +193,12 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementGrad(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array2D<mfem::DenseMatrix*>& elmat) {
   int num_blocks = el.Size();
-  // {u, u_old} and auxiliary fields at the integration points (same rule as below)
-  this->prepare_element_values(
-      el, Tr, elfun, this->vaux_gf_,
-      mfem::IntRules.Get(el[0]->GetGeomType(), 2 * el[0]->GetOrder() + Tr.OrderW()));
+  // {u, u_old} and auxiliary fields at the integration points (same rule as below): not needed if
+  // the coefficients are prepared on the mesh
+  const mfem::IntegrationRule& ir_values = this->integration_rule(*el[0], Tr);
+  if (!this->values_prepared_on_mesh(Tr.ElementNo, ir_values)) {
+    this->prepare_element_values(el, Tr, elfun, this->vaux_gf_, ir_values);
+  }
 
   for (int blk = 0; blk < num_blocks; ++blk) {
     int nd = el[blk]->GetDof();
@@ -198,8 +213,13 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementGrad(
     elmat(blk, blk)->SetSize(nd);
     *elmat(blk, blk) = 0.0;
 
-    const mfem::IntegrationRule* ir =
-        &mfem::IntRules.Get(el[blk]->GetGeomType(), 2 * el[blk]->GetOrder() + Tr.OrderW());
+    const mfem::IntegrationRule* ir = &this->integration_rule(*el[blk], Tr);
+    // Diffusion coefficient and its derivatives at all the integration points of the element
+    this->eval_coefficient_at_points(
+        diffusion[blk], blk, SlothNLBase::CoefValue | SlothNLBase::CoefFirstDerivative, *el[blk],
+        Tr, *ir, elfun, this->vaux_gf_, this->diffusion_at_points_);
+    // u = theta u + (1 - theta) u_old in the diffusion term (theta-scheme)
+    const mfem::Vector& u_diffusion = this->diffusion_term_dofs(Tr, elfun, blk);
 
     for (int i = 0; i < ir->GetNPoints(); i++) {
       const mfem::IntegrationPoint& ip = ir->IntPoint(i);
@@ -207,10 +227,8 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementGrad(
 
       this->set_int_point(Tr, ip);
 
-      const auto ipv = this->values_at_ip(*ir, i, Psi, elfun, this->vaux_gf_, Tr);
-
-      double diffu = this->eval_coefficient(diffusion[blk], ipv.u, ipv.aux, blk);
-      double grad_diffu = this->eval_gradient_coefficient(diffusion[blk], blk, ipv.u, ipv.aux, blk);
+      double diffu = this->diffusion_at_points_.value(i);
+      double grad_diffu = this->diffusion_at_points_.derivative(i, blk);
 
       el[blk]->CalcPhysDShape(Tr, gradPsi);
 
@@ -219,14 +237,42 @@ void DiffusionNLFormIntegrator<VARS>::AssembleElementGrad(
         weight_coef *= AxiCylindricalCoefficient().Eval(Tr, ip);
       }
 
-      AddMult_a_AAt(diffu * weight_coef, gradPsi, *elmat(blk, blk));
+      // Diffusion term: weight theta of the theta-scheme
+      AddMult_a_AAt(diffu * weight_coef * this->theta_, gradPsi, *elmat(blk, blk));
 
       // Derivative of the diffusivity: dR_i/du_j += D'(u) (grad(u).grad(psi_i)) phi_j
       // (vec holds grad(u).grad(psi_i) at the current integration point only)
       gradU.SetSize(dim);
-      gradPsi.MultTranspose(*elfun[blk], gradU);
+      gradPsi.MultTranspose(u_diffusion, gradU);
       gradPsi.Mult(gradU, vec);
       AddMult_a_VWt(grad_diffu * weight_coef, vec, Psi, *elmat(blk, blk));
     }
   }
+}
+
+/**
+ * @brief Dofs used in the diffusion term of block blk on the current element: u (theta = 1),
+ * theta u + (1 - theta) u_old otherwise (theta-scheme)
+ *
+ * @param Tr Element transformation
+ * @param elfun Values of the dofs of the blocks (u)
+ * @param blk Block
+ */
+template <class VARS>
+const mfem::Vector& DiffusionNLFormIntegrator<VARS>::diffusion_term_dofs(
+    mfem::ElementTransformation& Tr, const mfem::Array<const mfem::Vector*>& elfun,
+    const int blk) {
+  const mfem::Vector& u = *elfun[blk];
+  if (this->theta_ == 1.) return u;
+  const auto b = static_cast<std::size_t>(blk);
+  MFEM_VERIFY(b < this->u_old_.size(),
+              "Error in " + this->integrator_name_ +
+                  ": the theta-scheme requires the values at the beginning of the time step.");
+  this->u_old_[b].GetElementDofValues(Tr.ElementNo, this->uold_dofs_);
+  MFEM_VERIFY(this->uold_dofs_.Size() == u.Size(),
+              "Error in " + this->integrator_name_ +
+                  ": u and u_old must be on the same finite element space.");
+  this->theta_dofs_.SetSize(u.Size());
+  add(this->theta_, u, 1. - this->theta_, this->uold_dofs_, this->theta_dofs_);
+  return this->theta_dofs_;
 }
