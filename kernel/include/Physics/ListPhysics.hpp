@@ -25,9 +25,6 @@
  */
 #pragma once
 
-#include <cstdlib>
-#include <string>
-
 #include "Physics/Advection.hpp"
 #include "Physics/AllenCahn.hpp"
 #include "Physics/Boundary.hpp"
@@ -40,20 +37,3 @@
 #include "Physics/Projection.hpp"
 #include "Physics/Source.hpp"
 #include "Physics/Time.hpp"
-
-namespace physics {
-
-/**
- * @brief TEMPORARY switch for the comparison of complete simulations: the factories build the
- * former integrators if the environment variable SLOTH_LEGACY_INTEGRATORS is set to a value other
- * than "0". Read once. To be removed with the former integrators.
- */
-inline bool legacy_integrators() {
-  static const bool legacy = [] {
-    const char* v = std::getenv("SLOTH_LEGACY_INTEGRATORS");
-    return v != nullptr && std::string(v) != "0";
-  }();
-  return legacy;
-}
-
-}  // namespace physics

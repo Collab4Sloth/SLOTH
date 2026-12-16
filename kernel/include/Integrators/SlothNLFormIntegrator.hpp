@@ -69,8 +69,6 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   std::vector<mfem::Vector> vect_aux_old_gf_;
   std::vector<std::vector<std::string>> vect_aux_infos_;
 
-  mfem::Vector grad_dofs_;  ///< work vector of element_gradient()
-
   // Work data of prepare_element_values() / values_at_ip()
   const mfem::IntegrationRule* ipv_ir_ = nullptr;  ///< rule of the cached table (nullptr: none)
   int ipv_element_ = -1;                           ///< element of the cached table
@@ -91,22 +89,16 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   std::vector<double> cap_u_end_of_step_;  ///< {u_old + dt k, u_old} at each point (nip x 2 nb)
   mfem::DenseMatrix cap_points_;           ///< physical coordinates of the points (dim x nip)
 
-  // Work data of add_element_vector() / add_element_grad()
-  mfem::Vector pt_shape_;            ///< shape functions of the row element at one point
-  mfem::Vector pt_shape_col_;        ///< shape functions of the column element at one point
-  mfem::Vector pt_values_;           ///< values of the interpolated fields
-  mfem::Vector pt_grad_;             ///< physical gradients of the interpolated fields
-  mfem::Vector pt_row_;              ///< ds[psi_j] for each column dof j
-  mfem::DenseMatrix pt_dshape_;      ///< physical gradients of the row shape functions
-  mfem::DenseMatrix pt_dshape_col_;  ///< physical gradients of the column shape functions
-  mfem::DenseMatrix pt_col_;         ///< df[psi_j] for each column dof j (nd_col x dim)
-  // Work data of add_blocks_vector() / add_blocks_grad(): shape functions of each distinct finite
-  // element of the blocks (block of reference pt_group_[b]; group 0 in pt_shape_, pt_dshape_)
+  // Work data of add_point_jacobian()
+  mfem::Vector pt_row_;       ///< ds[psi_j] for each column dof j
+  mfem::DenseMatrix pt_col_;  ///< df[psi_j] for each column dof j (nd_col x dim)
+  // Shape functions of each distinct finite element of the blocks (see prepare_block_shapes:
+  // block of reference pt_group_[b]; group 0 in pt_shape_, pt_dshape_)
+  mfem::Vector pt_shape_;
+  mfem::DenseMatrix pt_dshape_;
   std::vector<int> pt_group_;
   std::vector<mfem::Vector> pt_shapes_;
   std::vector<mfem::DenseMatrix> pt_dshapes_;
-  void interpolate_block_fields(std::span<const mfem::Vector* const> fields, const int nb,
-                                const int dim);
 
  protected:
   bool isAxisymmetric() const noexcept;
@@ -145,8 +137,6 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
                         const std::vector<mfem::ParGridFunction>& aux_gf,
                         mfem::ElementTransformation& Tr);
 
-  void element_gradient(const mfem::ParGridFunction& gf, const mfem::ElementTransformation& Tr,
-                        const mfem::DenseMatrix& gradPsi, mfem::Vector& grad);
   Geometry geometry_ = Geometry::Cartesian;
   double time_step_;
   /// Physical time step of the current step. time_step_ is the time step given to
@@ -171,70 +161,12 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   //////////////////////////////////////////////////////////////////////////////
   // Assembly from the description of a term at an integration point
   //////////////////////////////////////////////////////////////////////////////
-  // (see PointTerms.hpp: QuadraturePoint, WeakForm, WeakFormDerivative)
+  // (see PointTerms.hpp: WeakForm, WeakFormDerivative, and weak_form::PointIntegrator)
   /// Gradients at the points (physical gradients of the shape functions, interpolated gradients,
-  /// terms in grad(psi)) computed by add_element_*, add_blocks_* and add_row_grad; false for
-  /// terms of values only (boundary integrators): only R.psi and dR.psi.du are then used
+  /// terms in grad(psi)); false for terms of values only (boundary integrators): only R.psi and
+  /// dR.psi.du are then used
   bool point_gradients_ = true;
   double point_weight(mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
-  void interpolate_fields(std::span<const mfem::Vector* const> fields, const int dim);
-  template <class Term>
-  void add_element_vector(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
-                          const mfem::IntegrationRule& ir,
-                          std::initializer_list<const mfem::Vector*> fields, Term&& term,
-                          mfem::Vector& elvect);
-  template <class Term>
-  void add_element_grad(const mfem::FiniteElement& fe_row, const mfem::FiniteElement& fe_col,
-                        mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-                        std::initializer_list<const mfem::Vector*> fields, Term&& term,
-                        mfem::DenseMatrix& elmat);
-  /// All the blocks (finite elements el, possibly different) in one pass over the points of ir:
-  /// term.residual(QuadraturePoint, b, WeakForm&) for each block b. Fields given by series of nb
-  /// (field k interpolated on the element of block k % nb)
-  template <class Term>
-  void add_blocks_vector(const mfem::Array<const mfem::FiniteElement*>& el,
-                         mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-                         std::span<const mfem::Vector* const> fields, Term&& term,
-                         const mfem::Array<mfem::Vector*>& elvect);
-  /// All the blocks (finite elements el, possibly different) in one pass over the points of ir:
-  /// term.jacobian(QuadraturePoint, b, j, WeakFormDerivative&) for each block (b, j), false if
-  /// zero. Fields as in add_blocks_vector
-  template <class Term>
-  void add_blocks_grad(const mfem::Array<const mfem::FiniteElement*>& el,
-                       mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-                       std::span<const mfem::Vector* const> fields, Term&& term,
-                       const mfem::Array2D<mfem::DenseMatrix*>& elmats);
-  /// Row block b against all the column blocks j (blocks possibly on different finite elements):
-  /// term.jacobian(QuadraturePoint, j, WeakFormDerivative&) for each j, false if zero (the shape
-  /// functions of the column block are then not computed)
-  template <class Term>
-  void add_row_grad(const int b, const mfem::Array<const mfem::FiniteElement*>& el,
-                    mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-                    std::initializer_list<const mfem::Vector*> fields, Term&& term,
-                    const mfem::Array2D<mfem::DenseMatrix*>& elmats);
-  /// One interpolated field
-  template <class Term>
-  void add_row_grad(const int b, const mfem::Array<const mfem::FiniteElement*>& el,
-                    mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-                    const mfem::Vector& dofs, Term&& term,
-                    const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
-    this->add_row_grad(b, el, Tr, ir, {&dofs}, std::forward<Term>(term), elmats);
-  }
-  /// One interpolated field
-  template <class Term>
-  void add_element_vector(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
-                          const mfem::IntegrationRule& ir, const mfem::Vector& dofs,
-                          Term&& term, mfem::Vector& elvect) {
-    this->add_element_vector(fe, Tr, ir, {&dofs}, std::forward<Term>(term), elvect);
-  }
-  /// One interpolated field
-  template <class Term>
-  void add_element_grad(const mfem::FiniteElement& fe_row, const mfem::FiniteElement& fe_col,
-                        mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-                        const mfem::Vector& dofs, Term&& term, mfem::DenseMatrix& elmat) {
-    this->add_element_grad(fe_row, fe_col, Tr, ir, {&dofs}, std::forward<Term>(term),
-                           elmat);
-  }
 
   virtual void AssembleElementVector(const mfem::Array<const mfem::FiniteElement*>& el,
                                      mfem::ElementTransformation& Tr,
@@ -267,7 +199,6 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   std::optional<Coefficient> get_coefficient(const int blk, const std::string& custom_name,
                                              unsigned int id,
                                              std::optional<int> bdr_id = std::nullopt);
-  void check_custom_coefficient_names(const std::list<std::string>& expected_names);
 
   // Evaluation of a coefficient and of its derivatives at the current integration point.
   // The coefficient is passed by reference (no copy at each integration point) and may be
@@ -379,9 +310,6 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
                        const std::vector<mfem::ParGridFunction>& aux_gf,
                        const ValuesAt values_at = ValuesAt::Unknowns);
   bool values_prepared_on_mesh(const int elem, const mfem::IntegrationRule& ir) const;
-  std::optional<ElementValues> prepared_values(const int elem, const mfem::IntegrationRule& ir,
-                                               const std::vector<mfem::ParGridFunction>& aux_gf,
-                                               const ValuesAt values_at = ValuesAt::Unknowns) const;
   bool read_prepared_coefficient(const Coefficient& coef, const int var_blk,
                                  const unsigned int outputs,
                                  const std::vector<mfem::ParGridFunction>& aux_gf,

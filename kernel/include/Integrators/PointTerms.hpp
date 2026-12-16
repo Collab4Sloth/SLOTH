@@ -104,25 +104,8 @@ MFEM_HOST_DEVICE inline Matrix3 unit_matrix(const int i, const int j) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-// Integration point and weak form
+// Weak form at an integration point
 //////////////////////////////////////////////////////////////////////////////
-
-/// Integration point given to a term: values and physical gradients of the interpolated fields
-struct QuadraturePoint {
-  int q;                    ///< index of the point in the integration rule
-  int dim;                  ///< space dimension
-  const double* values;     ///< values of the fields: values[k] for field k
-  const double* gradients;  ///< physical gradients of the fields: gradients[k dim + d]
-
-  /// Value of the field k
-  double value(const int k) const { return values[k]; }
-  /// Gradient of the field k
-  Vector3 grad(const int k) const {
-    Vector3 g;
-    for (int d = 0; d < dim; ++d) g.c[d] = gradients[k * dim + d];
-    return g;
-  }
-};
 
 /**
  * @brief Weak form of a residual at an integration point:
@@ -153,48 +136,4 @@ struct WeakFormDerivative {
   };
   TestFunction psi;
   TestGradient grad_psi;
-};
-
-//////////////////////////////////////////////////////////////////////////////
-// Coefficients and values at the integration points
-//////////////////////////////////////////////////////////////////////////////
-
-/// Coefficient F(u) at the integration points of an element, derived with respect to the block
-/// blk (see CoefficientAtPoints)
-struct PointCoefficient {
-  const CoefficientAtPoints& c;  ///< values and derivatives at the points
-  int blk = 0;                   ///< block of the derivatives du, prime, second
-
-  /// F at the point
-  double operator()(const QuadraturePoint& p) const { return c.value(p.q); }
-  /// dF/du_blk at the point (zero for an explicit coefficient)
-  double du(const QuadraturePoint& p) const { return c.derivative(p.q, blk); }
-  /// dF/du_j at the point (zero for an explicit coefficient)
-  double du(const QuadraturePoint& p, const int j) const { return c.derivative(p.q, j); }
-  /// F'(u) = dF/du_blk at the values selected by the scheme, also for an explicit coefficient
-  /// (derivative of an energy)
-  double prime(const QuadraturePoint& p) const { return c.energy_derivative(p.q, blk); }
-  /// d2F/du_blk^2 at the point
-  double second(const QuadraturePoint& p) const { return c.second_derivative(p.q, blk, blk); }
-  /// d2F/du_blk du_j at the point
-  double second(const QuadraturePoint& p, const int j) const {
-    return c.second_derivative(p.q, blk, j);
-  }
-};
-
-/// Coefficient of each block b at the integration points of an element, derived with respect to
-/// the block b
-struct PointCoefficients {
-  const std::vector<CoefficientAtPoints>& c;
-
-  PointCoefficient operator[](const int b) const {
-    return PointCoefficient{c[static_cast<std::size_t>(b)], b};
-  }
-};
-
-/// Values given at the integration points of an element
-struct PointValues {
-  const std::vector<double>& v;
-
-  double operator()(const QuadraturePoint& p) const { return v[static_cast<std::size_t>(p.q)]; }
 };

@@ -1150,39 +1150,20 @@ SlothNLFormIntegrator<Variables<T, DIM>>* TransientOperator<T, DIM>::get_lhs_int
     const double dt, const std::string integrator, const std::vector<mfem::ParGridFunction>& vun,
     const std::vector<mfem::ParGridFunction>& vauxn, const Parameters& all_params) {
   using VARS = Variables<T, DIM>;
-  // TEMPORARY: former integrators if SLOTH_LEGACY_INTEGRATORS is set (comparisons)
-  const bool legacy = physics::legacy_integrators();
   switch (Integrators::from(integrator)) {
     case Integrators::TimeDerivative: {
-      if (legacy) {
-        return new TimeNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
-                                              this->auxvariables_, this->coefficients_);
-      }
       return new physics::TimeDerivativeIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::HeatTimeDerivative: {
-      if (legacy) {
-        return new HeatTimeNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
-                                                  this->auxvariables_, this->coefficients_);
-      }
       return new physics::HeatTimeIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
                                                    this->auxvariables_, this->coefficients_);
     }
     case Integrators::SplitTimeDerivative: {
-      if (legacy) {
-        return new TimeCHNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
-                                                this->auxvariables_, this->coefficients_);
-      }
       return new physics::SplitTimeDerivativeIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::RelaxationTimeDerivative: {
-      if (legacy) {
-        return new RelaxationTimeNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
-                                                        all_params, this->auxvariables_,
-                                                        this->coefficients_);
-      }
       // Variational relaxation time in a block -> RelaxationTimeVariational
       return weak_form::make_integrator<VARS, physics::RelaxationTimeVariational,
                                         physics::RelaxationTime>(
