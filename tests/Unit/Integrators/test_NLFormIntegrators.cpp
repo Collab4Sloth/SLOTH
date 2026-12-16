@@ -721,6 +721,49 @@ TEST_CASE_METHOD(SlothSquare, "MeltingTemperature: Jacobian", "[Integrators][der
   check_gradient(*form, random_point());
 }
 
+// CALPHAD outputs of the phases LIQUID (primary) and FCC_A1 (secondary): driving forces "dgm"
+// (zero for x <= 1/2 for the liquid: no phase change there) and nuclei "nucleus". The auxiliary
+// variables are given in an order different from the order of their declaration.
+TEST_CASE_METHOD(SlothSquare, "MeltingCalphad: Jacobian", "[Integrators][derivatives]") {
+  const auto phase_variable = [this](const std::string& phase, const std::string& symbol,
+                                     std::function<double(const mfem::Vector&, double)> f) {
+    return aux_variable(phase + "_" + symbol, std::vector<std::string>{phase, symbol},
+                        Glossary::Default, f);
+  };
+  auto nucleus_fcc = phase_variable("FCC_A1", "nucleus", [](const mfem::Vector& p, double) {
+    return 0.02 * (1. - p[0]);
+  });
+  auto dgm_liquid = phase_variable("LIQUID", "dgm", [](const mfem::Vector& p, double) {
+    return p[0] > 0.5 ? 300. * (p[0] - 0.5) : 0.;
+  });
+  auto nucleus_liquid = phase_variable("LIQUID", "nucleus", [](const mfem::Vector& p, double) {
+    return 0.01 * p[0] * p[1];
+  });
+  auto dgm_fcc = phase_variable("FCC_A1", "dgm", [](const mfem::Vector& p, double) {
+    return -100. + 50. * p[1];
+  });
+  Context ctx;
+  ctx.u_old.push_back(project(phi_old));
+  ctx.auxvars = {&nucleus_fcc, &dgm_liquid, &nucleus_liquid, &dgm_fcc};
+  ctx.aux_old = {nucleus_fcc.getVariables()[0].get_gf(), dgm_liquid.getVariables()[0].get_gf(),
+                 nucleus_liquid.getVariables()[0].get_gf(), dgm_fcc.getVariables()[0].get_gf()};
+  ctx.params = Parameters(Parameter("melting_factor", 2.),
+                          Parameter("primary_phase", std::string("LIQUID")),
+                          Parameter("secondary_phase", std::string("FCC_A1")));
+  SECTION("constant M") {
+    auto form = one_block_form(
+        fes(), maker<physics::MeltingCalphadIntegrator>(
+                   {melting_coefficients(Coefficient(Glossary::Mobility, 3.))})(ctx));
+    check_gradient(*form, random_point());
+  }
+  SECTION("M(u)") {
+    auto form = one_block_form(
+        fes(), maker<physics::MeltingCalphadIntegrator>({melting_coefficients(
+                   Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))})(ctx));
+    check_gradient(*form, random_point());
+  }
+}
+
 TEST_CASE_METHOD(SlothSquare, "LatentHeat: residual and Jacobian", "[Integrators][derivatives]") {
   // phi - phi_old = c everywhere: residual = - ((c / dt)^2 / M) psi
   const double c = 0.3, dt = 0.1, M = 2.;

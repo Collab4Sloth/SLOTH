@@ -200,8 +200,8 @@ struct RelaxationTime {
   static constexpr const char* name = "RelaxationTimeDerivative";
   static constexpr bool uses_gradients = false;
 
-  /// A RelaxationTime coefficient of a block is variational: not supported by the PointIntegrator
-  /// (the factory keeps the former integrator in this case)
+  /// A RelaxationTime coefficient of a block is variational: variant RelaxationTimeVariational
+  /// (chosen by weak_form::make_integrator, see its applies)
   static bool variational_tau(const std::vector<Coefficients>& coefficients) {
     for (std::size_t b = 0; b < coefficients.size(); ++b) {
       const ::Coefficient* tau =
@@ -213,8 +213,8 @@ struct RelaxationTime {
 
   static void check(const std::vector<Coefficients>& coefficients) {
     MFEM_VERIFY(!variational_tau(coefficients),
-                "Error in RelaxationTimeDerivative: variational relaxation time not supported "
-                "by the PointIntegrator.");
+                "Error in RelaxationTimeDerivative: a variational relaxation time requires the "
+                "variant RelaxationTimeVariational.");
   }
 
   static auto system(const Blocks& blocks) {
