@@ -82,12 +82,9 @@ int main(int argc, char* argv[]) {
   Coefficients coefs_ux(lambda_s, mu_s, traction);
   Coefficients coefs_uy(lambda_s, mu_s);
 
-  // Hydrostatic stress sigma_h = (lambda + 2 mu / 3) tr(eps), degraded stiffness g(s) C. Same
-  // lambda(s), mu(s), declared with the variable sh of this one-block problem (they do not depend
-  // on it); to replace by coefficients without variable (issue to open)
-  Coefficient lambda_sh(Glossary::LameFirstParameter, Scheme::Implicit, DegradedLambdaSh());
-  Coefficient mu_sh(Glossary::ShearModulus, Scheme::Implicit, DegradedMuSh());
-  Coefficients coefs_sh(lambda_sh, mu_sh);
+  // Hydrostatic stress sigma_h = (lambda + 2 mu / 3) tr(eps), degraded stiffness g(s) C: same
+  // lambda(s), mu(s), functions of the auxiliary variable s only (no variable)
+  Coefficients coefs_sh(lambda_s, mu_s);
 
   // Solute: Cahn-Hilliard with the variational energy density f(c, grad c; sigma_h)
   Coefficients coefs_c(Coefficient(Glossary::FreeEnergy, Scheme::Implicit, SoluteEnergy()),

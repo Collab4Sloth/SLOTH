@@ -445,16 +445,23 @@ bool SlothBaseCoefficient::eval_batch(const int npts, const mfem::Vector& values
 }
 
 /**
+ * @brief The coefficient has an evaluation structure (eval_batch): not a constant nor a
+ * coefficient from a file.
+ */
+bool SlothBaseCoefficient::has_batch() const {
+  return this->coefficient_ != nullptr && !this->is_scalar() && !this->is_file() &&
+         this->coefficient_->has_batch();
+}
+
+/**
  * @brief Number of variables of the evaluation structure of the coefficient (derivatives given
- * by eval_batch).
+ * by eval_batch), valid if has_batch(): 0 for a function of the auxiliary variables, coordinates
+ * or time only.
  *
- * @return 0 if the coefficient has no evaluation structure (see eval_batch).
+ * @return 0 if the coefficient has no evaluation structure (see has_batch).
  */
 int SlothBaseCoefficient::batch_nb_variables() const {
-  if (this->coefficient_ == nullptr || this->is_scalar() || this->is_file()) {
-    return 0;
-  }
-  return this->coefficient_->batch_nb_variables();
+  return this->has_batch() ? this->coefficient_->batch_nb_variables() : 0;
 }
 
 /**

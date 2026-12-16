@@ -892,7 +892,7 @@ void SlothNLFormIntegrator<VARS>::eval_coefficient_at_points(
   }
 
   const ElementValues values = this->values_at_points(fe, Tr, ir, elfun, aux_gf, values_at);
-  const bool coordinates = coef.uses_coordinates() && coef.batch_nb_variables() > 0;
+  const bool coordinates = coef.uses_coordinates() && coef.has_batch();
   out.by_batch = this->eval_by_batch(
       coef, var_blk, outputs, ir.GetNPoints(), values,
       coordinates ? this->element_coordinates(Tr, ir) : std::span<const double>(), out);
@@ -1002,7 +1002,7 @@ bool SlothNLFormIntegrator<VARS>::eval_by_batch(const Coefficient& coef, const i
                                                 const ElementValues& values,
                                                 const std::span<const double>& coordinates,
                                                 CoefficientAtPoints& out) {
-  if (coef.batch_nb_variables() <= 0) {
+  if (!coef.has_batch()) {
     return false;
   }
   const bool want_value = (outputs & CoefValue) != 0u;
@@ -1220,7 +1220,7 @@ void SlothNLFormIntegrator<VARS>::prepare_on_mesh(Coefficient& coef, const int v
     return;
   }
   // No evaluation structure: evaluated with the values at the points of the element
-  if (coef.batch_nb_variables() <= 0) {
+  if (!coef.has_batch()) {
     this->mesh_needs_element_values_ = true;
     return;
   }

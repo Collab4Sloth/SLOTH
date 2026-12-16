@@ -51,6 +51,7 @@
 //   SemiImplicitEnergy = phi0^2 phi1e + phi1^2 phi0e^2  (explicit variables phi0e, phi1e)
 //   FirstAuxiliary = a                      (first auxiliary variable)
 //   AuxiliaryDensity = a phi^2              (first auxiliary variable a, FirstAuxiliary.hpp)
+//   AuxiliaryOnly = a                       (no variable: auxiliary variable only)
 //   GrandPotentialTest = omega(eta1, eta2, eta3, mu): grand potential of Aagesen et al. (2018),
 //                        three order parameters and one chemical potential (variables)
 //   SusceptibilityTest = chi(eta1, eta2, eta3) = -d2 omega / d mu2 (k_alpha != k_beta)
@@ -805,6 +806,15 @@ TEST_CASE_METHOD(SlothSquare, "PhaseChangeSource: residual and Jacobian",
     auto form = one_block_form(
         fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(
                    Coefficient(Glossary::Density, Scheme::Implicit, FirstAuxiliary()))})(ctx));
+    mfem::Vector y(x.Size());
+    form->Mult(x, y);
+    CHECK_THAT(global_sum(y), Catch::Matchers::WithinRel(c / dt, 1.e-10));
+    check_gradient(*form, x);
+  }
+  SECTION("rho = eta without variable: same residual, zero Jacobian") {
+    auto form = one_block_form(
+        fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(
+                   Coefficient(Glossary::Density, Scheme::Implicit, AuxiliaryOnly()))})(ctx));
     mfem::Vector y(x.Size());
     form->Mult(x, y);
     CHECK_THAT(global_sum(y), Catch::Matchers::WithinRel(c / dt, 1.e-10));

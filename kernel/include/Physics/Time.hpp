@@ -151,7 +151,7 @@ struct GrandPotentialTime {
                 "implicit.");
     const int nb_variables = omega->batch_nb_variables();
     const int nb_blocks = static_cast<int>(coefficients.size());
-    MFEM_VERIFY(nb_variables == 0 || nb_variables == nb_blocks,
+    MFEM_VERIFY(!omega->has_batch() || nb_variables == nb_blocks,
                 "Error in GrandPotentialTimeDerivative: the GrandPotential coefficient must have "
                 "the " + std::to_string(nb_blocks) + " blocks as variables (" +
                     std::to_string(nb_variables) + " given).");

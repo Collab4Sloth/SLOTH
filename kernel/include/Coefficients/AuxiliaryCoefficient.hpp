@@ -106,6 +106,7 @@ class AuxiliaryCoefficient : public FunctionCoefficient {
                    F, gradient, hessian);
     return true;
   }
+  bool has_batch() const final { return true; }
   int batch_nb_variables() const final { return EVAL::nb_variables; }
   bool is_single_variable() const final { return EVAL::nb_variables == 1; }
 };

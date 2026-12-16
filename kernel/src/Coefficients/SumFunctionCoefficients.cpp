@@ -273,17 +273,23 @@ bool SumCoefficient::is_single_variable() const {
 }
 
 /**
- * @brief Number of variables of the evaluation by batch: the one of the terms, if all of them are
- * evaluated by batch with the same number of variables, 0 otherwise (point by point evaluation).
+ * @brief Evaluation by batch: all the terms are evaluated by batch, with the same number of
+ * variables (point by point evaluation otherwise).
+ */
+bool SumCoefficient::has_batch() const {
+  if (vect_coefficients_.empty()) return false;
+  const int n = vect_coefficients_.front()->batch_nb_variables();
+  return std::ranges::all_of(vect_coefficients_, [n](const auto* coef) {
+    return coef->has_batch() && coef->batch_nb_variables() == n;
+  });
+}
+
+/**
+ * @brief Number of variables of the evaluation by batch: the one of the terms (see has_batch),
+ * 0 otherwise.
  */
 int SumCoefficient::batch_nb_variables() const {
-  int n = 0;
-  for (const auto* coef : vect_coefficients_) {
-    const int nc = coef->batch_nb_variables();
-    if (nc <= 0 || (n > 0 && nc != n)) return 0;
-    n = nc;
-  }
-  return n;
+  return this->has_batch() ? vect_coefficients_.front()->batch_nb_variables() : 0;
 }
 
 /**
@@ -298,7 +304,7 @@ bool SumCoefficient::eval_batch(const int npts, const mfem::Vector& values,
                                 const mfem::Vector& auxiliary_values,
                                 const mfem::Vector& coordinates, mfem::Vector* F,
                                 mfem::Vector* gradient, mfem::Vector* hessian) const {
-  if (this->batch_nb_variables() <= 0) return false;
+  if (!this->has_batch()) return false;
   reset(F);
   reset(gradient);
   reset(hessian);
@@ -410,7 +416,7 @@ bool SumCoefficient::eval_variational_batch(
                   "SumCoefficient: the variational terms must have the same variables and the "
                   "same dimension.");
     } else {
-      MFEM_VERIFY(coef->batch_nb_variables() == n,
+      MFEM_VERIFY(coef->has_batch() && coef->batch_nb_variables() == n,
                   "SumCoefficient: a non-variational term of a variational sum must be a function "
                   "of the " +
                       std::to_string(n) + " variables of the sum, evaluated by batch.");

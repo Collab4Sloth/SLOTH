@@ -1,7 +1,7 @@
 [
     {
         "expression": "E0*nu/((1+nu)*(1-2*nu))*(kp+(1-kp)*s**3*(6*s**2-15*s+10))",
-        "variables": "ux,uy",
+        "variables": "",
         "auxiliary_variables": "s",
         "constants": "(E0:100.0),(nu:0.3),(kp:1.0e-4)",
         "class_name": "DegradedLambda",
@@ -9,26 +9,10 @@
     },
     {
         "expression": "E0/(2*(1+nu))*(kp+(1-kp)*s**3*(6*s**2-15*s+10))",
-        "variables": "ux,uy",
+        "variables": "",
         "auxiliary_variables": "s",
         "constants": "(E0:100.0),(nu:0.3),(kp:1.0e-4)",
         "class_name": "DegradedMu",
-        "outputfile": "StressDiffusionCoefficients"
-    },
-    {
-        "expression": "E0*nu/((1+nu)*(1-2*nu))*(kp+(1-kp)*s**3*(6*s**2-15*s+10))",
-        "variables": "sh",
-        "auxiliary_variables": "s",
-        "constants": "(E0:100.0),(nu:0.3),(kp:1.0e-4)",
-        "class_name": "DegradedLambdaSh",
-        "outputfile": "StressDiffusionCoefficients"
-    },
-    {
-        "expression": "E0/(2*(1+nu))*(kp+(1-kp)*s**3*(6*s**2-15*s+10))",
-        "variables": "sh",
-        "auxiliary_variables": "s",
-        "constants": "(E0:100.0),(nu:0.3),(kp:1.0e-4)",
-        "class_name": "DegradedMuSh",
         "outputfile": "StressDiffusionCoefficients"
     },
     {

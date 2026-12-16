@@ -193,11 +193,14 @@ void PointIntegrator<VARS, Physics>::structural_coupling() {
         const ::Coefficient& coef = resolved.coefficients[i];
         if ((resolved.jacobian_outputs[c] & derivatives) == 0u) continue;
         if (coef.is_scalar() || coef.is_file() || coef.is_explicit()) continue;
-        couple(row, resolved.var_blk[i]);
-        if (coef.is_single_variable()) continue;
-        // Several variables: the first blocks (all of them if their number is not known)
-        const int nv = coef.batch_nb_variables();
-        for (int v = 0; v < (nv > 0 ? std::min(nv, nb) : nb); ++v) couple(row, v);
+        if (coef.is_single_variable()) {
+          couple(row, resolved.var_blk[i]);
+          continue;
+        }
+        // Several variables: the first blocks (all of them if their number is not known); none
+        // for a function of the auxiliary variables, coordinates or time only
+        const int nv = coef.has_batch() ? std::min(coef.batch_nb_variables(), nb) : nb;
+        for (int v = 0; v < nv; ++v) couple(row, v);
       }
     }
   }
