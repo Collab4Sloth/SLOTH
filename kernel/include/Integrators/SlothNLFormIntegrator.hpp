@@ -74,6 +74,8 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   int ipv_element_ = -1;                           ///< element of the cached table
   int ipv_nb_ = 0;                                 ///< number of blocks of the cached table
   std::size_t ipv_naux_ = 0;                       ///< number of auxiliary fields of the table
+  /// Auxiliary fields of the table (current or beginning of the step): read only for these fields
+  const std::vector<mfem::ParGridFunction>* ipv_aux_gf_ = nullptr;
   std::vector<double> ipv_u_table_;                ///< {u, u_old} at each point (nip x 2 nb)
   std::vector<double> ipv_aux_table_;              ///< auxiliary fields at each point (nip x naux)
   std::vector<double> ipv_u_;                      ///< {u, u_old} at one point (no table)

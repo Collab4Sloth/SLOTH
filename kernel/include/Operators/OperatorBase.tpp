@@ -37,8 +37,6 @@
 #include "AnalyticalFunctions/AnalyticalFunctions.hpp"
 #include "BCs/BoundaryConditions.hpp"
 #include "Coefficients/Coefficients.hpp"
-// Integrators of #239 not yet ported to weak_form::PointIntegrator
-#include "Integrators/PhaseChangeSourceNLFormIntegrator.hpp"
 #include "Integrators/SystemEnergyNLFormIntegrator.hpp"
 #include "Physics/ListPhysics.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
@@ -1141,7 +1139,7 @@ SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::get_rhs_integrat
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::PhaseChangeSource: {
-      return new PhaseChangeSourceNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::PhaseChangeSourceIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     default:

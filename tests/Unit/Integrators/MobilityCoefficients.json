@@ -60,6 +60,13 @@
         "outputfile": "FirstAuxiliary"
     },
     {
+        "expression": "a*phi*phi",
+        "variables": "phi",
+        "auxiliary_variables": "a",
+        "class_name": "AuxiliaryDensity",
+        "outputfile": "FirstAuxiliary"
+    },
+    {
         "expression": "0.5*kappa*dot(grad(phi),grad(phi)) + omega*phi**2*(1-phi)**2",
         "variables": "phi",
         "constants": "(kappa:0.15),(omega:120.0)",

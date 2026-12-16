@@ -205,6 +205,13 @@ class Coefficient {
     c.theta_time_ = true;
     return c;
   }
+  /// Evaluated with the auxiliary variables at the beginning of the step instead of the current
+  /// ones (e.g. the change of a quantity due to the auxiliary variables over the step)
+  Coefficient with_previous_auxiliaries() const {
+    Coefficient c = *this;
+    c.previous_auxiliaries_ = true;
+    return c;
+  }
   /// Optional coefficient: the constant value if it is not given
   Coefficient or_constant(const double value) const {
     Coefficient c = *this;
@@ -227,6 +234,8 @@ class Coefficient {
   CoefficientValues values() const { return values_; }
   CoefficientUse use() const { return use_; }
   bool theta_time() const { return theta_time_; }
+  /// Auxiliary variables at the beginning of the step (with_previous_auxiliaries)
+  bool previous_auxiliaries() const { return previous_auxiliaries_; }
   /// Value if the coefficient is not given (or_constant, Constant)
   const std::optional<double>& constant() const { return constant_; }
   /// Looked up in the coefficients of the row block (not a Constant)
@@ -244,6 +253,7 @@ class Coefficient {
   CoefficientValues values_ = CoefficientValues::Unknowns;
   CoefficientUse use_ = CoefficientUse::Factor;
   bool theta_time_ = false;
+  bool previous_auxiliaries_ = false;
   std::optional<double> constant_;
   bool looked_up_ = true;
   bool variational_ = false;

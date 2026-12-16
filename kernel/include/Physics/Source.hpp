@@ -76,7 +76,58 @@ struct SourceTerm {
   }
 };
 
+/**
+ * @brief Change over the step, due to the auxiliary variables eta, of the density of the block of
+ * the row (conservation equation written in chemical potential, grand-potential model):
+ *   R(psi) = integral of [rho(u, eta^{n+1}) - rho(u, eta^n)] / dt psi,
+ * dt being the physical time step, rho_n the density evaluated with the auxiliary variables at
+ * the beginning of the step (with_previous_auxiliaries).
+ * No field.
+ */
+struct PhaseChangeRate {
+  enum Field {};
+  enum Coef { rho, rho_n };
+
+  MFEM_HOST_DEVICE static void residual(const Point<PhaseChangeRate>& p, WeakForm& R) {
+    R.psi = (p.coef(rho) - p.coef(rho_n)) / p.dt();
+  }
+
+  /// dR = integral of [drho/du_col(u, eta^{n+1}) - drho/du_col(u, eta^n)] / dt du psi; no
+  /// contribution for a constant, explicit or tabulated density
+  MFEM_HOST_DEVICE static bool jacobian(const Point<PhaseChangeRate>& p,
+                                        const Column<PhaseChangeRate>& col,
+                                        WeakFormDerivative& dR) {
+    const double d = (p.du(rho, col) - p.du(rho_n, col)) / p.dt();
+    if (d == 0.) return false;
+    dR.psi.du = d;
+    return true;
+  }
+};
+
+/**
+ * @brief Phase-change source of each block, Density (ID 0) of each block.
+ *
+ * With an explicit density (evaluated at u^n), the sum of this term and of the time derivative
+ * chi(eta^{n+1}) (u^{n+1} - u^n) / dt (MassTimeDerivative) reduces, for a density linear in u
+ * (rho = chi(eta) u + c(eta)), to [rho(u^{n+1}, eta^{n+1}) - rho(u^n, eta^n)] / dt: the species
+ * inventory is conserved exactly. The Jacobian is then zero.
+ */
+struct PhaseChangeSource {
+  static constexpr const char* name = "PhaseChangeSource";
+  static constexpr bool uses_gradients = false;
+
+  static auto system(const Blocks& blocks) {
+    return System{Equations<PhaseChangeRate>{
+        .rows = blocks.all(),
+        .fields = {},
+        .coefficients = {Coefficient(GlossaryType::Density),
+                         Coefficient(GlossaryType::Density).with_previous_auxiliaries()}}};
+  }
+};
+
 template <class VARS>
 using SourceTermIntegrator = PointIntegrator<VARS, SourceTerm>;
+template <class VARS>
+using PhaseChangeSourceIntegrator = PointIntegrator<VARS, PhaseChangeSource>;
 
 }  // namespace physics

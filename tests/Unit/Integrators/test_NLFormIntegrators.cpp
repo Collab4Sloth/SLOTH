@@ -50,6 +50,7 @@
 //   MobilityX = m0 (1 + X phi0 phi1)        (first coordinate only, X)
 //   SemiImplicitEnergy = phi0^2 phi1e + phi1^2 phi0e^2  (explicit variables phi0e, phi1e)
 //   FirstAuxiliary = a                      (first auxiliary variable)
+//   AuxiliaryDensity = a phi^2              (first auxiliary variable a, FirstAuxiliary.hpp)
 //   GrandPotentialTest = omega(eta1, eta2, eta3, mu): grand potential of Aagesen et al. (2018),
 //                        three order parameters and one chemical potential (variables)
 //   SusceptibilityTest = chi(eta1, eta2, eta3) = -d2 omega / d mu2 (k_alpha != k_beta)
@@ -682,6 +683,36 @@ TEST_CASE_METHOD(SlothSquare, "LatentHeat: residual and Jacobian", "[Integrators
     CHECK_THAT(global_sum(y), Catch::Matchers::WithinRel(-(c / dt) * (c / dt) / M, 1.e-10));
   }
   SECTION("Jacobian: zero (the residual does not depend on the unknown)") {
+    check_gradient(*form, x);
+  }
+}
+
+// Phase-change source: [rho(u, eta^{n+1}) - rho(u, eta^n)] / dt psi, eta auxiliary variable
+TEST_CASE_METHOD(SlothSquare, "PhaseChangeSource: residual and Jacobian",
+                 "[Integrators][derivatives]") {
+  // eta - eta_old = c everywhere
+  const double c = 0.3, dt = 0.1;
+  auto eta = aux_variable("eta", "eta", Glossary::PhaseField,
+                          [](const mfem::Vector& p, double) { return 0.4 + 0.1 * p[0]; });
+  Context ctx;
+  ctx.dt = dt;
+  ctx.u_old.push_back(project(phi_old));
+  ctx.auxvars = {&eta};
+  ctx.aux_old = {project([c](const mfem::Vector& p) { return 0.4 + 0.1 * p[0] - c; })};
+  const mfem::Vector x = random_point();
+  SECTION("rho = eta: sum of the residual = c / dt over the unit square") {
+    auto form = one_block_form(
+        fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(
+                   Coefficient(Glossary::Density, Scheme::Implicit, FirstAuxiliary()))})(ctx));
+    mfem::Vector y(x.Size());
+    form->Mult(x, y);
+    CHECK_THAT(global_sum(y), Catch::Matchers::WithinRel(c / dt, 1.e-10));
+    check_gradient(*form, x);
+  }
+  SECTION("implicit rho(u, eta) = eta u^2: Jacobian (eta^{n+1} - eta^n) 2 u / dt") {
+    auto form = one_block_form(
+        fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(
+                   Coefficient(Glossary::Density, Scheme::Implicit, AuxiliaryDensity()))})(ctx));
     check_gradient(*form, x);
   }
 }

@@ -123,6 +123,7 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
     std::vector<unsigned int> residual_outputs;      ///< outputs of the coefficient c: [c]
     std::vector<unsigned int> jacobian_outputs;      ///< outputs of the coefficient c: [c]
     std::vector<bool> theta_time;                    ///< time of the theta-scheme: [c]
+    std::vector<bool> previous_auxiliaries;  ///< auxiliary fields at the beginning of the step: [c]
     std::vector<CoefficientAtPoints> at_points;      ///< values on the element: [r nc + c]
     std::vector<CoefficientView> views;              ///< views on at_points: [r nc + c]
     /// Variational coefficients (or_variational) on the element: [r nc + c]
@@ -177,6 +178,11 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   int slot_of(const int block, const Instant instant);
   void expect_type(const GlossaryType type);
   typename Base::ValuesAt coefficient_values_at(const CoefficientValues values) const;
+  /// Auxiliary fields given to the coefficient c of the equations (with_previous_auxiliaries)
+  const std::vector<mfem::ParGridFunction>& coefficient_aux(const ResolvedEquations& resolved,
+                                                            const std::size_t c) const {
+    return resolved.previous_auxiliaries[c] ? this->aux_old_gf_ : this->aux_gf_;
+  }
   void resolve_velocity(const VelocityDecl& decl, ResolvedEquations& resolved);
   template <class F>
   void for_each_velocity_coefficient(VelocityField& velocity, F&& f);

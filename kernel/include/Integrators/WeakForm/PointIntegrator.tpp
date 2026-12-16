@@ -111,7 +111,7 @@ void PointIntegrator<VARS, Physics>::init() {
     for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
       this->prepare_on_mesh(resolved.coefficients[i], resolved.var_blk[i],
                             resolved.residual_outputs[i % nc], resolved.jacobian_outputs[i % nc],
-                            this->aux_gf_, resolved.values_at[i % nc]);
+                            this->coefficient_aux(resolved, i % nc), resolved.values_at[i % nc]);
     }
     // Advection velocity: components or prefactor, value only (residual and Jacobian)
     for (VelocityField& velocity : resolved.velocity) {
@@ -167,6 +167,14 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Term>& equations,
   for (const Coefficient& decl : equations.coefficients) {
     resolved.values_at.push_back(this->coefficient_values_at(decl.values()));
     resolved.theta_time.push_back(decl.theta_time());
+    resolved.previous_auxiliaries.push_back(decl.previous_auxiliaries());
+    MFEM_VERIFY(!decl.previous_auxiliaries() || !decl.accepts_variational(),
+                "Error in " + this->integrator_name_ +
+                    ": a variational coefficient is evaluated with the current auxiliary "
+                    "variables.");
+    MFEM_VERIFY(!decl.previous_auxiliaries() || this->aux_old_gf_.size() == this->aux_gf_.size(),
+                "Error in " + this->integrator_name_ +
+                    ": the auxiliary variables at the beginning of the step are missing.");
     if (decl.looked_up() && !decl.constant().has_value()) this->expect_type(decl.type());
     switch (decl.use()) {
       case CoefficientUse::Energy:
@@ -421,7 +429,8 @@ void PointIntegrator<VARS, Physics>::prepare_element(
         continue;
       }
       this->eval_coefficient_at_points(resolved.coefficients[i], resolved.var_blk[i], outputs,
-                                       *el[row], Tr, ir, elfun, this->aux_gf_, out,
+                                       *el[row], Tr, ir, elfun,
+                                       this->coefficient_aux(resolved, i % nc), out,
                                        resolved.values_at[i % nc]);
       resolved.views[i] = CoefficientView{out.F.data(), out.dF.data(),       out.d2F.data(),
                                           out.nb,       resolved.var_blk[i], out.is_explicit};

@@ -711,6 +711,7 @@ void SlothNLFormIntegrator<VARS>::prepare_element_values(
   this->ipv_ir_ = &ir;
   this->ipv_nb_ = nb;
   this->ipv_naux_ = naux;
+  this->ipv_aux_gf_ = &aux_gf;
 }
 
 /**
@@ -736,7 +737,7 @@ typename SlothNLFormIntegrator<VARS>::IpValues SlothNLFormIntegrator<VARS>::valu
   const std::size_t naux = aux_gf.size();
 
   if (this->ipv_ir_ == &ir && this->ipv_element_ == Tr.ElementNo && this->ipv_nb_ == nb &&
-      this->ipv_naux_ == naux) {
+      this->ipv_naux_ == naux && this->ipv_aux_gf_ == &aux_gf) {
     const std::size_t ui = static_cast<std::size_t>(i);
     return {std::span<const double>(this->ipv_u_table_.data() + ui * 2 * unb, 2 * unb),
             std::span<const double>(this->ipv_aux_table_.data() + ui * naux, naux)};
@@ -924,7 +925,8 @@ typename SlothNLFormIntegrator<VARS>::ElementValues SlothNLFormIntegrator<VARS>:
   const std::size_t width = 2 * values.nb;  // [u, u_old] at one point
 
   const bool table = this->ipv_ir_ == &ir && this->ipv_element_ == Tr.ElementNo &&
-                     this->ipv_nb_ == elfun.Size() && this->ipv_naux_ == values.naux;
+                     this->ipv_nb_ == elfun.Size() && this->ipv_naux_ == values.naux &&
+                     this->ipv_aux_gf_ == &aux_gf;
   if (table) {
     values.u_uold = std::span<const double>(this->ipv_u_table_).first(np * width);
     values.aux = std::span<const double>(this->ipv_aux_table_).first(np * values.naux);
