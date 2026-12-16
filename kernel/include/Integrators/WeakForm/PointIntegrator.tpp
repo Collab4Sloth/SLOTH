@@ -204,16 +204,21 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Term>& equations,
         const int block = !decl.block().has_value()   ? row
                           : decl.block()->size() == 1 ? decl.block()->begin
                                                       : decl.block()->block(r);
-        coef = this->get_coefficient(block, decl.type(), decl.id(), this->bdr_id_);
+        coef = decl.custom_name().empty()
+                   ? this->get_coefficient(block, decl.type(), decl.id(), this->bdr_id_)
+                   : this->get_coefficient(block, decl.custom_name(), decl.id(), this->bdr_id_);
       }
       if (!coef.has_value() && decl.constant().has_value()) {
         coef = ::Coefficient(Glossary::Default, *decl.constant());
       }
       const std::string boundary =
           this->bdr_id_.has_value() ? " on the boundary " + std::to_string(*this->bdr_id_) : "";
-      MFEM_VERIFY(coef.has_value(), "Error in " + this->integrator_name_ +
-                                        ": a coefficient of the equation of block " +
-                                        std::to_string(row) + boundary + " is missing.");
+      const std::string what = decl.custom_name().empty()
+                                   ? "a coefficient"
+                                   : "the custom quantity '" + decl.custom_name() + "'";
+      MFEM_VERIFY(coef.has_value(), "Error in " + this->integrator_name_ + ": " + what +
+                                        " of the equation of block " + std::to_string(row) +
+                                        boundary + " is missing.");
       MFEM_VERIFY(!coef->is_variational() || decl.accepts_variational(),
                   "Error in " + this->integrator_name_ +
                       ": variational coefficient not accepted by the equation of block " +

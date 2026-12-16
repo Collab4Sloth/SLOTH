@@ -30,6 +30,7 @@
 #include <cmath>
 #include <vector>
 
+#include "Physics/ListPhysics.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 #include "sloth_unit.hpp"
@@ -38,12 +39,12 @@ namespace {
 using VARS2D = Sloth2D::VARS;
 
 /// @brief Fourier integrator recording the calls of prepare_quadrature_points
-class PreparedFourier : public FourierNLFormIntegrator<VARS2D> {
+class PreparedFourier : public physics::FourierIntegrator<VARS2D> {
  public:
   PreparedFourier(const std::vector<mfem::ParGridFunction>& u_old, const bool uses)
-      : FourierNLFormIntegrator<VARS2D>(Geometry::Cartesian, 0.1, u_old, {},
-                                        Parameters(std::vector<Parameter>{}), {},
-                                        {Coefficients(Coefficient(Glossary::Conductivity, 2.))}),
+      : physics::FourierIntegrator<VARS2D>(
+            Geometry::Cartesian, 0.1, u_old, {}, Parameters(std::vector<Parameter>{}), {},
+            {Coefficients(Coefficient(Glossary::Conductivity, 2.))}),
         uses_(uses) {}
 
   bool uses_quadrature_points() const override { return uses_; }

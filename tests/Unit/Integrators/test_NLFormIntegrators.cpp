@@ -25,6 +25,7 @@
  *
  */
 #include <algorithm>
+#include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
@@ -36,6 +37,7 @@
 #include <string>
 #include <vector>
 
+#include "Physics/ListPhysics.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 #include "sloth_unit.hpp"
@@ -61,8 +63,8 @@
 // Variational relaxation time tau(phi, grad phi) (VariationalEnergies.hpp):
 //   VariationalTau = tau0 (1 + e4 cos 4 theta)^2 (1 + a phi^2)   (anisotropic relaxation time)
 #include "CoupledEnergy.hpp"
-#include "FirstAuxiliary.hpp"
 #include "CrackEnergies.hpp"
+#include "FirstAuxiliary.hpp"
 #include "MobilityCross.hpp"
 #include "MobilityDegenerate.hpp"
 #include "MobilityPhi.hpp"
@@ -157,6 +159,33 @@ std::function<mfem::BlockNonlinearFormIntegrator*(const Context&)> bdr_maker(
   };
 }
 
+/// @brief Builds the integrator of the first variant of a physics that applies (see
+/// weak_form::make_integrator), as the factories of the operators do
+template <weak_form::PhysicsSystem... Variants>
+std::function<mfem::BlockNonlinearFormIntegrator*(const Context&)> variants(
+    std::vector<Coefficients> coefficients) {
+  return [coefficients](const Context& c) {
+    SlothNLFormIntegrator<VARS2D>* integ = weak_form::make_integrator<VARS2D, Variants...>(
+        Geometry::Cartesian, c.dt, c.u_old, c.aux_old, c.params, c.auxvars, coefficients);
+    integ->init();
+    return integ;
+  };
+}
+
+/// Physics with variants, chosen as by the factories
+auto allen_cahn(std::vector<Coefficients> c) {
+  return variants<physics::AllenCahnVariational, physics::AllenCahn>(std::move(c));
+}
+auto cahn_hilliard(std::vector<Coefficients> c) {
+  return variants<physics::CahnHilliardVariational, physics::CahnHilliard>(std::move(c));
+}
+auto relaxation_time(std::vector<Coefficients> c) {
+  return variants<physics::RelaxationTimeVariational, physics::RelaxationTime>(std::move(c));
+}
+auto latent_heat(std::vector<Coefficients> c) {
+  return variants<physics::LatentHeatLinear, physics::LatentHeatDissipative>(std::move(c));
+}
+
 /// @brief Coefficient attached to one boundary (as given by the user in SLOTH)
 Coefficient on_boundary(Coefficient c, int bdr) {
   c.set_bdr_index_coef({bdr});
@@ -183,105 +212,97 @@ Coefficients velocity_with_inflow(double vx, double vy, double inflow, int bdr) 
 std::vector<Case> all_cases() {
   const Coefficients none;
   return {
-      {"TimeDerivative", 1, maker<TimeNLFormIntegrator>({none})},
-      {"SplitTimeDerivative", 2, maker<TimeCHNLFormIntegrator>({none, none})},
+      {"TimeDerivative", 1, maker<physics::TimeDerivativeIntegrator>({none})},
+      {"SplitTimeDerivative", 2, maker<physics::SplitTimeDerivativeIntegrator>({none, none})},
       // Two concentrations and two chemical potentials (c0, c1, mu0, mu1)
       {"SplitTimeDerivative, 2 concentrations", 4,
-       maker<TimeCHNLFormIntegrator>({none, none, none, none})},
-      {"AllenCahn", 1, maker<AllenCahnNLFormIntegrator>({phase_field_coefficients()})},
+       maker<physics::SplitTimeDerivativeIntegrator>({none, none, none, none})},
+      {"AllenCahn", 1, allen_cahn({phase_field_coefficients()})},
       {"AllenCahn, mobility M(phi)", 1,
-       maker<AllenCahnNLFormIntegrator>({phase_field_coefficients(
+       allen_cahn({phase_field_coefficients(
            Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))})},
       // Two phases solved together, mobility depending on both: the Jacobian
       // gets dM/dphi_j in every block (b, j). Constant free energy, so that
       // only the mobility couples the blocks.
       {"AllenCahn, 2 phases, mobility M(phi0, phi1)", 2,
-       maker<AllenCahnNLFormIntegrator>({two_phase_mobility_coefficients<MobilityCross>(),
-                                         two_phase_mobility_coefficients<MobilityCross>()})},
+       allen_cahn({two_phase_mobility_coefficients<MobilityCross>(),
+                   two_phase_mobility_coefficients<MobilityCross>()})},
       // Defined on the two phases but depending on phi0 only: dM/dphi1 = 0
       {"AllenCahn, 2 phases, mobility M(phi0) = phi0 (1 - phi0)", 2,
-       maker<AllenCahnNLFormIntegrator>({two_phase_mobility_coefficients<MobilityDegenerate>(),
-                                         two_phase_mobility_coefficients<MobilityDegenerate>()})},
+       allen_cahn({two_phase_mobility_coefficients<MobilityDegenerate>(),
+                   two_phase_mobility_coefficients<MobilityDegenerate>()})},
       // Free energy coupling the two phases, different mobilities: the off-diagonal
       // block (b, j) is M_b d2W/dphi_b dphi_j (mobility of the row block)
       {"AllenCahn, 2 phases, coupled energy, mobilities 1 and 3", 2,
-       maker<AllenCahnNLFormIntegrator>(
-           {coupled_energy_coefficients(1.), coupled_energy_coefficients(3.)})},
+       allen_cahn({coupled_energy_coefficients(1.), coupled_energy_coefficients(3.)})},
       // W and H(phi_b) of one variable on each phase: each block uses its own phase
       {"AllenCahn, 2 phases, W(phi_b) and M = H(phi_b) per phase", 2,
-       maker<AllenCahnNLFormIntegrator>(
+       allen_cahn(
            {phase_field_coefficients(Coefficient(Glossary::Mobility, Scheme::Implicit, H(2.))),
             phase_field_coefficients(Coefficient(Glossary::Mobility, Scheme::Implicit, H(2.)))})},
       // Variational free energy f(u, grad u): the Jacobian gets the second derivatives of f with
       // respect to the variables and to the components of their gradients
       {"AllenCahn variational, isotropic energy", 1,
-       maker<AllenCahnNLFormIntegrator>({variational_coefficients(
+       allen_cahn({variational_coefficients(
            Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell()))})},
       {"AllenCahn variational, kappa(phi) and M(phi)", 1,
-       maker<AllenCahnNLFormIntegrator>({variational_coefficients(
+       allen_cahn({variational_coefficients(
            Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalKappaPhi()),
            Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))})},
       {"AllenCahn variational, anisotropic energy", 1,
-       maker<AllenCahnNLFormIntegrator>({variational_coefficients(
+       allen_cahn({variational_coefficients(
            Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalAnisotropic()))})},
       // Energy of the first block used for the two blocks, cross gradient term, mobility
       // depending on the two phases
       {"AllenCahn variational, 2 phases, cross gradient term and M(phi0, phi1)", 2,
-       maker<AllenCahnNLFormIntegrator>(
-           {variational_coefficients(
-                Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalTwoPhases()),
-                Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityCross())),
-            variational_coefficients(
-                Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalTwoPhases()),
-                Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityCross()))})},
+       allen_cahn({variational_coefficients(
+                       Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalTwoPhases()),
+                       Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityCross())),
+                   variational_coefficients(
+                       Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalTwoPhases()),
+                       Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityCross()))})},
       // Explicit energy (u_old): no contribution to the Jacobian
       {"AllenCahn variational, explicit energy and M(phi)", 1,
-       maker<AllenCahnNLFormIntegrator>({variational_coefficients(
+       allen_cahn({variational_coefficients(
            Coefficient(Glossary::FreeEnergy, Scheme::Explicit, VariationalDoubleWell()),
            Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))})},
       // Semi-implicit energy: derivatives with respect to u, explicit variables u_old
       {"AllenCahn variational, semi-implicit energy", 1,
-       maker<AllenCahnNLFormIntegrator>({variational_coefficients(
+       allen_cahn({variational_coefficients(
            Coefficient(Glossary::FreeEnergy, Scheme::SemiImplicit, VariationalSemiImplicit()))})},
-      {"CahnHilliard", 2,
-       maker<CahnHilliardNLFormIntegrator>(
-           {phase_field_coefficients(), phase_field_coefficients()})},
+      {"CahnHilliard", 2, cahn_hilliard({phase_field_coefficients(), phase_field_coefficients()})},
       // Mobility depending on phi (block 1 = equation of mu), e.g. a degenerate mobility
       {"CahnHilliard, mobility M(phi)", 2,
-       maker<CahnHilliardNLFormIntegrator>(
-           {phase_field_coefficients(),
-            phase_field_coefficients(
-                Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))})},
+       cahn_hilliard({phase_field_coefficients(),
+                      phase_field_coefficients(
+                          Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))})},
       // Variational free energy f(phi, grad phi) of block 0 (phi), no Capillary
       {"CahnHilliard variational, isotropic energy", 2,
-       maker<CahnHilliardNLFormIntegrator>(
-           {variational_coefficients(
-                Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell())),
-            variational_coefficients(
-                Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell()))})},
+       cahn_hilliard({variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit,
+                                                           VariationalDoubleWell())),
+                      variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit,
+                                                           VariationalDoubleWell()))})},
       {"CahnHilliard variational, kappa(phi) and M(phi)", 2,
-       maker<CahnHilliardNLFormIntegrator>(
+       cahn_hilliard(
            {variational_coefficients(
                 Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalKappaPhi())),
             variational_coefficients(
                 Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalKappaPhi()),
                 Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))})},
       {"CahnHilliard variational, anisotropic energy", 2,
-       maker<CahnHilliardNLFormIntegrator>(
-           {variational_coefficients(
-                Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalAnisotropic())),
-            variational_coefficients(
-                Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalAnisotropic()))})},
+       cahn_hilliard({variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit,
+                                                           VariationalAnisotropic())),
+                      variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit,
+                                                           VariationalAnisotropic()))})},
       {"CahnHilliard variational, explicit energy", 2,
-       maker<CahnHilliardNLFormIntegrator>(
-           {variational_coefficients(
-                Coefficient(Glossary::FreeEnergy, Scheme::Explicit, VariationalKappaPhi())),
-            variational_coefficients(
-                Coefficient(Glossary::FreeEnergy, Scheme::Explicit, VariationalKappaPhi()))})},
+       cahn_hilliard({variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Explicit,
+                                                           VariationalKappaPhi())),
+                      variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Explicit,
+                                                           VariationalKappaPhi()))})},
       // Two concentrations (c0, c1, mu0, mu1): energy of the two concentrations with a cross
       // gradient term, mobilities of mu0 and mu1 depending on c0 and c1
       {"CahnHilliard variational, 2 concentrations, cross gradient term and M(c0, c1)", 4,
-       maker<CahnHilliardNLFormIntegrator>(
+       cahn_hilliard(
            {variational_coefficients(
                 Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalTwoPhases())),
             variational_coefficients(
@@ -293,85 +314,85 @@ std::vector<Case> all_cases() {
                 Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalTwoPhases()),
                 Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityCross()))})},
       {"Fick", 1,
-       maker<FickNLFormIntegrator>(
+       maker<physics::FickIntegrator>(
            {Coefficients(Coefficient(Glossary::Diffusivity, Scheme::Implicit, H(2.)))})},
       // D = H(u_b) of one variable on each block: each block uses its own unknown
       {"Fick, 2 blocks, D = H(u_b) per block", 2,
-       maker<FickNLFormIntegrator>(
+       maker<physics::FickIntegrator>(
            {Coefficients(Coefficient(Glossary::Diffusivity, Scheme::Implicit, H(2.))),
             Coefficients(Coefficient(Glossary::Diffusivity, Scheme::Implicit, H(2.)))})},
       {"Fourier", 1,
-       maker<FourierNLFormIntegrator>(
+       maker<physics::FourierIntegrator>(
            {Coefficients(Coefficient(Glossary::Conductivity, Scheme::Implicit, H(3.)))})},
       // Time-derivative integrators: the unknown is k = du/dt, implicit coefficients
       // are evaluated at the end of the step u = u_old + dt k (Jacobian: d/dk = dt d/du)
       {"HeatTimeDerivative, explicit Cp(T)", 1,
-       maker<HeatTimeNLFormIntegrator>(
+       maker<physics::HeatTimeIntegrator>(
            {Coefficients(Coefficient(Glossary::Concentration, 2.),
                          Coefficient(Glossary::Cp, Scheme::Explicit, W(5.)))})},
       {"HeatTimeDerivative, implicit rho(T) and Cp(T)", 1,
-       maker<HeatTimeNLFormIntegrator>(
+       maker<physics::HeatTimeIntegrator>(
            {Coefficients(Coefficient(Glossary::Concentration, Scheme::Implicit, H(2.)),
                          Coefficient(Glossary::Cp, Scheme::Implicit, W(5.)))})},
       {"TimeDerivative, 2 blocks, implicit A(u_b) and B(u_b)", 2,
-       maker<TimeNLFormIntegrator>(
+       maker<physics::TimeDerivativeIntegrator>(
            {Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(2.)),
                          Coefficient(Glossary::ExplicitTime_B, Scheme::Implicit, W(5.))),
             Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(3.)),
                          Coefficient(Glossary::ExplicitTime_B, 2.))})},
       // Relaxation time: function of phi, anisotropic tau(n) depending on the gradient (PFHub 3)
       {"RelaxationTimeDerivative, implicit tau(phi)", 1,
-       maker<RelaxationTimeNLFormIntegrator>(
+       relaxation_time(
            {Coefficients(Coefficient(Glossary::RelaxationTime, Scheme::Implicit, H(2.)))})},
       {"RelaxationTimeDerivative, implicit variational tau(phi, grad phi)", 1,
-       maker<RelaxationTimeNLFormIntegrator>({Coefficients(
+       relaxation_time({Coefficients(
            Coefficient(Glossary::RelaxationTime, Scheme::Implicit, VariationalTau()))})},
       {"RelaxationTimeDerivative, explicit variational tau(phi, grad phi)", 1,
-       maker<RelaxationTimeNLFormIntegrator>({Coefficients(
+       relaxation_time({Coefficients(
            Coefficient(Glossary::RelaxationTime, Scheme::Explicit, VariationalTau()))})},
       {"SplitTimeDerivative, implicit A(phi)", 2,
-       maker<TimeCHNLFormIntegrator>(
+       maker<physics::SplitTimeDerivativeIntegrator>(
            {none, Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(2.)))})},
       {"SourceTerm", 1,
-       maker<SourceTermNLFormIntegrator>(
+       maker<physics::SourceTermIntegrator>(
            {Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, W(4.)))})},
       {"SourceTerm, 2 blocks, H(u_b) per block", 2,
-       maker<SourceTermNLFormIntegrator>(
+       maker<physics::SourceTermIntegrator>(
            {Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, H(4.))),
             Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, H(4.)))})},
       {"SplitAllenCahn", 2,
-       maker<BlockAllenCahnNLFormIntegrator>(
+       maker<physics::SplitAllenCahnIntegrator>(
            {phase_field_coefficients(), phase_field_coefficients()})},
       // Linear elasticity: one block per displacement component, lambda and mu
       // depending on nothing (constant) and the Jacobian couples the two blocks
       {"LinearElasticity", 2,
-       maker<LinearElasticityNLFormIntegrator>({elasticity_coefficients(),
-                                                elasticity_coefficients()})},
+       maker<physics::LinearElasticityIntegrator>(
+           {elasticity_coefficients(), elasticity_coefficients()})},
       // Boundary integrators, on the right side
       {"Robin (a(u), b constant)", 1,
-       bdr_maker<RobinNLFormIntegrator>(
+       bdr_maker<physics::RobinIntegrator>(
            {Coefficients(
                on_boundary(Coefficient(Glossary::Robin_a, Scheme::Implicit, H(2.)), kRight),
                on_boundary(Coefficient(Glossary::Robin_b, 3.), kRight))},
            0, kRight),
        kRight},
       {"Neumann (constant flux)", 1,
-       bdr_maker<NeumannNLFormIntegrator>(
+       bdr_maker<physics::NeumannIntegrator>(
            {Coefficients(on_boundary(Coefficient(Glossary::Neumann, 2.), kRight))}, 0, kRight),
        kRight},
       // Advection with a constant velocity v = (1, 0.5)
-      {"Advection", 1, maker<AdvectionNLFormIntegrator>({velocity(1., 0.5)})},
-      {"SplitAdvection", 2, maker<SplitAdvectionNLFormIntegrator>({velocity(1., 0.5), none})},
+      {"Advection", 1, maker<physics::AdvectionIntegrator>({velocity(1., 0.5)})},
+      {"SplitAdvection", 2, maker<physics::SplitAdvectionIntegrator>({velocity(1., 0.5), none})},
       {"AdvectionBoundary, outflow (v.n > 0)", 1,
-       bdr_maker<AdvectionBoundaryNLFormIntegrator>({velocity_with_inflow(1., 0.5, 3., kRight)}, 0,
-                                                    kRight),
+       bdr_maker<physics::AdvectionBoundaryIntegrator>({velocity_with_inflow(1., 0.5, 3., kRight)},
+                                                       0, kRight),
        kRight},
       {"AdvectionBoundary, inflow (v.n < 0)", 1,
-       bdr_maker<AdvectionBoundaryNLFormIntegrator>({velocity_with_inflow(1., 0.5, 3., kLeft)}, 0,
-                                                    kLeft),
+       bdr_maker<physics::AdvectionBoundaryIntegrator>({velocity_with_inflow(1., 0.5, 3., kLeft)},
+                                                       0, kLeft),
        kLeft},
       {"AdvectionBoundaryCH, outflow", 2,
-       bdr_maker<AdvectionBoundaryCHNLFormIntegrator>(
+       bdr_maker<physics::AdvectionBoundaryCHIntegrator>(
            {velocity_with_inflow(1., 0.5, 3., kRight), none}, 0, kRight),
        kRight},
   };
@@ -448,8 +469,7 @@ double global_sum(const mfem::Vector& v) {
   return global;
 }
 
-TEST_CASE_METHOD(sloth_unit::UnitSquare, "NeumannNLFormIntegrator: residual = - integral of g",
-                 "[Integrators]") {
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Neumann: residual = - integral of g", "[Integrators]") {
   // The shape functions sum to 1: sum_i F_i = - int_right g = - g (length 1)
   const double g = 2.;
   Context ctx;
@@ -461,7 +481,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "NeumannNLFormIntegrator: residual = - 
   marker = 0;
   marker[kRight] = 1;
   form.AddBoundaryIntegrator(
-      bdr_maker<NeumannNLFormIntegrator>(
+      bdr_maker<physics::NeumannIntegrator>(
           {Coefficients(on_boundary(Coefficient(Glossary::Neumann, g), kRight))}, 0, kRight)(ctx),
       marker);
 
@@ -473,7 +493,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "NeumannNLFormIntegrator: residual = - 
 
 // Residual (a(u) u - b(u)), Jacobian a + a'(u) u - b'(u), with a and b
 // depending on the unknown.
-TEST_CASE_METHOD(sloth_unit::UnitSquare, "RobinNLFormIntegrator: Jacobian with b(u)",
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Robin: Jacobian with b(u)",
                  "[Integrators][derivatives]") {
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
@@ -484,7 +504,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "RobinNLFormIntegrator: Jacobian with b
   marker = 0;
   marker[kRight] = 1;
   form.AddBoundaryIntegrator(
-      bdr_maker<RobinNLFormIntegrator>(
+      bdr_maker<physics::RobinIntegrator>(
           {Coefficients(
               on_boundary(Coefficient(Glossary::Robin_a, 1.), kRight),
               on_boundary(Coefficient(Glossary::Robin_b, Scheme::Implicit, W(3.)), kRight))},
@@ -573,19 +593,17 @@ Coefficients melting_coefficients(Coefficient mobility) {
 }
 }  // namespace
 
-TEST_CASE_METHOD(SlothSquare, "MeltingConstantNLFormIntegrator: Jacobian",
-                 "[Integrators][derivatives]") {
+TEST_CASE_METHOD(SlothSquare, "MeltingConstant: Jacobian", "[Integrators][derivatives]") {
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
   ctx.params = Parameters(Parameter("melting_factor", 2.));
   auto form =
-      one_block_form(fes(), maker<MeltingConstantNLFormIntegrator>(
+      one_block_form(fes(), maker<physics::MeltingConstantIntegrator>(
                                 {melting_coefficients(Coefficient(Glossary::Mobility, 3.))})(ctx));
   check_gradient(*form, random_point());
 }
 
-TEST_CASE_METHOD(SlothSquare, "MeltingTemperatureNLFormIntegrator: Jacobian",
-                 "[Integrators][derivatives]") {
+TEST_CASE_METHOD(SlothSquare, "MeltingTemperature: Jacobian", "[Integrators][derivatives]") {
   // T = 1000 + 200 x: melting (T > 1100) on half of the domain
   auto temperature =
       aux_variable("T", "T", Glossary::Temperature,
@@ -597,13 +615,12 @@ TEST_CASE_METHOD(SlothSquare, "MeltingTemperatureNLFormIntegrator: Jacobian",
   ctx.params =
       Parameters(Parameter("melting_temperature", 1100.), Parameter("melting_enthalpy", 5.));
   auto form =
-      one_block_form(fes(), maker<MeltingTemperatureNLFormIntegrator>(
+      one_block_form(fes(), maker<physics::MeltingTemperatureIntegrator>(
                                 {melting_coefficients(Coefficient(Glossary::Mobility, 3.))})(ctx));
   check_gradient(*form, random_point());
 }
 
-TEST_CASE_METHOD(SlothSquare, "LatentHeatNLFormIntegrator: residual and Jacobian",
-                 "[Integrators][derivatives]") {
+TEST_CASE_METHOD(SlothSquare, "LatentHeat: residual and Jacobian", "[Integrators][derivatives]") {
   // phi - phi_old = c everywhere: residual = - ((c / dt)^2 / M) psi
   const double c = 0.3, dt = 0.1, M = 2.;
   auto phi = aux_variable("phi", "phi", Glossary::PhaseField,
@@ -613,8 +630,8 @@ TEST_CASE_METHOD(SlothSquare, "LatentHeatNLFormIntegrator: residual and Jacobian
   ctx.u_old.push_back(project(phi_old));
   ctx.auxvars = {&phi};
   ctx.aux_old = {project([c](const mfem::Vector& p) { return 0.4 + 0.1 * p[0] - c; })};
-  auto form = one_block_form(fes(), maker<LatentHeatNLFormIntegrator>(
-                                        {Coefficients(Coefficient(Glossary::Mobility, M))})(ctx));
+  auto form =
+      one_block_form(fes(), latent_heat({Coefficients(Coefficient(Glossary::Mobility, M))})(ctx));
 
   const mfem::Vector x = random_point();
   SECTION("residual: sum = - (c / dt)^2 / M over the unit square") {
@@ -629,8 +646,7 @@ TEST_CASE_METHOD(SlothSquare, "LatentHeatNLFormIntegrator: residual and Jacobian
 
 // Linear form (LatentHeat coefficient L): residual = - L dphi/dt psi = - L (c / dt) psi,
 // Jacobian - L'(u) dphi/dt psi_j psi for L depending on the unknown.
-TEST_CASE_METHOD(SlothSquare, "LatentHeatNLFormIntegrator: linear form L dphi/dt",
-                 "[Integrators][derivatives]") {
+TEST_CASE_METHOD(SlothSquare, "LatentHeat: linear form L dphi/dt", "[Integrators][derivatives]") {
   const double c = 0.3, dt = 0.1, L = 0.5;
   auto phi = aux_variable("phi", "phi", Glossary::PhaseField,
                           [](const mfem::Vector& p, double) { return 0.4 + 0.1 * p[0]; });
@@ -641,29 +657,28 @@ TEST_CASE_METHOD(SlothSquare, "LatentHeatNLFormIntegrator: linear form L dphi/dt
   ctx.aux_old = {project([c](const mfem::Vector& p) { return 0.4 + 0.1 * p[0] - c; })};
   const mfem::Vector x = random_point();
   SECTION("constant L: sum of the residual = - L c / dt over the unit square") {
-    auto form = one_block_form(fes(), maker<LatentHeatNLFormIntegrator>({Coefficients(
-                                          Coefficient(Glossary::LatentHeat, L))})(ctx));
+    auto form = one_block_form(
+        fes(), latent_heat({Coefficients(Coefficient(Glossary::LatentHeat, L))})(ctx));
     mfem::Vector y(x.Size());
     form->Mult(x, y);
     CHECK_THAT(global_sum(y), Catch::Matchers::WithinRel(-L * c / dt, 1.e-10));
     check_gradient(*form, x);
   }
   SECTION("implicit L(u): Jacobian with the derivative of L") {
-    auto form = one_block_form(
-        fes(), maker<LatentHeatNLFormIntegrator>({Coefficients(
-                   Coefficient(Glossary::LatentHeat, Scheme::Implicit, MobilityPhi()))})(ctx));
+    auto form =
+        one_block_form(fes(), latent_heat({Coefficients(Coefficient(
+                                  Glossary::LatentHeat, Scheme::Implicit, MobilityPhi()))})(ctx));
     check_gradient(*form, x);
   }
 }
 
 // Residual M(u) alpha h'(phi), Jacobian M alpha h''(phi) + M'(u) alpha h'(phi).
 // The second term comes from the mobility depending on u.
-TEST_CASE_METHOD(SlothSquare, "MeltingConstantNLFormIntegrator: Jacobian with M(u)",
-                 "[Integrators][derivatives]") {
+TEST_CASE_METHOD(SlothSquare, "MeltingConstant: Jacobian with M(u)", "[Integrators][derivatives]") {
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
   auto form = one_block_form(
-      fes(), maker<MeltingConstantNLFormIntegrator>({melting_coefficients(
+      fes(), maker<physics::MeltingConstantIntegrator>({melting_coefficients(
                  Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))})(ctx));
   check_gradient(*form, random_point());
 }
@@ -688,12 +703,12 @@ struct MassFluxSetup : SlothSquare {
     ctx.auxvars = {&mu, &mob};
     ctx.aux_old = {mu.getVariables()[0].get_gf(), mob.getVariables()[0].get_gf()};
     return one_block_form(
-        fes(), maker<MassDiffusionFluxNLFormIntegrator>({Coefficients(diffusivity)})(ctx));
+        fes(), maker<physics::MassDiffusionFluxIntegrator>({Coefficients(diffusivity)})(ctx));
   }
 };
 }  // namespace
 
-TEST_CASE_METHOD(MassFluxSetup, "MassDiffusionFluxNLFormIntegrator: residual and Jacobian",
+TEST_CASE_METHOD(MassFluxSetup, "MassDiffusionFlux: residual and Jacobian",
                  "[Integrators][derivatives]") {
   Context ctx;
   auto f = form(Coefficient(Glossary::Diffusivity, 1.), ctx);
@@ -710,23 +725,22 @@ TEST_CASE_METHOD(MassFluxSetup, "MassDiffusionFluxNLFormIntegrator: residual and
   }
 }
 
-TEST_CASE_METHOD(SlothSquare, "MassDiffusionFluxNLFormIntegrator: invalid data",
-                 "[Integrators][errors]") {
+TEST_CASE_METHOD(SlothSquare, "MassDiffusionFlux: invalid data", "[Integrators][errors]") {
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
   SECTION("no chemical potential") {
-    SLOTH_CHECK_MFEM_ERROR_WITH(maker<MassDiffusionFluxNLFormIntegrator>(
+    SLOTH_CHECK_MFEM_ERROR_WITH(maker<physics::MassDiffusionFluxIntegrator>(
                                     {Coefficients(Coefficient(Glossary::Diffusivity, 1.))})(ctx),
-                                "Neither chemical potentials");
+                                "[qualifier, \"MU\"] are missing");
   }
   SECTION("chemical potential without element") {
     auto mu = aux_variable("mu", std::vector<std::string>{"mu"}, Glossary::ChemicalPotential,
                            [](const mfem::Vector&, double) { return 0.; });
     ctx.auxvars = {&mu};
     ctx.aux_old = {mu.getVariables()[0].get_gf()};
-    SLOTH_CHECK_MFEM_ERROR_WITH(maker<MassDiffusionFluxNLFormIntegrator>(
+    SLOTH_CHECK_MFEM_ERROR_WITH(maker<physics::MassDiffusionFluxIntegrator>(
                                     {Coefficients(Coefficient(Glossary::Diffusivity, 1.))})(ctx),
-                                "Expected [element, 'mu']");
+                                "[qualifier, \"MU\"] are missing");
   }
 }
 
@@ -735,8 +749,7 @@ TEST_CASE_METHOD(SlothSquare, "MassDiffusionFluxNLFormIntegrator: invalid data",
 //     M grad(dmu / T) = M (grad dmu / T - dmu grad T / T^2)
 //   ScaleCoefficientsByTemperature: (M / (R T)) grad mu
 // Moments (F, x) at u = u_old (no stabilisation), fields exact in Q1.
-TEST_CASE_METHOD(SlothSquare, "MassDiffusionFluxNLFormIntegrator: scaling by the temperature",
-                 "[Integrators]") {
+TEST_CASE_METHOD(SlothSquare, "MassDiffusionFlux: scaling by the temperature", "[Integrators]") {
   using Field = std::function<double(const mfem::Vector&, double)>;
   auto make = [this](const std::string& name, const std::vector<std::string>& infos,
                      GlossaryQuantity qty, Field f) { return aux_variable(name, infos, qty, f); };
@@ -764,7 +777,7 @@ TEST_CASE_METHOD(SlothSquare, "MassDiffusionFluxNLFormIntegrator: scaling by the
     for (auto* v : aux) ctx.aux_old.push_back(v->getVariables()[0].get_gf());
     ctx.params = params;
     auto f =
-        one_block_form(fes(), maker<MassDiffusionFluxNLFormIntegrator>(
+        one_block_form(fes(), maker<physics::MassDiffusionFluxIntegrator>(
                                   {Coefficients(Coefficient(Glossary::Diffusivity, 1.))})(ctx));
     mfem::Vector u_old, y(fes()->GetTrueVSize()), X;
     ctx.u_old[0].GetTrueDofs(u_old);
@@ -795,7 +808,7 @@ TEST_CASE_METHOD(SlothSquare, "MassDiffusionFluxNLFormIntegrator: scaling by the
 
 // Stabilisation coefficient depending on u (not the usual case, D is generally
 // constant): Jacobian D grad psi_j . grad psi_i + D'(u) psi_j grad(u - u_old) . grad psi_i
-TEST_CASE_METHOD(MassFluxSetup, "MassDiffusionFluxNLFormIntegrator: Jacobian with D(u)",
+TEST_CASE_METHOD(MassFluxSetup, "MassDiffusionFlux: Jacobian with D(u)",
                  "[Integrators][derivatives]") {
   Context ctx;
   auto f = form(Coefficient(Glossary::Diffusivity, Scheme::Implicit, H(3.)), ctx);
@@ -816,8 +829,7 @@ double moment_x(const SlothSquare& sq, const mfem::Vector& F) {
 }
 }  // namespace
 
-TEST_CASE_METHOD(SlothSquare,
-                 "AdvectionNLFormIntegrator: divergence form with a non-solenoidal velocity",
+TEST_CASE_METHOD(SlothSquare, "Advection: divergence form with a non-solenoidal velocity",
                  "[Integrators]") {
   // v = (b, 0) with the auxiliary field b = x (exact in Q1): v = (x, 0), div v = 1.
   // With u = 1: div(v u) = 1, so (div(v u), x) = int x = 1/2 over the unit square.
@@ -837,7 +849,7 @@ TEST_CASE_METHOD(SlothSquare,
   mfem::Array<mfem::ParFiniteElementSpace*> spaces(1);
   spaces[0] = fes();
   mfem::ParBlockNonlinearForm form(spaces);
-  form.AddDomainIntegrator(maker<AdvectionNLFormIntegrator>({v(-1)})(ctx));
+  form.AddDomainIntegrator(maker<physics::AdvectionIntegrator>({v(-1)})(ctx));
 
   mfem::Vector u(fes()->GetTrueVSize()), F(fes()->GetTrueVSize());
   u = 1.;
@@ -852,14 +864,13 @@ TEST_CASE_METHOD(SlothSquare,
     marker = 0;
     marker[kRight] = 1;
     form.AddBoundaryIntegrator(
-        bdr_maker<AdvectionBoundaryNLFormIntegrator>({v(kRight)}, 0, kRight)(ctx), marker);
+        bdr_maker<physics::AdvectionBoundaryIntegrator>({v(kRight)}, 0, kRight)(ctx), marker);
     form.Mult(u, F);
     CHECK_THAT(moment_x(*this, F), Catch::Matchers::WithinAbs(0.5, 1.e-10));
   }
 }
 
-TEST_CASE_METHOD(SlothSquare, "AdvectionNLFormIntegrator: gradient velocity v = alpha grad(a)",
-                 "[Integrators]") {
+TEST_CASE_METHOD(SlothSquare, "Advection: gradient velocity v = alpha grad(a)", "[Integrators]") {
   // a = x^2 / 2: in Q1, grad(a_h) is constant per element (mean slope), and
   // - (grad(a_h), grad x) = - int d(a_h)/dx = -(a(1) - a(0)) = -1/2 exactly (u = 1)
   auto a = aux_variable("a", "a", Glossary::Default,
@@ -870,7 +881,7 @@ TEST_CASE_METHOD(SlothSquare, "AdvectionNLFormIntegrator: gradient velocity v = 
   ctx.aux_old = {a.getVariables()[0].get_gf()};
   ctx.params = Parameters(Parameter("velocity_gradient", std::string("a")));
   auto form =
-      one_block_form(fes(), maker<AdvectionNLFormIntegrator>(
+      one_block_form(fes(), maker<physics::AdvectionIntegrator>(
                                 {Coefficients(Coefficient(Glossary::VelocityPrefactor, 1.))})(ctx));
   mfem::Vector u(fes()->GetTrueVSize()), F(fes()->GetTrueVSize());
   u = 1.;
@@ -878,7 +889,7 @@ TEST_CASE_METHOD(SlothSquare, "AdvectionNLFormIntegrator: gradient velocity v = 
   CHECK_THAT(moment_x(*this, F), Catch::Matchers::WithinAbs(-0.5, 1.e-10));
 }
 
-TEST_CASE_METHOD(SlothSquare, "AdvectionBoundaryNLFormIntegrator: inflow value", "[Integrators]") {
+TEST_CASE_METHOD(SlothSquare, "AdvectionBoundary: inflow value", "[Integrators]") {
   // v = (1, 0), inflow g = 3 on x = 0 (v.n = -1): residual (g v.n, psi), sum = -3
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
@@ -888,7 +899,7 @@ TEST_CASE_METHOD(SlothSquare, "AdvectionBoundaryNLFormIntegrator: inflow value",
   mfem::Array<int> marker(spatial->get_mesh()->bdr_attributes.Max());
   marker = 0;
   marker[kLeft] = 1;
-  form.AddBoundaryIntegrator(bdr_maker<AdvectionBoundaryNLFormIntegrator>(
+  form.AddBoundaryIntegrator(bdr_maker<physics::AdvectionBoundaryIntegrator>(
                                  {velocity_with_inflow(1., 0., 3., kLeft)}, 0, kLeft)(ctx),
                              marker);
   mfem::Vector u = random_point(), F(u.Size());
@@ -900,23 +911,23 @@ TEST_CASE_METHOD(SlothSquare, "Advection integrators: invalid data", "[Integrato
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
   SECTION("no velocity") {
-    SLOTH_CHECK_MFEM_ERROR_WITH(maker<AdvectionNLFormIntegrator>({Coefficients()})(ctx),
+    SLOTH_CHECK_MFEM_ERROR_WITH(maker<physics::AdvectionIntegrator>({Coefficients()})(ctx),
                                 "no advected variable");
   }
   SECTION("only one velocity component in 2D") {
-    SLOTH_CHECK_MFEM_ERROR_WITH(maker<AdvectionNLFormIntegrator>(
+    SLOTH_CHECK_MFEM_ERROR_WITH(maker<physics::AdvectionIntegrator>(
                                     {Coefficients(Coefficient(Glossary::Velocity_X, 1.))})(ctx),
                                 "only some of the velocity components");
   }
   SECTION("velocity prefactor without velocity_gradient") {
-    SLOTH_CHECK_MFEM_ERROR_WITH(maker<AdvectionNLFormIntegrator>({Coefficients(
+    SLOTH_CHECK_MFEM_ERROR_WITH(maker<physics::AdvectionIntegrator>({Coefficients(
                                     Coefficient(Glossary::VelocityPrefactor, 1.))})(ctx),
                                 "velocity_gradient");
   }
   SECTION("boundary without inflow coefficient") {
     SLOTH_CHECK_MFEM_ERROR_WITH(
-        bdr_maker<AdvectionBoundaryNLFormIntegrator>({velocity(1., 0.)}, 0, kLeft)(ctx),
-        "Inflow coefficient not found");
+        bdr_maker<physics::AdvectionBoundaryIntegrator>({velocity(1., 0.)}, 0, kLeft)(ctx),
+        "on the boundary 3 is missing");
   }
 }
 
@@ -982,19 +993,16 @@ double c07(const mfem::Vector&) { return 0.7; }
 double x_of(const mfem::Vector& p) { return p[0]; }
 }  // namespace
 
-TEST_CASE_METHOD(sloth_unit::UnitSquare, "AllenCahnNLFormIntegrator: residual",
-                 "[Integrators][residual]") {
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "AllenCahn: residual", "[Integrators][residual]") {
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
 
   SECTION("u = 0.3: (R, 1) = M W'(0.3)") {
-    const BlockResidual r(*this, maker<AllenCahnNLFormIntegrator>({pf_coefficients(kOmega)})(ctx),
-                          {c03});
+    const BlockResidual r(*this, allen_cahn({pf_coefficients(kOmega)})(ctx), {c03});
     CHECK_THAT(r.sum(0), Catch::Matchers::WithinRel(kM * dW(0.3), 1.e-12));
   }
   SECTION("u = x, no double well: (R, x) = M lambda (grad x, grad x) = M lambda") {
-    const BlockResidual r(*this, maker<AllenCahnNLFormIntegrator>({pf_coefficients(0.)})(ctx),
-                          {x_of});
+    const BlockResidual r(*this, allen_cahn({pf_coefficients(0.)})(ctx), {x_of});
     CHECK_THAT(r.moment_x(*this, 0), Catch::Matchers::WithinRel(kM * kLambda, 1.e-12));
   }
 }
@@ -1028,7 +1036,7 @@ void check_same(const mfem::Vector& a, const mfem::Vector& b, const double tol) 
 }  // namespace
 
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "AllenCahnNLFormIntegrator, variational free energy: same residual and Jacobian "
+                 "AllenCahn, variational free energy: same residual and Jacobian "
                  "as AllenCahn",
                  "[Integrators][variational]") {
   Context ctx;
@@ -1039,12 +1047,12 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   x += 0.2;
   v.Randomize(11);
 
-  const auto [F, Jv] = residual_and_jacobian(
-      *this, maker<AllenCahnNLFormIntegrator>({pf_coefficients(kOmega)})(ctx), x, v);
+  const auto [F, Jv] =
+      residual_and_jacobian(*this, allen_cahn({pf_coefficients(kOmega)})(ctx), x, v);
   // VariationalDoubleWell: kappa = lambda = 0.15, omega = 120
   const auto [F_var, Jv_var] = residual_and_jacobian(
       *this,
-      maker<AllenCahnNLFormIntegrator>({variational_coefficients(
+      allen_cahn({variational_coefficients(
           Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell()),
           Coefficient(Glossary::Mobility, kM))})(ctx),
       x, v);
@@ -1057,7 +1065,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
 // same Jacobian, to the bit (isotropic gradient term: same operations as the classic form, W
 // evaluated by the same structure).
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "AllenCahnNLFormIntegrator, variational free energy: sum of an implicit gradient "
+                 "AllenCahn, variational free energy: sum of an implicit gradient "
                  "term and an explicit double well, same residual and Jacobian as AllenCahn",
                  "[Integrators][variational]") {
   Context ctx;
@@ -1072,31 +1080,30 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
       Coefficient(Glossary::FreeEnergy, Scheme::Explicit, W(kOmega)),
       Coefficient(Glossary::Capillary, kLambda), Coefficient(Glossary::Mobility, kM),
       Coefficient(Glossary::GradEnergy, Scheme::Implicit, GradientEnergy(kLambda)));
-  const auto [F, Jv] =
-      residual_and_jacobian(*this, maker<AllenCahnNLFormIntegrator>({ac_coefficients})(ctx), x, v);
+  const auto [F, Jv] = residual_and_jacobian(*this, allen_cahn({ac_coefficients})(ctx), x, v);
   // VariationalGradientOnly: kappa = lambda = 0.15
   VariationalGradientOnly gradient_term;
   W double_well(kOmega);
   const auto [F_var, Jv_var] = residual_and_jacobian(
       *this,
-      maker<AllenCahnNLFormIntegrator>({variational_coefficients(
-          Coefficient(Glossary::FreeEnergy, Scheme::SemiImplicit,
-                      SumCoefficient({{&gradient_term, Scheme::Implicit},
-                                      {&double_well, Scheme::Explicit}})),
-          Coefficient(Glossary::Mobility, kM))})(ctx),
+      allen_cahn(
+          {variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::SemiImplicit,
+                                                SumCoefficient({{&gradient_term, Scheme::Implicit},
+                                                                {&double_well, Scheme::Explicit}})),
+                                    Coefficient(Glossary::Mobility, kM))})(ctx),
       x, v);
   check_same(F, F_var, 0.);
   check_same(Jv, Jv_var, 0.);
 
   SECTION("implicit double well: same residual and Jacobian to the bit") {
-    const auto [F_impl, Jv_impl] = residual_and_jacobian(
-        *this, maker<AllenCahnNLFormIntegrator>({pf_coefficients(kOmega)})(ctx), x, v);
+    const auto [F_impl, Jv_impl] =
+        residual_and_jacobian(*this, allen_cahn({pf_coefficients(kOmega)})(ctx), x, v);
     const auto [F_sum, Jv_sum] = residual_and_jacobian(
         *this,
-        maker<AllenCahnNLFormIntegrator>({variational_coefficients(
-            Coefficient(Glossary::FreeEnergy, Scheme::Implicit,
-                        SumCoefficient({&gradient_term, &double_well})),
-            Coefficient(Glossary::Mobility, kM))})(ctx),
+        allen_cahn(
+            {variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit,
+                                                  SumCoefficient({&gradient_term, &double_well})),
+                                      Coefficient(Glossary::Mobility, kM))})(ctx),
         x, v);
     check_same(F_impl, F_sum, 0.);
     check_same(Jv_impl, Jv_sum, 0.);
@@ -1119,10 +1126,10 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   };
   // nb_blocks > 1: Cahn-Hilliard layout, the free energy is a function of block 0 only
   auto energies = [&](const Coefficients& coefficients, const int nb_blocks = 1) {
-    SystemEnergyNLFormIntegrator<VARS2D> integ(
-        Geometry::Cartesian, std::vector<mfem::ParGridFunction>(nb_blocks, u),
-        Parameters(std::vector<Parameter>{}), {},
-        std::vector<Coefficients>(nb_blocks, coefficients));
+    SystemEnergyNLFormIntegrator<VARS2D> integ(Geometry::Cartesian,
+                                               std::vector<mfem::ParGridFunction>(nb_blocks, u),
+                                               Parameters(std::vector<Parameter>{}), {},
+                                               std::vector<Coefficients>(nb_blocks, coefficients));
     REQUIRE(integ.prepare_system_energies());
     Energies result;
     result.with_interface = integ.has_interface_energy();
@@ -1153,25 +1160,25 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   REQUIRE(classic.with_interface);
   REQUIRE(classic.interface > 0.);
   check_same_energies(
-      classic, energies(Coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Explicit, W(kOmega)),
-                                     Coefficient(Glossary::GradEnergy, Scheme::Implicit,
-                                                 GradientEnergy(kLambda)))));
-  check_same_energies(classic, energies(Coefficients(Coefficient(Glossary::FreeEnergy,
-                                                                 Scheme::Implicit,
-                                                                 VariationalDoubleWell()))));
+      classic, energies(Coefficients(
+                   Coefficient(Glossary::FreeEnergy, Scheme::Explicit, W(kOmega)),
+                   Coefficient(Glossary::GradEnergy, Scheme::Implicit, GradientEnergy(kLambda)))));
+  check_same_energies(
+      classic, energies(Coefficients(
+                   Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell()))));
   VariationalGradientOnly gradient_term;
   W double_well(kOmega);
-  check_same_energies(classic,
-                      energies(Coefficients(Coefficient(
-                          Glossary::FreeEnergy, Scheme::SemiImplicit,
-                          SumCoefficient({{&gradient_term, Scheme::Implicit},
-                                          {&double_well, Scheme::Explicit}})))));
+  check_same_energies(
+      classic,
+      energies(Coefficients(Coefficient(Glossary::FreeEnergy, Scheme::SemiImplicit,
+                                        SumCoefficient({{&gradient_term, Scheme::Implicit},
+                                                        {&double_well, Scheme::Explicit}})))));
 
   SECTION("variational free energy of the concentration only, with the potential (2 blocks)") {
-    check_same_energies(classic, energies(Coefficients(Coefficient(Glossary::FreeEnergy,
-                                                                   Scheme::Implicit,
-                                                                   VariationalDoubleWell())),
-                                          2));
+    check_same_energies(classic,
+                        energies(Coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit,
+                                                          VariationalDoubleWell())),
+                                 2));
   }
 
   SECTION("no interface energy without GradientEnergy") {
@@ -1179,8 +1186,8 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
         energies(Coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit, W(kOmega))));
     CHECK_FALSE(bulk.with_interface);
     CHECK(bulk.interface == 0.);
-    CHECK_THAT(bulk.density, Catch::Matchers::WithinRel(classic.density - classic.interface / 2.,
-                                                        1.e-12));
+    CHECK_THAT(bulk.density,
+               Catch::Matchers::WithinRel(classic.density - classic.interface / 2., 1.e-12));
   }
 }
 
@@ -1189,7 +1196,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
 // energy W: same residual and Jacobian, to the bit with the sum (isotropic gradient term: same
 // operations as the classic form, W evaluated by the same structure).
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "CahnHilliardNLFormIntegrator, variational free energy: same residual and "
+                 "CahnHilliard, variational free energy: same residual and "
                  "Jacobian as the classic form",
                  "[Integrators][variational]") {
   Context ctx;
@@ -1210,13 +1217,13 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
     return std::make_pair(F, Jv);
   };
 
-  const auto [F, Jv] = residual_and_jacobian_2(maker<CahnHilliardNLFormIntegrator>(
-      {phase_field_coefficients(), phase_field_coefficients()})(ctx));
+  const auto [F, Jv] = residual_and_jacobian_2(
+      cahn_hilliard({phase_field_coefficients(), phase_field_coefficients()})(ctx));
   // VariationalDoubleWell: kappa = lambda = 0.15, omega = 120
   const Coefficients variational = variational_coefficients(
       Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell()));
-  const auto [F_var, Jv_var] = residual_and_jacobian_2(
-      maker<CahnHilliardNLFormIntegrator>({variational, variational})(ctx));
+  const auto [F_var, Jv_var] =
+      residual_and_jacobian_2(cahn_hilliard({variational, variational})(ctx));
   check_same(F, F_var, 1.e-12);
   check_same(Jv, Jv_var, 1.e-12);
 
@@ -1224,47 +1231,39 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   W double_well(kOmega);
   const Coefficients sum = variational_coefficients(Coefficient(
       Glossary::FreeEnergy, Scheme::Implicit, SumCoefficient({&gradient_term, &double_well})));
-  const auto [F_sum, Jv_sum] =
-      residual_and_jacobian_2(maker<CahnHilliardNLFormIntegrator>({sum, sum})(ctx));
+  const auto [F_sum, Jv_sum] = residual_and_jacobian_2(cahn_hilliard({sum, sum})(ctx));
   check_same(F, F_sum, 0.);
   check_same(Jv, Jv_sum, 0.);
 }
 
-TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "AllenCahnNLFormIntegrator, variational free energy: invalid data",
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "AllenCahn, variational free energy: invalid data",
                  "[Integrators][variational][errors]") {
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
   SECTION("classic free energy without capillary coefficient") {
-    SLOTH_CHECK_MFEM_ERROR_WITH(
-        maker<AllenCahnNLFormIntegrator>({variational_coefficients(
-            Coefficient(Glossary::FreeEnergy, Scheme::Implicit, W(kOmega)))})(ctx),
-        "does not match with the expected list");
+    SLOTH_CHECK_MFEM_ERROR_WITH(allen_cahn({variational_coefficients(Coefficient(
+                                    Glossary::FreeEnergy, Scheme::Implicit, W(kOmega)))})(ctx),
+                                "does not match with the expected list");
   }
   SECTION("variational free energy with a capillary coefficient") {
     SLOTH_CHECK_MFEM_ERROR_WITH(
-        maker<AllenCahnNLFormIntegrator>(
-            {Coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit,
-                                      VariationalDoubleWell()),
-                          Coefficient(Glossary::Capillary, kLambda),
-                          Coefficient(Glossary::Mobility, kM))})(ctx),
+        allen_cahn({Coefficients(
+            Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell()),
+            Coefficient(Glossary::Capillary, kLambda), Coefficient(Glossary::Mobility, kM))})(ctx),
         "Capillary coefficient must not be given");
   }
   SECTION("free energy of one variable for two blocks") {
     ctx.u_old.push_back(project(phi_old));
     const Coefficients coefs = variational_coefficients(
         Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell()));
-    SLOTH_CHECK_MFEM_ERROR_WITH(
-        BlockResidual(*this, maker<AllenCahnNLFormIntegrator>({coefs, coefs})(ctx),
-                      {c03, c07}),
-        "free energy of 1 variables for 2 blocks");
+    SLOTH_CHECK_MFEM_ERROR_WITH(BlockResidual(*this, allen_cahn({coefs, coefs})(ctx), {c03, c07}),
+                                "free energy of 1 variables for 2 blocks");
   }
 }
 
 // Coefficients of one variable (W, H) on each phase: block b is evaluated on phi_b.
 // phi0 = 0.3, phi1 = 0.7 (uniform): (R_b, 1) = H(phi_b) W'(phi_b).
-TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "AllenCahnNLFormIntegrator: coefficients of one variable on each phase",
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "AllenCahn: coefficients of one variable on each phase",
                  "[Integrators][residual]") {
   Context ctx;
   ctx.u_old = {project(phi_old), project(phi_old)};
@@ -1275,8 +1274,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
         Coefficient(Glossary::Mobility, Scheme::Implicit, H()),
         Coefficient(Glossary::GradEnergy, Scheme::Implicit, GradientEnergy(kLambda)));
   };
-  const BlockResidual r(*this, maker<AllenCahnNLFormIntegrator>({coefs(), coefs()})(ctx),
-                        {c03, c07});
+  const BlockResidual r(*this, allen_cahn({coefs(), coefs()})(ctx), {c03, c07});
   H h;
   const double h03 = h.eval_f(std::vector{0.3}, 1), h07 = h.eval_f(std::vector{0.7}, 1);
   REQUIRE(h03 != h07);
@@ -1286,15 +1284,14 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
 
 // Source H(u_b) of one variable on each block, u0 = 0.3 and u1 = 0.7 (uniform):
 // |(R_b, 1)| = H(u_b) over the unit square.
-TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "SourceTermNLFormIntegrator: source of one variable on each block",
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "SourceTerm: source of one variable on each block",
                  "[Integrators][residual]") {
   Context ctx;
   ctx.u_old = {project(phi_old), project(phi_old)};
   auto source = [] {
     return Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, H()));
   };
-  const BlockResidual r(*this, maker<SourceTermNLFormIntegrator>({source(), source()})(ctx),
+  const BlockResidual r(*this, maker<physics::SourceTermIntegrator>({source(), source()})(ctx),
                         {c03, c07});
   H h;
   CHECK_THAT(std::abs(r.sum(0)), Catch::Matchers::WithinRel(h.eval_f(std::vector{0.3}, 1), 1.e-12));
@@ -1305,14 +1302,13 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
 // u_old = 0.3, k = du/dt = 2, dt = 0.1: u = 0.5 and (R, 1) = rho Cp(0.5) k.
 double c2(const mfem::Vector&) { return 2.; }
 
-TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "HeatTimeNLFormIntegrator: implicit Cp evaluated at the end of the step",
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "HeatTime: implicit Cp evaluated at the end of the step",
                  "[Integrators][residual]") {
   Context ctx;
   ctx.dt = 0.1;
   ctx.u_old = {project(c03)};
   const BlockResidual r(*this,
-                        maker<HeatTimeNLFormIntegrator>(
+                        maker<physics::HeatTimeIntegrator>(
                             {Coefficients(Coefficient(Glossary::Concentration, 1.5),
                                           Coefficient(Glossary::Cp, Scheme::Implicit, H()))})(ctx),
                         {c2});
@@ -1321,30 +1317,24 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
              Catch::Matchers::WithinRel(1.5 * h.eval_f(std::vector{0.5}, 1) * 2., 1.e-12));
 }
 
-TEST_CASE_METHOD(sloth_unit::UnitSquare, "CahnHilliardNLFormIntegrator: residual",
-                 "[Integrators][residual]") {
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "CahnHilliard: residual", "[Integrators][residual]") {
   Context ctx;
   ctx.u_old = {project(phi_old), project(phi_old)};
 
   SECTION("phi = 0.3, mu = 0.7: (R_phi, 1) = mu - W'(phi), R_mu = 0") {
-    const BlockResidual r(*this,
-                          maker<CahnHilliardNLFormIntegrator>(
-                              {pf_coefficients(kOmega), pf_coefficients(kOmega)})(ctx),
-                          {c03, c07});
+    const BlockResidual r(
+        *this, cahn_hilliard({pf_coefficients(kOmega), pf_coefficients(kOmega)})(ctx), {c03, c07});
     CHECK_THAT(r.sum(0), Catch::Matchers::WithinRel(0.7 - dW(0.3), 1.e-12));
     CHECK(r.block(1).Normlinf() < 1.e-12);
   }
   SECTION("phi = x, mu = 0, no double well: (R_phi, x) = - lambda") {
-    const BlockResidual r(
-        *this, maker<CahnHilliardNLFormIntegrator>({pf_coefficients(0.), pf_coefficients(0.)})(ctx),
-        {x_of, [](const mfem::Vector&) { return 0.; }});
+    const BlockResidual r(*this, cahn_hilliard({pf_coefficients(0.), pf_coefficients(0.)})(ctx),
+                          {x_of, [](const mfem::Vector&) { return 0.; }});
     CHECK_THAT(r.moment_x(*this, 0), Catch::Matchers::WithinRel(-kLambda, 1.e-12));
   }
   SECTION("phi = 0.3, mu = x: (R_mu, x) = M (grad x, grad x) = M") {
-    const BlockResidual r(*this,
-                          maker<CahnHilliardNLFormIntegrator>(
-                              {pf_coefficients(kOmega), pf_coefficients(kOmega)})(ctx),
-                          {c03, x_of});
+    const BlockResidual r(
+        *this, cahn_hilliard({pf_coefficients(kOmega), pf_coefficients(kOmega)})(ctx), {c03, x_of});
     CHECK_THAT(r.moment_x(*this, 1), Catch::Matchers::WithinRel(kM, 1.e-12));
   }
 }
@@ -1387,12 +1377,11 @@ class OnePlusXPlusY final : public FunctionCoefficient {
 };
 }  // namespace
 
-TEST_CASE_METHOD(sloth_unit::UnitSquare, "SourceTermNLFormIntegrator: source of the coordinates",
-                 "[Integrators]") {
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "SourceTerm: source of the coordinates", "[Integrators]") {
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
   auto form = one_block_form(
-      fes.get(), maker<SourceTermNLFormIntegrator>({Coefficients(
+      fes.get(), maker<physics::SourceTermIntegrator>({Coefficients(
                      Coefficient(Glossary::SourceTerm, Scheme::Implicit, OnePlusXPlusY()))})(ctx));
   mfem::Vector x(fes->GetTrueVSize()), y(fes->GetTrueVSize());
   x = 0.5;
@@ -1404,8 +1393,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "SourceTermNLFormIntegrator: source of 
 // Phases on different finite element spaces: not supported, all the phases of a
 // multiphase Allen-Cahn problem share the same finite element space.
 // -----------------------------------------------------------------------------
-TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "AllenCahnNLFormIntegrator: phases on different finite element spaces",
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "AllenCahn: phases on different finite element spaces",
                  "[Integrators][errors]") {
   mfem::H1_FECollection fec2(2, 2);
   mfem::ParFiniteElementSpace fes2(pmesh.get(), &fec2);
@@ -1420,9 +1408,8 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
     ctx.u_old.push_back(old);
   }
   mfem::ParBlockNonlinearForm form(spaces);
-  form.AddDomainIntegrator(
-      maker<AllenCahnNLFormIntegrator>({two_phase_mobility_coefficients<MobilityCross>(),
-                                        two_phase_mobility_coefficients<MobilityCross>()})(ctx));
+  form.AddDomainIntegrator(allen_cahn({two_phase_mobility_coefficients<MobilityCross>(),
+                                       two_phase_mobility_coefficients<MobilityCross>()})(ctx));
   mfem::Vector x(fes->GetTrueVSize() + fes2.GetTrueVSize()), y(x.Size());
   x = 0.5;
   SLOTH_CHECK_MFEM_ERROR_WITH(form.Mult(x, y), "same finite element space");
@@ -1436,8 +1423,8 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
 namespace {
 /// @brief Allen-Cahn integrator giving access to eval_coefficient_at_points
 template <class VARS>
-class CoefficientAtPointsProbe : public AllenCahnNLFormIntegrator<VARS> {
-  using Base = AllenCahnNLFormIntegrator<VARS>;
+class CoefficientAtPointsProbe : public physics::AllenCahnIntegrator<VARS> {
+  using Base = physics::AllenCahnIntegrator<VARS>;
 
  public:
   using Base::Base;
@@ -1607,8 +1594,7 @@ double strain_x(const mfem::Vector& p) { return 0.3 * p[0]; }
 double strain_y(const mfem::Vector& p) { return -0.2 * p[1]; }
 }  // namespace
 
-TEST_CASE_METHOD(sloth_unit::UnitSquare,
-                 "LinearElasticityNLFormIntegrator: energy of a homogeneous strain",
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "LinearElasticity: energy of a homogeneous strain",
                  "[Integrators][Elasticity]") {
   const double lambda = 2., mu = 0.7, a = 0.3, b = -0.2;
   Context ctx;
@@ -1619,9 +1605,8 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   spaces[0] = fes.get();
   spaces[1] = fes.get();
   mfem::ParBlockNonlinearForm form(spaces);
-  form.AddDomainIntegrator(
-      maker<LinearElasticityNLFormIntegrator>({elasticity_coefficients(),
-                                               elasticity_coefficients()})(ctx));
+  form.AddDomainIntegrator(maker<physics::LinearElasticityIntegrator>(
+      {elasticity_coefficients(), elasticity_coefficients()})(ctx));
 
   const int n = fes->GetTrueVSize();
   mfem::Vector x(2 * n), r(2 * n);
@@ -1651,18 +1636,16 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   spaces[0] = fes.get();
   spaces[1] = fes.get();
   mfem::ParBlockNonlinearForm form(spaces);
-  form.AddDomainIntegrator(
-      maker<LinearElasticityNLFormIntegrator>({elasticity_coefficients(),
-                                               elasticity_coefficients()})(ctx));
+  form.AddDomainIntegrator(maker<physics::LinearElasticityIntegrator>(
+      {elasticity_coefficients(), elasticity_coefficients()})(ctx));
   Coefficients with_traction = elasticity_coefficients();
   with_traction.add(on_boundary(Coefficient(Glossary::Neumann, 2.), kRight));
   mfem::Array<int> marker(pmesh->bdr_attributes.Max());  // must outlive the form
   marker = 0;
   marker[kRight] = 1;
-  form.AddBoundaryIntegrator(
-      bdr_maker<NeumannNLFormIntegrator>({with_traction, elasticity_coefficients()}, 0,
-                                         kRight)(ctx),
-      marker);
+  form.AddBoundaryIntegrator(bdr_maker<physics::NeumannIntegrator>(
+                                 {with_traction, elasticity_coefficients()}, 0, kRight)(ctx),
+                             marker);
 
   mfem::Vector x(2 * fes->GetTrueVSize());
   x.Randomize(5);
@@ -1701,8 +1684,7 @@ std::unique_ptr<mfem::ParBlockNonlinearForm> damage_form(SlothSquare& square, do
   ctx.u_old.push_back(square.project(phi_old));
   ctx.auxvars = {history.get()};
   ctx.aux_old = {history->getVariables()[0].get_gf()};
-  return one_block_form(square.fes(),
-                        maker<AllenCahnNLFormIntegrator>({crack_coefficients<W>()})(ctx));
+  return one_block_form(square.fes(), allen_cahn({crack_coefficients<W>()})(ctx));
 }
 }  // namespace
 
@@ -1723,8 +1705,7 @@ TEST_CASE_METHOD(SlothSquare, "Damage equation (AllenCahn): AT2", "[Integrators]
 }
 
 // Hydrostatic stress of u = (a x, b y), plane strain: sigma_h = (lambda + 2 mu / 3) (a + b)
-TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: hydrostatic stress",
-                 "[Integrators][Fracture]") {
+TEST_CASE_METHOD(SlothSquare, "ElasticEnergy: hydrostatic stress", "[Integrators][Fracture]") {
   const double lambda = 2., mu = 0.7, a = 0.3, b = -0.1;
   auto ux = aux_variable("ux", "ux", Glossary::Displacement_X,
                          [a](const mfem::Vector& p, double) { return a * p[0]; });
@@ -1736,7 +1717,7 @@ TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: hydrostatic stress
   ctx.auxvars = {&ux, &uy};
   ctx.aux_old = {ux.getVariables()[0].get_gf(), uy.getVariables()[0].get_gf()};
   auto form = one_block_form(
-      fes(), maker<ElasticEnergyNLFormIntegrator>({elasticity_coefficients()})(ctx));
+      fes(), maker<physics::ElasticEnergyIntegrator>({elasticity_coefficients()})(ctx));
   mfem::Vector x(fes()->GetTrueVSize()), y(fes()->GetTrueVSize());
   x = (lambda + 2. * mu / 3.) * (a + b);
   form->Mult(x, y);
@@ -1749,8 +1730,7 @@ TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: hydrostatic stress
 // Tension (a, b > 0): psi^+ = psi_e = lambda / 2 (a + b)^2 + mu (a^2 + b^2).
 // Mixed (a > 0 > b, a + b > 0): psi^+ = lambda / 2 (a + b)^2 + mu a^2.
 // Compression (a, b < 0): psi^+ = 0.
-TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: spectral split",
-                 "[Integrators][Fracture]") {
+TEST_CASE_METHOD(SlothSquare, "ElasticEnergy: spectral split", "[Integrators][Fracture]") {
   const double lambda = 2., mu = 0.7;
   const auto residual_max = [&](double a, double b, double psi) {
     auto ux = aux_variable("ux", "ux", Glossary::Displacement_X,
@@ -1762,7 +1742,7 @@ TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: spectral split",
     ctx.auxvars = {&ux, &uy};
     ctx.aux_old = {ux.getVariables()[0].get_gf(), uy.getVariables()[0].get_gf()};
     auto form = one_block_form(
-        fes(), maker<ElasticEnergyNLFormIntegrator>({elasticity_coefficients()})(ctx));
+        fes(), maker<physics::ElasticEnergyIntegrator>({elasticity_coefficients()})(ctx));
     mfem::Vector x(fes()->GetTrueVSize()), y(fes()->GetTrueVSize());
     x = psi;
     form->Mult(x, y);
@@ -1781,12 +1761,142 @@ TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: spectral split",
   }
 }
 
-TEST_CASE_METHOD(SlothSquare, "ElasticEnergyNLFormIntegrator: unknown split",
-                 "[Integrators][Fracture][errors]") {
+TEST_CASE_METHOD(SlothSquare, "ElasticEnergy: unknown split", "[Integrators][Fracture][errors]") {
   Context ctx;
   ctx.params = Parameters(Parameter("elastic_split", std::string("volumetric")));
   ctx.u_old.push_back(project(phi_old));
   SLOTH_CHECK_MFEM_ERROR_WITH(
-      maker<ElasticEnergyNLFormIntegrator>({elasticity_coefficients()})(ctx),
+      maker<physics::ElasticEnergyIntegrator>({elasticity_coefficients()})(ctx),
       "unknown elastic split");
+}
+
+// =============================================================================
+// Assembly times (hidden tests [benchmark], to run in Release), e.g. (all, or one physics):
+//   ./Unit_Integrators "[benchmark]" --benchmark-samples 10
+//   ./Unit_Integrators "[benchmark][AllenCahn]" --benchmark-samples 10 -r xml -o times.xml
+// Names of the measures: "<case> | Q<order> | <n>x<n> | <residual|Jacobian>". Coefficients
+// evaluated by batch (generated from the JSON file).
+// =============================================================================
+namespace {
+/// @brief Integrator to measure: name, number of blocks, how to build it
+struct BenchmarkCase {
+  std::string name;
+  int nb_blocks;
+  std::function<mfem::BlockNonlinearFormIntegrator*(const Context&)> make;
+};
+
+/// @brief Two blocks with the variational energy VariationalTwoPhases and M(u_0, u_1)
+std::vector<Coefficients> two_phases_variational() {
+  const Coefficients c = variational_coefficients(
+      Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalTwoPhases()),
+      Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityCross()));
+  return {c, c};
+}
+
+std::vector<BenchmarkCase> fick_benchmark_cases() {
+  const auto fick = [](std::vector<Coefficients> c, const std::string& name) {
+    const int nb = static_cast<int>(c.size());
+    return BenchmarkCase{name, nb, maker<physics::FickIntegrator>(std::move(c))};
+  };
+  const auto diffusivity = [](const Coefficient& d) { return Coefficients(d); };
+  return {
+      fick({diffusivity(Coefficient(Glossary::Diffusivity, 2.))}, "Fick, D constant"),
+      fick({diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityPhi()))},
+           "Fick, D(u)"),
+      fick({diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityCross())),
+            diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityCross()))},
+           "Fick, 2 blocks, D(u_0, u_1)"),
+  };
+}
+
+std::vector<BenchmarkCase> cahn_hilliard_benchmark_cases() {
+  const auto ch = [](std::vector<Coefficients> c, const std::string& name) {
+    const int nb = static_cast<int>(c.size());
+    return BenchmarkCase{name, nb, cahn_hilliard(std::move(c))};
+  };
+  const auto energy = [](auto f) {
+    return variational_coefficients(Coefficient(Glossary::FreeEnergy, Scheme::Implicit, f));
+  };
+  const std::vector<Coefficients> two = two_phases_variational();
+  return {
+      ch({phase_field_coefficients(), phase_field_coefficients(Coefficient(
+                                          Glossary::Mobility, Scheme::Implicit, MobilityPhi()))},
+         "CahnHilliard, M(phi)"),
+      ch({energy(VariationalDoubleWell()), energy(VariationalDoubleWell())},
+         "CahnHilliard variational, isotropic"),
+      ch({energy(VariationalTwoPhases()), energy(VariationalTwoPhases()), two[0], two[1]},
+         "CahnHilliard variational, 2 concentrations"),
+  };
+}
+
+std::vector<BenchmarkCase> allen_cahn_benchmark_cases() {
+  const auto ac = [](std::vector<Coefficients> c, const std::string& name) {
+    const int nb = static_cast<int>(c.size());
+    return BenchmarkCase{name, nb, allen_cahn(std::move(c))};
+  };
+  const Coefficients coupled(
+      Coefficient(Glossary::FreeEnergy, Scheme::Implicit, CoupledEnergy()),
+      Coefficient(Glossary::Capillary, 0.15),
+      Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityCross()),
+      Coefficient(Glossary::GradEnergy, Scheme::Implicit, GradientEnergy(0.15)));
+  return {
+      ac({phase_field_coefficients(
+             Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityPhi()))},
+         "AllenCahn, 1 phase, M(phi)"),
+      ac({coupled, coupled}, "AllenCahn, 2 phases, coupled energy"),
+      ac({variational_coefficients(
+             Coefficient(Glossary::FreeEnergy, Scheme::Implicit, VariationalDoubleWell()))},
+         "AllenCahn variational, isotropic"),
+      ac(two_phases_variational(), "AllenCahn variational, 2 phases"),
+  };
+}
+
+/**
+ * @brief Assembly times of the cases with SlothParBlockNonlinearForm (coefficients prepared on
+ * the local mesh): residual (Mult) and Jacobian (GetGradient, which includes the parallel
+ * assembly of the matrix), on Q1 and Q2 unit squares of 32^2, 64^2 and 128^2 elements.
+ */
+void measure_assembly_times(const std::vector<BenchmarkCase>& cases) {
+  for (const int order : {1, 2}) {
+    for (const int n : {32, 64, 128}) {
+      const sloth_unit::UnitSquare sq(n, order);
+      for (const BenchmarkCase& c : cases) {
+        Context ctx;
+        for (int b = 0; b < c.nb_blocks; ++b) {
+          ctx.u_old.push_back(sq.project(b % 2 ? phi1_old : phi_old));
+        }
+        mfem::Array<mfem::ParFiniteElementSpace*> spaces(c.nb_blocks);
+        for (int b = 0; b < c.nb_blocks; ++b) spaces[b] = sq.fes.get();
+        const int size = c.nb_blocks * sq.fes->GetTrueVSize();
+        mfem::Vector x(size), y(size);
+        x.Randomize(5);
+        x *= 0.6;
+        x += 0.2;
+
+        SlothParBlockNonlinearForm<VARS2D> form(spaces);
+        // The makers build SLOTH integrators (SlothParBlockNonlinearForm expects their base)
+        form.AddDomainIntegrator(static_cast<SlothNLFormIntegrator<VARS2D>*>(c.make(ctx)));
+        const std::string name = c.name + " | Q" + std::to_string(order) + " | " +
+                                 std::to_string(n) + "x" + std::to_string(n);
+        BENCHMARK(name + " | residual") {
+          form.Mult(x, y);
+          return y(0);
+        };
+        BENCHMARK(name + " | Jacobian") { return &form.GetGradient(x); };
+      }
+    }
+  }
+}
+}  // namespace
+
+TEST_CASE("Integrators: assembly times, Fick", "[.][benchmark][Fick]") {
+  measure_assembly_times(fick_benchmark_cases());
+}
+
+TEST_CASE("Integrators: assembly times, Cahn-Hilliard", "[.][benchmark][CahnHilliard]") {
+  measure_assembly_times(cahn_hilliard_benchmark_cases());
+}
+
+TEST_CASE("Integrators: assembly times, Allen-Cahn", "[.][benchmark][AllenCahn]") {
+  measure_assembly_times(allen_cahn_benchmark_cases());
 }

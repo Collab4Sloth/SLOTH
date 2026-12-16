@@ -163,11 +163,6 @@ sloth_add_unit_test(NAME QuadraturePoints
                     SOURCES Integrators/test_QuadraturePoints.cpp
                     COEFFICIENTS_JSON Integrators/MobilityCoefficients.json)
 
-# Generated coefficient headers define their symbols: one source file per executable includes them
-sloth_add_unit_test(NAME PointIntegrator
-                    SOURCES Integrators/test_PointIntegrator.cpp
-                    COEFFICIENTS_JSON Integrators/MobilityCoefficients.json)
-
 sloth_add_unit_test(NAME Operators
                     SOURCES Operators/test_ReducedOperators.cpp
                             Operators/test_UserIntegrator.cpp

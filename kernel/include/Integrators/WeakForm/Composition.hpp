@@ -231,6 +231,8 @@ class Coefficient {
   const std::optional<double>& constant() const { return constant_; }
   /// Looked up in the coefficients of the row block (not a Constant)
   bool looked_up() const { return looked_up_; }
+  /// Name of a custom quantity (Custom), empty for a quantity of the glossary
+  const std::string& custom_name() const { return custom_name_; }
   /// A variational coefficient is accepted (or_variational)
   bool accepts_variational() const { return variational_; }
 
@@ -245,9 +247,19 @@ class Coefficient {
   std::optional<double> constant_;
   bool looked_up_ = true;
   bool variational_ = false;
+  std::string custom_name_;
 
   friend Coefficient Constant(double value);
+  friend Coefficient Custom(const std::string& name, unsigned int id);
 };
+
+/// Coefficient of a custom quantity (CustomQuantity), looked up by its name in the coefficients
+/// of the row block
+inline Coefficient Custom(const std::string& name, const unsigned int id = 0) {
+  Coefficient c(GlossaryType::Custom, id);
+  c.custom_name_ = name;
+  return c;
+}
 
 /// Constant coefficient of the term, not looked up in the coefficients of the integrator
 inline Coefficient Constant(const double value) {

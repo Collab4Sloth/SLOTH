@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "Physics/ListPhysics.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 #include "sloth_unit.hpp"
@@ -94,10 +95,13 @@ bool same_up_to_rounding(const mfem::Vector& a, const mfem::Vector& b) {
 
 /// @brief Integrator declaring no coefficient on the local mesh (Fourier), giving access to the
 /// evaluation on the local mesh of the coefficients declared by the test
-class MeshProbe : public FourierNLFormIntegrator<VARS2D> {
+class MeshProbe : public physics::FourierIntegrator<VARS2D> {
+  // Base of all the integrators (hides the private alias of PointIntegrator)
+  using Base = SlothNLFormIntegrator<VARS2D>;
+
  public:
   explicit MeshProbe(const std::vector<mfem::ParGridFunction>& u_old)
-      : FourierNLFormIntegrator<VARS2D>(
+      : physics::FourierIntegrator<VARS2D>(
             Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {},
             std::vector<Coefficients>(u_old.size(),
                                       Coefficients(Coefficient(Glossary::Conductivity, 1.)))) {}
@@ -370,99 +374,99 @@ std::vector<AssemblyCase> assembly_cases() {
   const auto diffusivity = [](const Coefficient& d) { return Coefficients(d); };
   return {
       {"AllenCahn, 1 phase, M constant", 1,
-       maker<AllenCahnNLFormIntegrator>(
+       maker<physics::AllenCahnIntegrator>(
            {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.))})},
       {"AllenCahn, 1 phase, M(phi)", 1,
-       maker<AllenCahnNLFormIntegrator>({phase_field_coefficients(mobility_phi)})},
+       maker<physics::AllenCahnIntegrator>({phase_field_coefficients(mobility_phi)})},
       {"AllenCahn, 2 phases, M(phi0, phi1), coupled energy", 2,
-       maker<AllenCahnNLFormIntegrator>({coupled, coupled})},
+       maker<physics::AllenCahnIntegrator>({coupled, coupled})},
       {"AllenCahn, 2 phases, W(phi_b) and M = H(phi_b)", 2,
-       maker<AllenCahnNLFormIntegrator>({h_mobility(2.), h_mobility(2.)})},
+       maker<physics::AllenCahnIntegrator>({h_mobility(2.), h_mobility(2.)})},
       {"Fick, D constant", 1,
-       maker<FickNLFormIntegrator>({diffusivity(Coefficient(Glossary::Diffusivity, 2.))})},
+       maker<physics::FickIntegrator>({diffusivity(Coefficient(Glossary::Diffusivity, 2.))})},
       {"Fick, D(u)", 1,
-       maker<FickNLFormIntegrator>(
+       maker<physics::FickIntegrator>(
            {diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityPhi()))})},
       {"Fick, 2 blocks, D = H(u_b) per block", 2,
-       maker<FickNLFormIntegrator>(
+       maker<physics::FickIntegrator>(
            {diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, H(2.))),
             diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, H(2.)))})},
       {"Fick, 2 blocks, D(u_0, u_1) explicit", 2,
-       maker<FickNLFormIntegrator>(
+       maker<physics::FickIntegrator>(
            {diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Explicit, MobilityCross())),
             diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityCross()))})},
       {"Fourier, lambda(T)", 1,
-       maker<FourierNLFormIntegrator>(
+       maker<physics::FourierIntegrator>(
            {Coefficients(Coefficient(Glossary::Conductivity, Scheme::Implicit, H(3.)))})},
       // Time-derivative integrators: the unknown is k = du/dt, implicit coefficients evaluated
       // at the end of the step u = u_old + dt k
-      {"TimeDerivative, A = B = 1", 1, maker<TimeNLFormIntegrator>({Coefficients()})},
+      {"TimeDerivative, A = B = 1", 1, maker<physics::TimeDerivativeIntegrator>({Coefficients()})},
       {"TimeDerivative, 2 blocks, implicit A(u_b) and B(u_b)", 2,
-       maker<TimeNLFormIntegrator>(
+       maker<physics::TimeDerivativeIntegrator>(
            {Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(2.)),
                          Coefficient(Glossary::ExplicitTime_B, Scheme::Implicit, W(5.))),
             Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(3.)),
                          Coefficient(Glossary::ExplicitTime_B, 2.))})},
       {"TimeDerivative, 2 blocks, A(u_0, u_1) implicit", 2,
-       maker<TimeNLFormIntegrator>(
+       maker<physics::TimeDerivativeIntegrator>(
            {Coefficients(
                 Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, MobilityCross())),
             Coefficients(
                 Coefficient(Glossary::ExplicitTime_A, Scheme::Explicit, MobilityCross()))})},
       {"HeatTimeDerivative, explicit Cp(T)", 1,
-       maker<HeatTimeNLFormIntegrator>(
+       maker<physics::HeatTimeIntegrator>(
            {Coefficients(Coefficient(Glossary::Concentration, 2.),
                          Coefficient(Glossary::Cp, Scheme::Explicit, W(5.)))})},
       {"HeatTimeDerivative, implicit rho(T) and Cp(T)", 1,
-       maker<HeatTimeNLFormIntegrator>(
+       maker<physics::HeatTimeIntegrator>(
            {Coefficients(Coefficient(Glossary::Concentration, Scheme::Implicit, H(2.)),
                          Coefficient(Glossary::Cp, Scheme::Implicit, W(5.)))})},
       {"SplitTimeDerivative, A = 1", 2,
-       maker<TimeCHNLFormIntegrator>({Coefficients(), Coefficients()})},
+       maker<physics::SplitTimeDerivativeIntegrator>({Coefficients(), Coefficients()})},
       {"CahnHilliard, W(phi), M constant", 2,
-       maker<CahnHilliardNLFormIntegrator>(
+       maker<physics::CahnHilliardIntegrator>(
            {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.)),
             phase_field_coefficients(Coefficient(Glossary::Mobility, 1.))})},
       {"CahnHilliard, mobility M(phi)", 2,
-       maker<CahnHilliardNLFormIntegrator>(
+       maker<physics::CahnHilliardIntegrator>(
            {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.)),
             phase_field_coefficients(mobility_phi)})},
       {"CahnHilliard, degenerate mobility H(phi)", 2,
-       maker<CahnHilliardNLFormIntegrator>(
+       maker<physics::CahnHilliardIntegrator>(
            {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.)), h_mobility(2.)})},
       {"SplitAllenCahn, W(phi), M constant", 2,
-       maker<BlockAllenCahnNLFormIntegrator>(
+       maker<physics::SplitAllenCahnIntegrator>(
            {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.)),
             phase_field_coefficients(Coefficient(Glossary::Mobility, 1.))})},
       {"SplitAllenCahn, mobility M(phi)", 2,
-       maker<BlockAllenCahnNLFormIntegrator>(
+       maker<physics::SplitAllenCahnIntegrator>(
            {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.)),
             phase_field_coefficients(mobility_phi)})},
       {"SourceTerm, implicit W(u)", 1,
-       maker<SourceTermNLFormIntegrator>(
+       maker<physics::SourceTermIntegrator>(
            {Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, W(4.)))})},
       {"SourceTerm, 2 blocks, H(u_b) and constant", 2,
-       maker<SourceTermNLFormIntegrator>(
+       maker<physics::SourceTermIntegrator>(
            {Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, H(4.))),
             Coefficients(Coefficient(Glossary::SourceTerm, 2.))})},
       {"SourceTerm, 2 blocks, f(u_0, u_1) implicit and explicit", 2,
-       maker<SourceTermNLFormIntegrator>(
+       maker<physics::SourceTermIntegrator>(
            {Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, MobilityCross())),
             Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Explicit, MobilityCross()))})},
       {"SourceTerm, coordinates", 2,
-       maker<SourceTermNLFormIntegrator>(
+       maker<physics::SourceTermIntegrator>(
            {Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, MobilityX())),
             Coefficients(Coefficient(Glossary::SourceTerm, 0.))})},
       {"Advection, constant velocity", 1,
-       maker<AdvectionNLFormIntegrator>({Coefficients(Coefficient(Glossary::Velocity_X, 1.),
+       maker<physics::AdvectionIntegrator>({Coefficients(Coefficient(Glossary::Velocity_X, 1.),
                                                       Coefficient(Glossary::Velocity_Y, 0.5))})},
       {"SplitAdvection, constant velocity", 2,
-       maker<SplitAdvectionNLFormIntegrator>(
+       maker<physics::SplitAdvectionIntegrator>(
            {Coefficients(Coefficient(Glossary::Velocity_X, 1.),
                          Coefficient(Glossary::Velocity_Y, 0.5)),
             Coefficients()})},
       {"SplitTimeDerivative, implicit A(phi)", 2,
-       maker<TimeCHNLFormIntegrator>(
+       maker<physics::SplitTimeDerivativeIntegrator>(
            {Coefficients(),
             Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(2.)))})},
   };
@@ -545,7 +549,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
     INFO(stabilisation.first);
     const Coefficient& diffusivity = stabilisation.second;
     check_same_assembly(spaces, [&]() {
-      SlothNLFormIntegrator<VARS2D>* integrator = new MassDiffusionFluxNLFormIntegrator<VARS2D>(
+      SlothNLFormIntegrator<VARS2D>* integrator = new physics::MassDiffusionFluxIntegrator<VARS2D>(
           Geometry::Cartesian, 0.1, u_old, aux_old, kNoParameters, auxvars,
           {Coefficients(diffusivity)});
       integrator->init();
@@ -584,7 +588,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
     const Coefficient& mobility = m.second;
     INFO("MeltingConstant, " << m.first);
     check_same_assembly(spaces, [&]() {
-      SlothNLFormIntegrator<VARS2D>* integrator = new MeltingConstantNLFormIntegrator<VARS2D>(
+      SlothNLFormIntegrator<VARS2D>* integrator = new physics::MeltingConstantIntegrator<VARS2D>(
           Geometry::Cartesian, 0.1, u_old, {}, constant_params, {},
           {melting_coefficients(mobility)});
       integrator->init();
@@ -592,7 +596,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
     });
     INFO("MeltingTemperature, " << m.first);
     check_same_assembly(spaces, [&]() {
-      SlothNLFormIntegrator<VARS2D>* integrator = new MeltingTemperatureNLFormIntegrator<VARS2D>(
+      SlothNLFormIntegrator<VARS2D>* integrator = new physics::MeltingTemperatureIntegrator<VARS2D>(
           Geometry::Cartesian, 0.1, u_old, aux_old, temperature_params, auxvars,
           {melting_coefficients(mobility)});
       integrator->init();
@@ -617,7 +621,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
       Coefficient(Glossary::Velocity_Y, 0.5));
 
   check_same_assembly(spaces, [&]() {
-    SlothNLFormIntegrator<VARS2D>* integrator = new AdvectionNLFormIntegrator<VARS2D>(
+    SlothNLFormIntegrator<VARS2D>* integrator = new physics::AdvectionIntegrator<VARS2D>(
         Geometry::Cartesian, 0.1, u_old, aux_old, kNoParameters, auxvars, {velocity});
     integrator->init();
     return integrator;
@@ -683,7 +687,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
 
   SECTION("Robin, a and b constant") {
     check_same_assembly(spaces,
-                        boundary_maker<RobinNLFormIntegrator>(
+                        boundary_maker<physics::RobinIntegrator>(
                             u_old, no_aux, no_auxvars,
                             {robin(Coefficient(Glossary::Robin_a, 2.),
                                    Coefficient(Glossary::Robin_b, 3.))},
@@ -693,7 +697,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
   SECTION("Robin, a(u) and b(u)") {
     check_same_assembly(
         spaces,
-        boundary_maker<RobinNLFormIntegrator>(
+        boundary_maker<physics::RobinIntegrator>(
             u_old, no_aux, no_auxvars,
             {robin(Coefficient(Glossary::Robin_a, Scheme::Implicit, MobilityPhi()),
                    Coefficient(Glossary::Robin_b, Scheme::Implicit, W(3.)))},
@@ -702,20 +706,20 @@ TEST_CASE_METHOD(AuxiliarySquare,
   }
   SECTION("AdvectionBoundary, constant velocity, outflow") {
     check_same_assembly(spaces,
-                        boundary_maker<AdvectionBoundaryNLFormIntegrator>(
+                        boundary_maker<physics::AdvectionBoundaryIntegrator>(
                             u_old, no_aux, no_auxvars,
                             {velocity(vx_constant, inflow_constant, kRight)}, kRight),
                         kRight);
   }
   SECTION("AdvectionBoundary, velocity from an auxiliary field, inflow H(u)") {
     check_same_assembly(spaces,
-                        boundary_maker<AdvectionBoundaryNLFormIntegrator>(
+                        boundary_maker<physics::AdvectionBoundaryIntegrator>(
                             u_old, aux_old, auxvars, {velocity(vx_aux, inflow_h, kLeft)}, kLeft),
                         kLeft);
   }
   SECTION("AdvectionBoundary, velocity from an auxiliary field, outflow") {
     check_same_assembly(spaces,
-                        boundary_maker<AdvectionBoundaryNLFormIntegrator>(
+                        boundary_maker<physics::AdvectionBoundaryIntegrator>(
                             u_old, aux_old, auxvars, {velocity(vx_aux, inflow_h, kRight)}, kRight),
                         kRight);
   }
@@ -742,9 +746,10 @@ TEST_CASE_METHOD(AuxiliarySquare,
     INFO(m.first);
     const Coefficient& mobility = m.second;
     check_same_assembly(spaces, [&]() {
-      SlothNLFormIntegrator<VARS2D>* integrator = new LatentHeatNLFormIntegrator<VARS2D>(
-          Geometry::Cartesian, 0.1, u_old, aux_old, kNoParameters, auxvars,
-          {Coefficients(mobility)});
+      SlothNLFormIntegrator<VARS2D>* integrator =
+          new physics::LatentHeatDissipativeIntegrator<VARS2D>(Geometry::Cartesian, 0.1, u_old,
+                                                               aux_old, kNoParameters, auxvars,
+                                                               {Coefficients(mobility)});
       integrator->init();
       return integrator;
     });
@@ -789,7 +794,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   for (const double theta : {0.5, 1.}) {
     INFO("theta = " << theta);
     check_same_assembly(spaces, [&]() {
-      return with_theta(new SourceTermNLFormIntegrator<VARS2D>(Geometry::Cartesian, kTimeStep,
+      return with_theta(new physics::SourceTermIntegrator<VARS2D>(Geometry::Cartesian, kTimeStep,
                                                                u_old, {}, kNoParameters, {},
                                                                {Coefficients(source)}),
                         theta);
@@ -818,7 +823,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
     check_same_assembly(
         spaces,
         [&]() {
-          return with_theta(new AdvectionBoundaryNLFormIntegrator<VARS2D>(
+          return with_theta(new physics::AdvectionBoundaryIntegrator<VARS2D>(
                                 Geometry::Cartesian, kTimeStep, u_old, no_aux, kNoParameters,
                                 no_auxvars, {velocity}, 0, static_cast<unsigned int>(kLeft)),
                             theta);
@@ -892,26 +897,26 @@ void check_assembly_cases_3d(const UnitMesh& m) {
   };
   const std::vector<Case3D> cases{
       {"AllenCahn, 1 phase, M(phi)", 1,
-       maker3d<AllenCahnNLFormIntegrator>({phase_field_coefficients(mobility_phi)})},
+       maker3d<physics::AllenCahnIntegrator>({phase_field_coefficients(mobility_phi)})},
       {"Fick, D(u)", 1,
-       maker3d<FickNLFormIntegrator>(
+       maker3d<physics::FickIntegrator>(
            {diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityPhi()))})},
       {"Fick, 2 blocks, D(u_0, u_1) explicit", 2,
-       maker3d<FickNLFormIntegrator>(
+       maker3d<physics::FickIntegrator>(
            {diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Explicit, MobilityCross())),
             diffusivity(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityCross()))})},
       {"TimeDerivative, 2 blocks, implicit A(u_b) and B(u_b)", 2,
-       maker3d<TimeNLFormIntegrator>(
+       maker3d<physics::TimeDerivativeIntegrator>(
            {Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(2.)),
                          Coefficient(Glossary::ExplicitTime_B, Scheme::Implicit, W(5.))),
             Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(3.)),
                          Coefficient(Glossary::ExplicitTime_B, 2.))})},
       {"CahnHilliard, mobility M(phi)", 2,
-       maker3d<CahnHilliardNLFormIntegrator>(
+       maker3d<physics::CahnHilliardIntegrator>(
            {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.)),
             phase_field_coefficients(mobility_phi)})},
       {"SourceTerm, 2 blocks, f(u_0, u_1) implicit and explicit", 2,
-       maker3d<SourceTermNLFormIntegrator>(
+       maker3d<physics::SourceTermIntegrator>(
            {Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Implicit, MobilityCross())),
             Coefficients(Coefficient(Glossary::SourceTerm, Scheme::Explicit, MobilityCross()))})},
   };
