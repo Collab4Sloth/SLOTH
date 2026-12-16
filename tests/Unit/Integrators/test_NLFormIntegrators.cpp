@@ -366,6 +366,11 @@ std::vector<Case> all_cases() {
        maker<physics::HeatTimeIntegrator>(
            {Coefficients(Coefficient(Glossary::Concentration, Scheme::Implicit, H(2.)),
                          Coefficient(Glossary::Cp, Scheme::Implicit, W(5.)))})},
+      {"MassTimeDerivative, implicit chi(mu)", 1,
+       maker<physics::MassTimeIntegrator>(
+           {Coefficients(Coefficient(Glossary::Susceptibility, Scheme::Implicit, H(2.)))})},
+      {"MassTimeDerivative, no susceptibility (chi = 1)", 1,
+       maker<physics::MassTimeIntegrator>({none})},
       {"TimeDerivative, 2 blocks, implicit A(u_b) and B(u_b)", 2,
        maker<physics::TimeDerivativeIntegrator>(
            {Coefficients(Coefficient(Glossary::ExplicitTime_A, Scheme::Implicit, H(2.)),

@@ -100,6 +100,22 @@ struct HeatTime {
   }
 };
 
+/// Time derivative chi dmu/dt of each block (chemical potentials of the grand-potential model),
+/// the susceptibility chi = drho/dmu (Susceptibility) equal to 1 if not given
+struct MassTime {
+  static constexpr const char* name = "MassTimeDerivative";
+  static constexpr bool uses_gradients = false;
+
+  static auto system(const Blocks& blocks) {
+    const Family mu = blocks.all();
+    return System{Equations<Rate>{
+        .rows = mu,
+        .fields = {Current(mu)},
+        .coefficients = {Coefficient(GlossaryType::Susceptibility).at_end_of_step().or_constant(1.),
+                         Constant(1.)}}};
+  }
+};
+
 /// Time derivative tau dphi/dt of each block, the relaxation time tau (RelaxationTime) equal to
 /// 1 if not given
 struct RelaxationTime {
@@ -188,6 +204,8 @@ template <class VARS>
 using TimeDerivativeIntegrator = PointIntegrator<VARS, TimeDerivative>;
 template <class VARS>
 using HeatTimeIntegrator = PointIntegrator<VARS, HeatTime>;
+template <class VARS>
+using MassTimeIntegrator = PointIntegrator<VARS, MassTime>;
 template <class VARS>
 using RelaxationTimeIntegrator = PointIntegrator<VARS, RelaxationTime>;
 template <class VARS>
