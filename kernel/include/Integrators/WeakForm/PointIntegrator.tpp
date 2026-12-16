@@ -106,9 +106,38 @@ void PointIntegrator<VARS, Physics>::init() {
     this->check_coefficient_types(this->expected_types_);
   }
 
+  // Coefficients at the previous state: implicit Euler (u_old) or BDF2 (history of the step).
+  // With SDIRK, u_old is not the previous state. |time_step|: the integrator is also built at
+  // the initialization, with the time step of TimeDiscretization (-1 if given by a function)
+  const bool bdf2 = this->multistep_history_.has_value();
+  const bool previous_state = std::ranges::any_of(this->resolved_, [](const auto& resolved) {
+    return std::ranges::any_of(resolved.previous_state, [](const bool b) { return b; });
+  });
+  if (previous_state) {
+    const double dt = this->time_step_;
+    MFEM_VERIFY(bdf2 || std::abs(dt - this->get_physical_time_step()) <= 1.e-12 * std::abs(dt),
+                "Error in " + this->integrator_name_ + ": implicit Euler or BDF2 only.");
+  }
+  if (previous_state && bdf2) {
+    const auto& history = *this->multistep_history_;
+    MFEM_VERIFY(history.u_n.size() == this->nb_blk_ && history.u_nm1.size() == this->nb_blk_,
+                "Error in " + this->integrator_name_ +
+                    ": multistep history inconsistent with the blocks.");
+    const auto ne = static_cast<std::size_t>(history.u_n[0].ParFESpace()->GetNE());
+    for (ResolvedEquations& resolved : this->resolved_) {
+      const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
+      resolved.previous_state_values.assign(resolved.coefficients.size(), {});
+      for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
+        if (resolved.previous_state[i % nc]) resolved.previous_state_values[i].resize(ne);
+      }
+    }
+  }
+
   for (ResolvedEquations& resolved : this->resolved_) {
     const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
     for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
+      // BDF2: the previous state is computed with the history (previous_state_at_points)
+      if (bdf2 && resolved.previous_state[i % nc]) continue;
       this->prepare_on_mesh(resolved.coefficients[i], resolved.var_blk[i],
                             resolved.residual_outputs[i % nc], resolved.jacobian_outputs[i % nc],
                             this->coefficient_aux(resolved, i % nc), resolved.values_at[i % nc]);
@@ -168,6 +197,10 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Term>& equations,
     resolved.values_at.push_back(this->coefficient_values_at(decl.values()));
     resolved.theta_time.push_back(decl.theta_time());
     resolved.previous_auxiliaries.push_back(decl.previous_auxiliaries());
+    resolved.previous_state.push_back(decl.previous_state());
+    MFEM_VERIFY(!decl.previous_state() || !decl.accepts_variational(),
+                "Error in " + this->integrator_name_ +
+                    ": a variational coefficient is not evaluated at the previous state.");
     MFEM_VERIFY(!decl.previous_auxiliaries() || !decl.accepts_variational(),
                 "Error in " + this->integrator_name_ +
                     ": a variational coefficient is evaluated with the current auxiliary "
@@ -175,7 +208,12 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Term>& equations,
     MFEM_VERIFY(!decl.previous_auxiliaries() || this->aux_old_gf_.size() == this->aux_gf_.size(),
                 "Error in " + this->integrator_name_ +
                     ": the auxiliary variables at the beginning of the step are missing.");
-    if (decl.looked_up() && !decl.constant().has_value()) this->expect_type(decl.type());
+    // Required in every block, except a coefficient of one block (from_block), whose absence is
+    // reported with this block
+    const bool one_block = decl.block().has_value() && decl.block()->size() == 1;
+    if (decl.looked_up() && !decl.constant().has_value() && !one_block) {
+      this->expect_type(decl.type());
+    }
     switch (decl.use()) {
       case CoefficientUse::Energy:
         resolved.residual_outputs.push_back(first);
@@ -193,6 +231,8 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Term>& equations,
         resolved.residual_outputs.push_back(value);
         resolved.jacobian_outputs.push_back(value | first);
     }
+    // At the previous state: read by the residual only
+    if (decl.previous_state()) resolved.jacobian_outputs.back() = 0u;
   }
 
   for (int r = 0; r < n; ++r) {
@@ -235,6 +275,10 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Term>& equations,
       MFEM_VERIFY(!coef->is_variational() || coef->is_explicit() || uses_gradients<Physics>(),
                   "Error in " + this->integrator_name_ +
                       ": a variational coefficient requires a physics with uses_gradients.");
+      // At the previous state: explicit copy, evaluated at u_old (values {., u_old})
+      if (decl.previous_state() && (coef->is_implicit() || coef->is_semi_implicit())) {
+        coef->set_scheme(Scheme::Explicit);
+      }
       resolved.coefficients.push_back(*coef);
       const bool without_values = coef->is_scalar() || coef->is_file() || coef->is_variational();
       this->needs_element_values_ = this->needs_element_values_ || !without_values;
@@ -410,6 +454,11 @@ void PointIntegrator<VARS, Physics>::prepare_element(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::IntegrationRule& ir,
     const bool jacobian) {
+  // BDF2: coefficients at the previous state, before prepare_element_values (their evaluation
+  // with the dofs of u^n and u^{n-1} invalidates its tables)
+  if (!jacobian && this->multistep_history_.has_value()) {
+    this->previous_state_at_points(el, Tr, ir);
+  }
   // {u, u_old} and auxiliary fields at the points: not needed if the coefficients are constant,
   // from a file or prepared on the mesh
   if (this->needs_element_values_ && !this->values_prepared_on_mesh(Tr.ElementNo, ir)) {
@@ -426,6 +475,18 @@ void PointIntegrator<VARS, Physics>::prepare_element(
       if (outputs == 0u) continue;  // residual_only: not read by the Jacobian
       if (resolved.coefficients[i].is_variational()) {
         this->variational_coefficient_view(resolved, i, el, Tr, ir, elfun, outputs);
+        continue;
+      }
+      if (!resolved.previous_state_values.empty() && resolved.previous_state[i % nc]) {
+        // BDF2: previous state of the element (previous_state_at_points)
+        const StateValues& state =
+            resolved.previous_state_values[i][static_cast<std::size_t>(Tr.ElementNo)];
+        out.nb = state.nb;
+        out.is_explicit = true;
+        out.F = state.F;
+        out.dF = state.dF;
+        resolved.views[i] = CoefficientView{out.F.data(), out.dF.data(),       out.d2F.data(),
+                                            out.nb,       resolved.var_blk[i], out.is_explicit};
         continue;
       }
       this->eval_coefficient_at_points(resolved.coefficients[i], resolved.var_blk[i], outputs,
@@ -510,6 +571,69 @@ void PointIntegrator<VARS, Physics>::prepare_element(
       d.dt = dt;
       d.time_step = this->time_step_;
       d.replica = r;
+    }
+  }
+}
+
+/// Element dofs of each block of the state (state_dofs_, state_ptr_), as
+/// mfem::BlockNonlinearForm
+template <class VARS, PhysicsSystem Physics>
+void PointIntegrator<VARS, Physics>::state_dofs(const std::vector<mfem::ParGridFunction>& state,
+                                                const int elem) {
+  const int nb = static_cast<int>(state.size());
+  this->state_dofs_.resize(state.size());
+  this->state_ptr_.SetSize(nb);
+  mfem::DofTransformation doftrans;
+  for (int b = 0; b < nb; ++b) {
+    const auto ub = static_cast<std::size_t>(b);
+    state[ub].ParFESpace()->GetElementVDofs(elem, this->state_vdofs_, doftrans);
+    state[ub].GetSubVector(this->state_vdofs_, this->state_dofs_[ub]);
+    doftrans.InvTransformPrimal(this->state_dofs_[ub]);
+    this->state_ptr_[b] = &this->state_dofs_[ub];
+  }
+}
+
+/**
+ * @brief BDF2 (history of the step): coefficients at the previous state (at_previous_state),
+ * a F(u^n) - b F(u^{n-1}) at the points of the element (value and first derivatives, outputs of
+ * the residual), computed at the first assembly of the element in the step and kept for the
+ * Newton iterations (the integrator is built for each step). Since a - b = 1, a quantity
+ * conserved by the scheme at the points is conserved by its integral.
+ *
+ * @remark The auxiliary fields are those given to the integrator (t^n), for u^n and u^{n-1}.
+ */
+template <class VARS, PhysicsSystem Physics>
+void PointIntegrator<VARS, Physics>::previous_state_at_points(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir) {
+  const auto& history = *this->multistep_history_;
+  const auto elem = static_cast<std::size_t>(Tr.ElementNo);
+  for (ResolvedEquations& resolved : this->resolved_) {
+    if (resolved.previous_state_values.empty()) continue;
+    const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
+    for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
+      if (!resolved.previous_state[i % nc]) continue;
+      MFEM_VERIFY(elem < resolved.previous_state_values[i].size(),
+                  "Error in " + this->integrator_name_ + ": element out of the mesh.");
+      StateValues& state = resolved.previous_state_values[i][elem];
+      if (!state.F.empty() || !state.dF.empty()) continue;  // computed for this step
+      const int row = resolved.rows.block(static_cast<int>(i / nc));
+      const unsigned int outputs = resolved.residual_outputs[i % nc];
+      const std::pair<const std::vector<mfem::ParGridFunction>*, double> states[] = {
+          {&history.u_n, history.a}, {&history.u_nm1, -history.b}};
+      for (const auto& [u, factor] : states) {
+        this->state_dofs(*u, Tr.ElementNo);
+        this->eval_coefficient_with_dofs(resolved.coefficients[i], resolved.var_blk[i], outputs,
+                                         *el[row], Tr, ir, this->state_ptr_,
+                                         this->coefficient_aux(resolved, i % nc),
+                                         this->state_at_points_);
+        const CoefficientAtPoints& at = this->state_at_points_;
+        state.nb = at.nb;
+        state.F.resize(at.F.size(), 0.);
+        state.dF.resize(at.dF.size(), 0.);
+        for (std::size_t k = 0; k < at.F.size(); ++k) state.F[k] += factor * at.F[k];
+        for (std::size_t k = 0; k < at.dF.size(); ++k) state.dF[k] += factor * at.dF[k];
+      }
     }
   }
 }

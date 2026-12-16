@@ -224,7 +224,7 @@ std::function<mfem::BlockNonlinearFormIntegrator*(const Context&)> grand_potenti
       none, none, none};
   return [coefficients](const Context& c) {
     const Parameters params(Parameter("species_number", 1));
-    SlothNLFormIntegrator<VARS2D>* integ = new GrandPotentialTimeNLFormIntegrator<VARS2D>(
+    SlothNLFormIntegrator<VARS2D>* integ = new physics::GrandPotentialTimeIntegrator<VARS2D>(
         Geometry::Cartesian, c.dt, c.u_old, c.aux_old, params, c.auxvars, coefficients);
     integ->init();
     return integ;
@@ -510,6 +510,64 @@ double global_sum(const mfem::Vector& v) {
   double local = v.Sum(), global = 0.;
   MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   return global;
+}
+
+// BDF2 (history u^n, u^{n-1}, a, b): rho* = a rho(u^n) - b rho(u^{n-1}) replaces rho(u_old).
+// With a - b = 1 and u^n = u_old, u^{n-1} = u_old, or with b = 0 and u^n = u_old, rho* = rho(u_old):
+// the residual is the one of implicit Euler, also at a second evaluation point (rho* is kept for
+// the step, the tables of the element are those of the assembly).
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "GrandPotentialTime: previous state of BDF2",
+                 "[Integrators]") {
+  constexpr int nb = 4;
+  const Coefficients none;
+  const std::vector<Coefficients> coefficients{
+      Coefficients(
+          Coefficient(Glossary::GrandPotential, Scheme::Implicit, GrandPotentialTest())),
+      none, none, none};
+  const Parameters params(Parameter("species_number", 1));
+  const double dt = 0.1;
+  std::vector<mfem::ParGridFunction> u_old;
+  for (int i = 0; i < nb; ++i) u_old.push_back(project(phi_old));
+  std::vector<mfem::ParGridFunction> other;
+  for (int i = 0; i < nb; ++i) {
+    other.push_back(project([](const mfem::Vector& p) { return 0.3 + 0.2 * p[0] * p[1]; }));
+  }
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(nb);
+  for (int i = 0; i < nb; ++i) spaces[i] = fes.get();
+  // Form with the history (u_n, u_nm1, a, b), or of implicit Euler without u_n
+  const auto make_form = [&](const std::vector<mfem::ParGridFunction>* u_n,
+                             const std::vector<mfem::ParGridFunction>* u_nm1, const double a,
+                             const double b) {
+    auto* integ = new physics::GrandPotentialTimeIntegrator<VARS2D>(
+        Geometry::Cartesian, dt, u_old, {}, params, {}, coefficients);
+    if (u_n != nullptr) integ->set_multistep_history(*u_n, *u_nm1, a, b);
+    integ->init();
+    auto form = std::make_unique<mfem::ParBlockNonlinearForm>(spaces);
+    form->AddDomainIntegrator(integ);
+    return form;
+  };
+  auto euler = make_form(nullptr, nullptr, 1., 0.);
+  auto bdf2 = GENERATE(0, 1) == 0 ? make_form(&u_old, &u_old, 4. / 3., 1. / 3.)
+                                  : make_form(&u_old, &other, 1., 0.);
+
+  for (const int seed : {5, 7}) {
+    mfem::Vector x(nb * fes->GetTrueVSize());
+    x.Randomize(seed);
+    x *= 0.6;
+    x += 0.2;
+    mfem::Vector y_euler(x.Size()), y_bdf2(x.Size());
+    euler->Mult(x, y_euler);
+    bdf2->Mult(x, y_bdf2);
+    for (int r = 0; r < x.Size(); ++r) {
+      CAPTURE(seed, r);
+      CHECK_THAT(y_bdf2(r), Catch::Matchers::WithinAbs(y_euler(r), 1.e-10 * y_euler.Normlinf()));
+    }
+  }
+  mfem::Vector x(nb * fes->GetTrueVSize());
+  x.Randomize(9);
+  x *= 0.6;
+  x += 0.2;
+  check_gradient(*bdf2, x);
 }
 
 TEST_CASE_METHOD(sloth_unit::UnitSquare, "Neumann: residual = - integral of g", "[Integrators]") {

@@ -212,6 +212,14 @@ class Coefficient {
     c.previous_auxiliaries_ = true;
     return c;
   }
+  /// Evaluated at the state of the beginning of the step: u_old with implicit Euler, a F(u^n) -
+  /// b F(u^{n-1}) with BDF2 (history of the step, see SlothNLFormIntegrator::multistep_history_).
+  /// Read by the residual only: no derivative in the Jacobian
+  Coefficient at_previous_state() const {
+    Coefficient c = *this;
+    c.previous_state_ = true;
+    return c;
+  }
   /// Optional coefficient: the constant value if it is not given
   Coefficient or_constant(const double value) const {
     Coefficient c = *this;
@@ -236,6 +244,8 @@ class Coefficient {
   bool theta_time() const { return theta_time_; }
   /// Auxiliary variables at the beginning of the step (with_previous_auxiliaries)
   bool previous_auxiliaries() const { return previous_auxiliaries_; }
+  /// At the state of the beginning of the step (at_previous_state)
+  bool previous_state() const { return previous_state_; }
   /// Value if the coefficient is not given (or_constant, Constant)
   const std::optional<double>& constant() const { return constant_; }
   /// Looked up in the coefficients of the row block (not a Constant)
@@ -254,6 +264,7 @@ class Coefficient {
   CoefficientUse use_ = CoefficientUse::Factor;
   bool theta_time_ = false;
   bool previous_auxiliaries_ = false;
+  bool previous_state_ = false;
   std::optional<double> constant_;
   bool looked_up_ = true;
   bool variational_ = false;

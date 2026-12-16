@@ -25,6 +25,7 @@
  */
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "Physics/Vocabulary.hpp"
@@ -97,6 +98,83 @@ struct HeatTime {
         .fields = {Current(T)},
         .coefficients = {Coefficient(GlossaryType::Concentration).at_end_of_step(),
                          Coefficient(GlossaryType::HeatCapacity).at_end_of_step()}}};
+  }
+};
+
+/**
+ * @brief Conservative time derivative of the density rho_s = -d omega / d mu_s of the species of
+ * the row (grand-potential model), the unknown being the rate k = du/dt of all the blocks:
+ *   R(psi) = integral of (rho_s(u) - rho_s*) / time_step psi,
+ * omega evaluated at the end of the step u = u_old + time_step k, rho_s* at the previous state
+ * (at_previous_state): rho_s(u_old) with implicit Euler, a rho_s(u^n) - b rho_s(u^{n-1}) with
+ * BDF2. Both at the same points: the species inventory is conserved exactly.
+ * Jacobian: d rho_s / du_col (d/dk = time_step d/du). No field.
+ */
+struct DensityRate {
+  enum Field {};
+  enum Coef { omega, omega_n };
+
+  MFEM_HOST_DEVICE static void residual(const Point<DensityRate>& p, WeakForm& R) {
+    R.psi = (p.prime(omega_n) - p.prime(omega)) / p.time_step();
+  }
+
+  MFEM_HOST_DEVICE static bool jacobian(const Point<DensityRate>& p,
+                                        const Column<DensityRate>& col, WeakFormDerivative& dR) {
+    const double d = -p.second(omega, col);
+    if (d == 0.) return false;
+    dR.psi.du = d;
+    return true;
+  }
+};
+
+/**
+ * @brief Time derivative of the grand-potential model: blocks eta_1..eta_p (order parameters),
+ * then mu_1..mu_s (chemical potentials), s = parameter "species_number":
+ *   - order parameter: deta/dt;
+ *   - species: (rho_s(u) - rho_s*) / dt (DensityRate).
+ * The grand potential omega is the coefficient GrandPotential of block 0, implicit, with all the
+ * blocks as variables. Implicit Euler and BDF2 only (SDIRK: the stages are not conservative).
+ */
+struct GrandPotentialTime {
+  static constexpr const char* name = "GrandPotentialTimeDerivative";
+  static constexpr bool uses_gradients = false;
+
+  /// omega must be implicit: with a semi-implicit omega, rho_s at the end of a step would differ
+  /// from rho_s at u_old of the next step, and the inventory would not be conserved
+  static void check(const std::vector<Coefficients>& coefficients) {
+    const ::Coefficient* omega = find_coefficient(coefficients, 0, GlossaryType::GrandPotential);
+    MFEM_VERIFY(omega != nullptr,
+                "Error in GrandPotentialTimeDerivative: a GrandPotential coefficient is expected "
+                "for block 0.");
+    MFEM_VERIFY(omega->is_implicit(),
+                "Error in GrandPotentialTimeDerivative: the GrandPotential coefficient must be "
+                "implicit.");
+    const int nb_variables = omega->batch_nb_variables();
+    const int nb_blocks = static_cast<int>(coefficients.size());
+    MFEM_VERIFY(nb_variables == 0 || nb_variables == nb_blocks,
+                "Error in GrandPotentialTimeDerivative: the GrandPotential coefficient must have "
+                "the " + std::to_string(nb_blocks) + " blocks as variables (" +
+                    std::to_string(nb_variables) + " given).");
+  }
+
+  static auto system(const Blocks& blocks, const Parameters& params) {
+    const int nb = blocks.nb();
+    const int species = params.get_param_value<int>("species_number");
+    MFEM_VERIFY(species >= 1 && species < nb,
+                "Error in GrandPotentialTimeDerivative: 'species_number' must be between 1 and "
+                "the number of blocks minus one.");
+    const Family eta = blocks.range(0, nb - species);
+    const Family mu = blocks.range(nb - species, nb);
+    const auto omega = Coefficient(GlossaryType::GrandPotential)
+                           .from_block(blocks.range(0, 1))
+                           .of_variable(mu)
+                           .as_energy();
+    return System{
+        Equations<Rate>{
+            .rows = eta, .fields = {Current(eta)}, .coefficients = {Constant(1.), Constant(1.)}},
+        Equations<DensityRate>{.rows = mu,
+                               .fields = {},
+                               .coefficients = {omega.at_end_of_step(), omega.at_previous_state()}}};
   }
 };
 
@@ -206,6 +284,8 @@ template <class VARS>
 using HeatTimeIntegrator = PointIntegrator<VARS, HeatTime>;
 template <class VARS>
 using MassTimeIntegrator = PointIntegrator<VARS, MassTime>;
+template <class VARS>
+using GrandPotentialTimeIntegrator = PointIntegrator<VARS, GrandPotentialTime>;
 template <class VARS>
 using RelaxationTimeIntegrator = PointIntegrator<VARS, RelaxationTime>;
 template <class VARS>

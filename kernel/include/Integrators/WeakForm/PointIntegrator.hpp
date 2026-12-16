@@ -108,6 +108,13 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   };
 
   /// Composition of one Equations<Term> resolved at init(), for all its replicas
+  /// Coefficient at the previous state on an element (BDF2): value and first derivatives
+  struct StateValues {
+    int nb = 0;
+    std::vector<double> F;   ///< [q]
+    std::vector<double> dF;  ///< [q nb + b]
+  };
+
   struct ResolvedEquations {
     Family rows;
     int nb_fields = 0;
@@ -124,6 +131,10 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
     std::vector<unsigned int> jacobian_outputs;      ///< outputs of the coefficient c: [c]
     std::vector<bool> theta_time;                    ///< time of the theta-scheme: [c]
     std::vector<bool> previous_auxiliaries;  ///< auxiliary fields at the beginning of the step: [c]
+    std::vector<bool> previous_state;        ///< at the previous state (at_previous_state): [c]
+    /// BDF2: coefficient at the previous state on each element, [r nc + c][element] (empty for
+    /// the other coefficients and with implicit Euler)
+    std::vector<std::vector<StateValues>> previous_state_values;
     std::vector<CoefficientAtPoints> at_points;      ///< values on the element: [r nc + c]
     std::vector<CoefficientView> views;              ///< views on at_points: [r nc + c]
     /// Variational coefficients (or_variational) on the element: [r nc + c]
@@ -146,6 +157,17 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
     std::vector<int> aux_indices;
     std::vector<int> aux_offsets;  ///< first member of the Aux a: [a], nb_aux + 1 values
   };
+
+  /// BDF2: work data of previous_state_at_points
+  std::vector<mfem::Vector> state_dofs_;  ///< element dofs of a state of each block
+  mfem::Array<const mfem::Vector*> state_ptr_;
+  mfem::Array<int> state_vdofs_;
+  CoefficientAtPoints state_at_points_;
+  /// Element dofs of each block of the state (state_dofs_, state_ptr_)
+  void state_dofs(const std::vector<mfem::ParGridFunction>& state, const int elem);
+  /// BDF2: coefficients at the previous state on the element, at its first assembly in the step
+  void previous_state_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
+                                mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir);
 
   std::optional<SystemType> system_;
   int boundary_block_ = -1;        ///< block of a boundary integrator
