@@ -28,6 +28,7 @@
 #include <filesystem>  // NOLINT [avoid  <filesystem> is an unapproved C++17 header.]
 #include <fstream>
 #include <functional>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -70,6 +71,9 @@ class PostProcessing {
   int specialized_frequency_;
   bool enable_compute_energies_;
   bool enable_save_specialized_at_iter_;
+  /// Significant digits of the values written in the *_time_specialized.csv files (parameter
+  /// "csv_precision", 6 by default: precision of the standard streams)
+  int csv_precision_{6};
   bool force_clean_output_dir_;
   std::map<std::string, double> iso_val_to_compute_;
   std::map<std::string, std::tuple<double, double>> integral_to_compute_;

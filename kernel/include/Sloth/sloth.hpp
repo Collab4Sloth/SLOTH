@@ -43,6 +43,8 @@
 #include "Factory/ListFactory.hpp"
 #include "Operators/ListOperators.hpp"
 #include "PostProcessing/postprocessing.hpp"
+#include "PreProcessing/GrainBoundaryTopology.hpp"
+#include "PreProcessing/Microstructure.hpp"
 #include "PreProcessing/TabulatedFunction.hpp"
 #include "Problems/ListProblems.hpp"
 #include "Property/ElasticEnergyHistory.hpp"

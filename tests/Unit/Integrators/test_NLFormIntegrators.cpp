@@ -50,6 +50,9 @@
 //   MobilityX = m0 (1 + X phi0 phi1)        (first coordinate only, X)
 //   SemiImplicitEnergy = phi0^2 phi1e + phi1^2 phi0e^2  (explicit variables phi0e, phi1e)
 //   FirstAuxiliary = a                      (first auxiliary variable)
+//   GrandPotentialTest = omega(eta1, eta2, eta3, mu): grand potential of Aagesen et al. (2018),
+//                        three order parameters and one chemical potential (variables)
+//   SusceptibilityTest = chi(eta1, eta2, eta3) = -d2 omega / d mu2 (k_alpha != k_beta)
 // Variational free energies f(phi, grad phi) (VariationalEnergies.hpp), W = omega phi^2 (1 -
 // phi)^2:
 //   VariationalDoubleWell   = kappa/2 |grad phi|^2 + W,  kappa = 0.15, omega = 120
@@ -65,6 +68,7 @@
 #include "CoupledEnergy.hpp"
 #include "CrackEnergies.hpp"
 #include "FirstAuxiliary.hpp"
+#include "GrandPotentialTest.hpp"
 #include "MobilityCross.hpp"
 #include "MobilityDegenerate.hpp"
 #include "MobilityPhi.hpp"
@@ -207,6 +211,34 @@ Coefficients velocity_with_inflow(double vx, double vy, double inflow, int bdr) 
   Coefficients c = velocity(vx, vy);
   c.add(on_boundary(Coefficient(Glossary::Inflow, inflow), bdr));
   return c;
+}
+
+/// @brief Grand-potential model with three order parameters and one chemical potential (blocks
+/// eta1, eta2, eta3, mu): time derivative alone, omega (Glossary::GrandPotential) on block 0
+std::function<mfem::BlockNonlinearFormIntegrator*(const Context&)> grand_potential_time_maker() {
+  const Coefficients none;
+  const std::vector<Coefficients> coefficients{
+      Coefficients(Coefficient(Glossary::GrandPotential, Scheme::Implicit,
+                               GrandPotentialTest())),
+      none, none, none};
+  return [coefficients](const Context& c) {
+    const Parameters params(Parameter("species_number", 1));
+    SlothNLFormIntegrator<VARS2D>* integ = new GrandPotentialTimeNLFormIntegrator<VARS2D>(
+        Geometry::Cartesian, c.dt, c.u_old, c.aux_old, params, c.auxvars, coefficients);
+    integ->init();
+    return integ;
+  };
+}
+
+/// @brief Spatial terms of the grand-potential model with AllenCahn on the four blocks: omega,
+/// kappa and L for the order parameters; FreeEnergy 0, Capillary 1 and mobility chi(eta) for mu
+std::vector<Coefficients> grand_potential_allen_cahn_coefficients() {
+  const Coefficients eta(Coefficient(Glossary::FreeEnergy, Scheme::Implicit, GrandPotentialTest()),
+                         Coefficient(Glossary::Capillary, 0.15),
+                         Coefficient(Glossary::Mobility, 1.));
+  const Coefficients mu(Coefficient(Glossary::FreeEnergy, 0.), Coefficient(Glossary::Capillary, 1.),
+                        Coefficient(Glossary::Mobility, Scheme::Implicit, SusceptibilityTest()));
+  return {eta, eta, eta, mu};
 }
 
 std::vector<Case> all_cases() {
@@ -395,6 +427,11 @@ std::vector<Case> all_cases() {
        bdr_maker<physics::AdvectionBoundaryCHIntegrator>(
            {velocity_with_inflow(1., 0.5, 3., kRight), none}, 0, kRight),
        kRight},
+      // Grand-potential model (eta1, eta2, eta3, mu)
+      {"GrandPotentialTimeDerivative, 3 order parameters + 1 species", 4,
+       grand_potential_time_maker()},
+      {"AllenCahn, grand potential (3 order parameters + mu)", 4,
+       allen_cahn(grand_potential_allen_cahn_coefficients())},
   };
 }
 

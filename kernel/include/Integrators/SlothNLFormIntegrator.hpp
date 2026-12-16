@@ -143,6 +143,16 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   /// ImplicitSolve (u = u_old + time_step_ k): it differs from the physical time step for
   /// SDIRK stages (gamma dt) and BDF2 (beta dt). Equal to time_step_ if not set.
   double physical_time_step_{-1.};
+  /// History of the multistep scheme of the current step, set by TransientOperator (BDF2 with a
+  /// previous step): u^{n+1} - a u^n + b u^{n-1} = beta dt_n f(u^{n+1}), beta dt_n being
+  /// time_step_. Empty for a one-step scheme and for a backward Euler step of BDF2.
+  struct MultistepHistory {
+    std::vector<mfem::ParGridFunction> u_n;    ///< u^n of each block
+    std::vector<mfem::ParGridFunction> u_nm1;  ///< u^{n-1} of each block
+    double a = 1.;                             ///< coefficient of u^n
+    double b = 0.;                             ///< coefficient of u^{n-1}
+  };
+  std::optional<MultistepHistory> multistep_history_;
   /// Weight of the theta-scheme: the terms of the integrator treated by the scheme are evaluated
   /// with theta u + (1 - theta) u_old (1: implicit Euler, 1/2: Crank-Nicolson). Given by the
   /// parameter "<integrator name>.theta" of the operator (see OperatorBase::set_nlfi_ptr).
@@ -400,9 +410,10 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   std::optional<Coefficient> system_free_energy_;      ///< FreeEnergy of block 0
   std::optional<Coefficient> system_gradient_energy_;  ///< GradientEnergy of block 0, if given
   CoefficientAtPoints se_free_energy_;                 ///< free energy at the points
-  std::vector<mfem::Vector> se_dofs_;                  ///< element dofs of the blocks
-  std::vector<mfem::Vector> afp_dofs_;                 ///< see auxiliary_fields_at_points
-  mfem::Vector afp_grad_;                              ///< see auxiliary_fields_at_points
+  CoefficientAtPoints ci_values_;       ///< coefficient at the points (see coefficient_integrals)
+  std::vector<mfem::Vector> se_dofs_;   ///< element dofs of the blocks
+  std::vector<mfem::Vector> afp_dofs_;  ///< see auxiliary_fields_at_points
+  mfem::Vector afp_grad_;               ///< see auxiliary_fields_at_points
   mfem::Vector se_values_, se_gradients_, se_aux_values_, se_aux_gradients_, se_coordinates_;
   mfem::Vector se_zero_gradients_, se_zero_aux_gradients_, se_F_, se_F0_;
   mfem::DenseMatrix se_points_;  ///< physical coordinates of the points (dim x nip)
@@ -426,10 +437,27 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   SystemEnergies system_energies(const mfem::Array<const mfem::FiniteElement*>& el,
                                  mfem::ElementTransformation& Tr,
                                  const mfem::Array<const mfem::Vector*>& elfun);
+  /// Integrals of coefficients on an element, at the integration points of the assembly
+  std::vector<double> coefficient_integrals(std::vector<Coefficient>& coefficients,
+                                            const mfem::Array<const mfem::FiniteElement*>& el,
+                                            mfem::ElementTransformation& Tr,
+                                            const mfem::Array<const mfem::Vector*>& elfun);
+  /// Coefficient at the integration points of an element for given element dofs (e.g. those of
+  /// a previous state), with the values {u, u}: the tables of the assembly are not used
+  void eval_coefficient_with_dofs(Coefficient& coef, const int var_blk, const unsigned int outputs,
+                                  const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+                                  const mfem::IntegrationRule& ir,
+                                  const mfem::Array<const mfem::Vector*>& elfun,
+                                  const std::vector<mfem::ParGridFunction>& aux_gf,
+                                  CoefficientAtPoints& out);
 
   /// Physical time step of the current step (see physical_time_step_)
   void set_physical_time_step(const double dt);
   double get_physical_time_step() const;
+  /// History of the multistep scheme of the current step (see multistep_history_)
+  void set_multistep_history(std::vector<mfem::ParGridFunction> u_n,
+                             std::vector<mfem::ParGridFunction> u_nm1, const double a,
+                             const double b);
 
   //////////////////////////////////////////////////////////////////////////////
   // Coefficients evaluated at all the quadrature points of the local mesh, before the assembly

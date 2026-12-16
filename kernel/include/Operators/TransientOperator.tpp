@@ -39,6 +39,9 @@
 
 #include "AnalyticalFunctions/AnalyticalFunctions.hpp"
 #include "Coefficients/MfemCoefficient.hpp"
+// Integrators of #239 not yet ported to weak_form::PointIntegrator
+#include "Integrators/GrandPotentialTimeNLFormIntegrator.hpp"
+#include "Integrators/MassTimeNLFormIntegrator.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Operators/OperatorBase.hpp"
@@ -487,8 +490,51 @@ SlothNLFormIntegrator<Variables<T, DIM>>* TransientOperator<T, DIM>::set_lhs_nlf
 
   MFEM_VERIFY(lhs != nullptr, verify_msg.c_str());
   lhs->set_physical_time_step(this->current_dt_ > 0. ? this->current_dt_ : dt);
+  this->set_multistep_history(*lhs, dt);
   lhs->init();
   return lhs;
+}
+
+/**
+ * @brief BDF2 step with a previous step: give the history u^n, u^{n-1} and the coefficients
+ * (a, b) of the scheme to the integrator of the time derivative (see
+ * SlothNLFormIntegrator::set_multistep_history).
+ *
+ * The time step given to ImplicitSolve is beta dt_n (BDF2Solver), dt_n being the physical time
+ * step current_dt_. The history is given only if dt matches beta dt_n: not to an integrator built
+ * outside a BDF2 step (initialization), nor for the backward Euler first step.
+ * u^n and u^{n-1} are the last two entries of the history of the variables, as in
+ * SlothBDF2Solver (transferred by the AMR).
+ *
+ * @tparam T Finite Element collection (mfem object)
+ * @tparam DIM Spatial dimension
+ * @param lhs integrator of the time derivative
+ * @param dt time step given to ImplicitSolve
+ */
+template <class T, int DIM>
+void TransientOperator<T, DIM>::set_multistep_history(SlothNLFormIntegrator<Variables<T, DIM>>& lhs,
+                                                      const double dt) {
+  if (this->bdf2_solver_ == nullptr || this->vars_ == nullptr) return;
+  const double dt_prev = this->bdf2_solver_->GetPreviousTimeStep();
+  const double dt_n = this->current_dt_;
+  if (dt_prev <= 0. || dt_n <= 0.) return;
+  mfem::real_t a = 1., b = 0., beta = 1.;
+  BDF2Solver::Coefficients(dt_n / dt_prev, a, b, beta);
+  if (std::abs(beta * dt_n - dt) > 1.e-12 * std::abs(dt)) return;
+
+  const size_t nb = this->vars_->get_variables_number();
+  std::vector<mfem::ParGridFunction> u_n, u_nm1;
+  u_n.reserve(nb);
+  u_nm1.reserve(nb);
+  for (size_t i = 0; i < nb; i++) {
+    auto& var = (*this->vars_)[i];
+    auto* fes = this->fes_[static_cast<int>(i)];
+    u_n.emplace_back(fes);
+    u_n.back().SetFromTrueDofs(var.get_last());
+    u_nm1.emplace_back(fes);
+    u_nm1.back().SetFromTrueDofs(var.get_second_to_last());
+  }
+  lhs.set_multistep_history(std::move(u_n), std::move(u_nm1), a, b);
 }
 
 /**
@@ -1013,6 +1059,10 @@ void TransientOperator<T, DIM>::ImplicitSolve(const double dt, const mfem::Vecto
     }
     this->SetTransientParameters(dt, v_vect);
     reduced_oper->SetParameters(dt, &u);
+    // Newton unknown k: u = u (Dirichlet values included) + dt k
+    if (this->round_off_controller_) {
+      this->round_off_controller_->SetStep(dt, u);
+    }
   }
   MATools::MATrace::stop("SetTransientParams");
 
@@ -1158,6 +1208,16 @@ SlothNLFormIntegrator<Variables<T, DIM>>* TransientOperator<T, DIM>::get_lhs_int
     case Integrators::HeatTimeDerivative: {
       return new physics::HeatTimeIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
                                                    this->auxvariables_, this->coefficients_);
+    }
+    case Integrators::MassTimeDerivative: {
+      return new MassTimeNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      break;
+    }
+    case Integrators::GrandPotentialTimeDerivative: {
+      return new GrandPotentialTimeNLFormIntegrator<Variables<T, DIM>>(
+          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      break;
     }
     case Integrators::SplitTimeDerivative: {
       return new physics::SplitTimeDerivativeIntegrator<VARS>(

@@ -558,6 +558,11 @@ void Problem<OPE, VAR, PST>::save_csv(const int iter, const double current_time)
     if (this->get_pst().get_enable_compute_energies()) {
       this->oper_.ComputeEnergies(iter, current_time, current_time_step, u_vect);
     }
+    // Integrals of coefficients (set_integral_coefficients)
+    if (!this->vect_integral_coefficient_.empty()) {
+      this->oper_.ComputeCoefficientIntegrals(iter, current_time, current_time_step, u_vect,
+                                              this->vect_integral_coefficient_);
+    }
   }
   // // Save variables for visualization
   // ProblemBase<VAR, PST>::post_processing(iter, current_time);

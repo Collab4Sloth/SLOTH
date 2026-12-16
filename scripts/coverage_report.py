@@ -97,7 +97,10 @@ def main():
                "--html-details", str(output / "coverage.html"),
                "--print-summary",
                # Counters of a source file removed since they were written
-               "--gcov-ignore-errors", "source_not_found"]
+               "--gcov-ignore-errors", "source_not_found",
+               # Loops of the microstructure generator run more than 2^32 times over the tests:
+               # true counts, above the default threshold of gcovr for the gcov bug 68080
+               "--gcov-ignore-parse-errors", "suspicious_hits.warn_once_per_file"]
     for gcno in orphans:
         command += ["--gcov-exclude", re.escape(str(gcno))]
     if args.gcov_executable:
