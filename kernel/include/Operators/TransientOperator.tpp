@@ -1149,26 +1149,44 @@ template <class T, int DIM>
 SlothNLFormIntegrator<Variables<T, DIM>>* TransientOperator<T, DIM>::get_lhs_integrator(
     const double dt, const std::string integrator, const std::vector<mfem::ParGridFunction>& vun,
     const std::vector<mfem::ParGridFunction>& vauxn, const Parameters& all_params) {
+  using VARS = Variables<T, DIM>;
+  // TEMPORARY: former integrators if SLOTH_LEGACY_INTEGRATORS is set (comparisons)
+  const bool legacy = physics::legacy_integrators();
   switch (Integrators::from(integrator)) {
     case Integrators::TimeDerivative: {
-      return new TimeNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new TimeNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                              this->auxvariables_, this->coefficients_);
+      }
+      return new physics::TimeDerivativeIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
-      break;
     }
     case Integrators::HeatTimeDerivative: {
-      return new HeatTimeNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
-      break;
+      if (legacy) {
+        return new HeatTimeNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                  this->auxvariables_, this->coefficients_);
+      }
+      return new physics::HeatTimeIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                   this->auxvariables_, this->coefficients_);
     }
     case Integrators::SplitTimeDerivative: {
-      return new TimeCHNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new TimeCHNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                this->auxvariables_, this->coefficients_);
+      }
+      return new physics::SplitTimeDerivativeIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
-      break;
     }
     case Integrators::RelaxationTimeDerivative: {
-      return new RelaxationTimeNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new RelaxationTimeNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                        all_params, this->auxvariables_,
+                                                        this->coefficients_);
+      }
+      // Variational relaxation time in a block -> RelaxationTimeVariational
+      return weak_form::make_integrator<VARS, physics::RelaxationTimeVariational,
+                                        physics::RelaxationTime>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
-      break;
     }
     default:
       mfem::mfem_error("LHS Integrators not found. Please check your data.");

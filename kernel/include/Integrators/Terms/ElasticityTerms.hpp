@@ -59,7 +59,7 @@ struct LinearElasticityTerm {
   /// Block (i, k): d sigma_i / d(grad u_k) = mu (delta_ik I + e_k e_i^T) + lambda e_i e_k^T
   bool jacobian(const QuadraturePoint& p, const int i, const int k, WeakFormDerivative& dR) const {
     dR.grad_psi.grad_du = mu(p) * unit_matrix(k, i) + lambda(p) * unit_matrix(i, k);
-    if (i == k) dR.grad_psi.grad_du += mu(p) * Identity;
+    if (i == k) dR.grad_psi.grad_du += mu(p) * identity();
     return true;
   }
 };

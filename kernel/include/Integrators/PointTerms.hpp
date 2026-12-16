@@ -38,32 +38,32 @@
 struct Vector3 {
   double c[3] = {0., 0., 0.};
 
-  double& operator[](const int i) { return c[i]; }
-  double operator[](const int i) const { return c[i]; }
-  Vector3& operator+=(const Vector3& b) {
+  MFEM_HOST_DEVICE double& operator[](const int i) { return c[i]; }
+  MFEM_HOST_DEVICE double operator[](const int i) const { return c[i]; }
+  MFEM_HOST_DEVICE Vector3& operator+=(const Vector3& b) {
     for (int i = 0; i < 3; ++i) c[i] += b.c[i];
     return *this;
   }
-  Vector3& operator-=(const Vector3& b) {
+  MFEM_HOST_DEVICE Vector3& operator-=(const Vector3& b) {
     for (int i = 0; i < 3; ++i) c[i] -= b.c[i];
     return *this;
   }
 };
 
-inline Vector3 operator+(Vector3 a, const Vector3& b) { return a += b; }
-inline Vector3 operator-(Vector3 a, const Vector3& b) { return a -= b; }
-inline Vector3 operator-(const Vector3& a) {
+MFEM_HOST_DEVICE inline Vector3 operator+(Vector3 a, const Vector3& b) { return a += b; }
+MFEM_HOST_DEVICE inline Vector3 operator-(Vector3 a, const Vector3& b) { return a -= b; }
+MFEM_HOST_DEVICE inline Vector3 operator-(const Vector3& a) {
   Vector3 r;
   for (int i = 0; i < 3; ++i) r.c[i] = -a.c[i];
   return r;
 }
-inline Vector3 operator*(const double s, const Vector3& a) {
+MFEM_HOST_DEVICE inline Vector3 operator*(const double s, const Vector3& a) {
   Vector3 r;
   for (int i = 0; i < 3; ++i) r.c[i] = s * a.c[i];
   return r;
 }
-inline Vector3 operator*(const Vector3& a, const double s) { return s * a; }
-inline double dot(const Vector3& a, const Vector3& b) {
+MFEM_HOST_DEVICE inline Vector3 operator*(const Vector3& a, const double s) { return s * a; }
+MFEM_HOST_DEVICE inline double dot(const Vector3& a, const Vector3& b) {
   return a.c[0] * b.c[0] + a.c[1] * b.c[1] + a.c[2] * b.c[2];
 }
 
@@ -71,9 +71,9 @@ inline double dot(const Vector3& a, const Vector3& b) {
 struct Matrix3 {
   double c[3][3] = {};
 
-  double& operator()(const int i, const int j) { return c[i][j]; }
-  double operator()(const int i, const int j) const { return c[i][j]; }
-  Matrix3& operator+=(const Matrix3& b) {
+  MFEM_HOST_DEVICE double& operator()(const int i, const int j) { return c[i][j]; }
+  MFEM_HOST_DEVICE double operator()(const int i, const int j) const { return c[i][j]; }
+  MFEM_HOST_DEVICE Matrix3& operator+=(const Matrix3& b) {
     for (int i = 0; i < 3; ++i) {
       for (int j = 0; j < 3; ++j) c[i][j] += b.c[i][j];
     }
@@ -81,21 +81,23 @@ struct Matrix3 {
   }
 };
 
-inline Matrix3 operator+(Matrix3 a, const Matrix3& b) { return a += b; }
-inline Matrix3 operator*(const double s, const Matrix3& a) {
+MFEM_HOST_DEVICE inline Matrix3 operator+(Matrix3 a, const Matrix3& b) { return a += b; }
+MFEM_HOST_DEVICE inline Matrix3 operator*(const double s, const Matrix3& a) {
   Matrix3 r;
   for (int i = 0; i < 3; ++i) {
     for (int j = 0; j < 3; ++j) r.c[i][j] = s * a.c[i][j];
   }
   return r;
 }
-inline Matrix3 operator*(const Matrix3& a, const double s) { return s * a; }
+MFEM_HOST_DEVICE inline Matrix3 operator*(const Matrix3& a, const double s) { return s * a; }
 
 /// Identity matrix
-inline constexpr Matrix3 Identity{{{1., 0., 0.}, {0., 1., 0.}, {0., 0., 1.}}};
+MFEM_HOST_DEVICE constexpr Matrix3 identity() {
+  return Matrix3{{{1., 0., 0.}, {0., 1., 0.}, {0., 0., 1.}}};
+}
 
 /// Matrix with 1 at (i, j), 0 elsewhere
-inline Matrix3 unit_matrix(const int i, const int j) {
+MFEM_HOST_DEVICE inline Matrix3 unit_matrix(const int i, const int j) {
   Matrix3 m;
   m.c[i][j] = 1.;
   return m;

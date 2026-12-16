@@ -105,19 +105,22 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   std::vector<int> pt_group_;
   std::vector<mfem::Vector> pt_shapes_;
   std::vector<mfem::DenseMatrix> pt_dshapes_;
+  void interpolate_block_fields(std::span<const mfem::Vector* const> fields, const int nb,
+                                const int dim);
+
+ protected:
+  bool isAxisymmetric() const noexcept;
+
+  // Shape functions of the blocks at an integration point (blocks with the same finite element
+  // share them) and contribution of one point to an element matrix (see PointTerms.hpp)
   void prepare_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el, const int dim);
   void calc_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
                          mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
   const mfem::Vector& block_shape(const int b) const;
   const mfem::DenseMatrix& block_dshape(const int b) const;
-  void interpolate_block_fields(std::span<const mfem::Vector* const> fields, const int nb,
-                                const int dim);
   void add_point_jacobian(const WeakFormDerivative& dR, const double w, const mfem::Vector& shape,
                           const mfem::DenseMatrix& dshape, const mfem::Vector& shape_col,
                           const mfem::DenseMatrix& dshape_col, mfem::DenseMatrix& elmat);
-
- protected:
-  bool isAxisymmetric() const noexcept;
 
   //////////////////////////////////////////////////////////////////////////////
   // Evaluation of {u, u_old} and of the auxiliary fields at integration points
@@ -332,6 +335,23 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
                              const mfem::Array<const mfem::Vector*>& elfun,
                              const std::vector<mfem::ParGridFunction>& aux_gf, const bool jacobian,
                              VariationalAtPoints& v);
+  /// Variational coefficient F(u, grad u) of the first blocks at the integration points of an
+  /// element: value and, if derivatives is true and F is not explicit, first derivatives
+  void variational_coefficient_at_points(const Coefficient& f, const mfem::FiniteElement& fe,
+                                         mfem::ElementTransformation& Tr,
+                                         const mfem::IntegrationRule& ir,
+                                         const mfem::Array<const mfem::Vector*>& elfun,
+                                         const std::vector<mfem::ParGridFunction>& aux_gf,
+                                         const ValuesAt values_at, const bool derivatives,
+                                         VariationalAtPoints& v);
+  /// Inputs of a variational function of the first nb blocks at the integration points of an
+  /// element (values, gradients, explicit and auxiliary variables, coordinates)
+  void variational_inputs(const Coefficient& f, const int nb, const std::string& what,
+                          const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+                          const mfem::IntegrationRule& ir,
+                          const mfem::Array<const mfem::Vector*>& elfun,
+                          const std::vector<mfem::ParGridFunction>& aux_gf,
+                          const ValuesAt values_at, VariationalAtPoints& v);
 
   /// Values {u, u_old} and auxiliary fields at the integration points of an element
   struct ElementValues {

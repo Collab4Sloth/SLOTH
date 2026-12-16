@@ -38,6 +38,7 @@
 #include "BCs/BoundaryConditions.hpp"
 #include "Coefficients/Coefficients.hpp"
 #include "Integrators/ListIntegrators.hpp"
+#include "Physics/ListPhysics.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Options/Options.hpp"
 #include "Parameters/Parameter.hpp"
@@ -987,65 +988,141 @@ template <class T, int DIM>
 SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::get_rhs_integrator(
     const double dt, const std::string integrator, const std::vector<mfem::ParGridFunction>& vun,
     const std::vector<mfem::ParGridFunction>& vauxn, const Parameters& all_params) {
+  using VARS = Variables<T, DIM>;
+  // TEMPORARY: former integrators if SLOTH_LEGACY_INTEGRATORS is set (comparisons)
+  const bool legacy = physics::legacy_integrators();
   switch (Integrators::from(integrator)) {
     case Integrators::MassFlux: {
-      return new MassDiffusionFluxNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new MassDiffusionFluxNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                           all_params, this->auxvariables_,
+                                                           this->coefficients_);
+      }
+      return new physics::MassDiffusionFluxIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::Fick: {
-      return new FickNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      if (legacy) {
+        return new FickNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                              this->auxvariables_, this->coefficients_);
+      }
+      return new physics::FickIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                               this->auxvariables_, this->coefficients_);
     }
     case Integrators::Fourier: {
-      return new FourierNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      if (legacy) {
+        return new FourierNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                 this->auxvariables_, this->coefficients_);
+      }
+      return new physics::FourierIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                  this->auxvariables_, this->coefficients_);
     }
     case Integrators::CahnHilliard: {
-      return new CahnHilliardNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new CahnHilliardNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                      this->auxvariables_, this->coefficients_);
+      }
+      // Variational FreeEnergy of block 0 -> CahnHilliardVariational
+      return weak_form::make_integrator<VARS, physics::CahnHilliardVariational,
+                                        physics::CahnHilliard>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::AllenCahn: {
-      return new AllenCahnNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new AllenCahnNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                   this->auxvariables_, this->coefficients_);
+      }
+      // Variational FreeEnergy of block 0 -> AllenCahnVariational
+      return weak_form::make_integrator<VARS, physics::AllenCahnVariational, physics::AllenCahn>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::SplitAllenCahn: {
-      return new BlockAllenCahnNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new BlockAllenCahnNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                        all_params, this->auxvariables_,
+                                                        this->coefficients_);
+      }
+      return new physics::SplitAllenCahnIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::MeltingTemperature: {
-      return new MeltingTemperatureNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new MeltingTemperatureNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                            all_params, this->auxvariables_,
+                                                            this->coefficients_);
+      }
+      return new physics::MeltingTemperatureIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::MeltingCalphad: {
-      return new MeltingCalphadNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new MeltingCalphadNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                        all_params, this->auxvariables_,
+                                                        this->coefficients_);
+      }
+      return new physics::MeltingCalphadIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::MeltingConstant: {
-      return new MeltingConstantNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new MeltingConstantNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                         all_params, this->auxvariables_,
+                                                         this->coefficients_);
+      }
+      return new physics::MeltingConstantIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::LatentHeat: {
-      return new LatentHeatNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new LatentHeatNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                    this->auxvariables_, this->coefficients_);
+      }
+      // LatentHeat coefficient in a block -> linear variant, else dissipative variant
+      return weak_form::make_integrator<VARS, physics::LatentHeatLinear,
+                                        physics::LatentHeatDissipative>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::SourceTerm: {
-      return new SourceTermNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      if (legacy) {
+        return new SourceTermNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                    this->auxvariables_, this->coefficients_);
+      }
+      return new physics::SourceTermIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                     this->auxvariables_, this->coefficients_);
     }
     case Integrators::Advection: {
-      return new AdvectionNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      if (legacy) {
+        return new AdvectionNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                   this->auxvariables_, this->coefficients_);
+      }
+      return new physics::AdvectionIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                    this->auxvariables_, this->coefficients_);
     }
     case Integrators::SplitAdvection: {
-      return new SplitAdvectionNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new SplitAdvectionNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                        all_params, this->auxvariables_,
+                                                        this->coefficients_);
+      }
+      return new physics::SplitAdvectionIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::LinearElasticity: {
-      return new LinearElasticityNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new LinearElasticityNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                          all_params, this->auxvariables_,
+                                                          this->coefficients_);
+      }
+      return new physics::LinearElasticityIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::ElasticEnergy: {
-      return new ElasticEnergyNLFormIntegrator<Variables<T, DIM>>(
+      if (legacy) {
+        return new ElasticEnergyNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                       all_params, this->auxvariables_,
+                                                       this->coefficients_);
+      }
+      return new physics::ElasticEnergyIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     default:
@@ -1071,30 +1148,51 @@ SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::get_bdr_integrat
     const double dt, const std::string integrator, const std::vector<mfem::ParGridFunction>& vun,
     const std::vector<mfem::ParGridFunction>& vauxn, const Parameters& all_params,
     const unsigned int block, const unsigned int bdr_id) {
+  using VARS = Variables<T, DIM>;
+  // TEMPORARY: former integrators if SLOTH_LEGACY_INTEGRATORS is set (comparisons)
+  const bool legacy = physics::legacy_integrators();
   switch (Integrators::from(integrator)) {
     case Integrators::Neumann: {
-      return new NeumannNLFormIntegrator<Variables<T, DIM>>(this->geometry_, dt, vun, vauxn,
-                                                            all_params, this->auxvariables_,
-                                                            this->coefficients_, block, bdr_id);
-      break;
+      if (legacy) {
+        return new NeumannNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                 this->auxvariables_, this->coefficients_, block,
+                                                 bdr_id);
+      }
+      return new physics::NeumannIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                  this->auxvariables_, this->coefficients_, block,
+                                                  bdr_id);
     }
     case Integrators::Robin: {
-      return new RobinNLFormIntegrator<Variables<T, DIM>>(this->geometry_, dt, vun, vauxn,
-                                                          all_params, this->auxvariables_,
-                                                          this->coefficients_, block, bdr_id);
-      break;
+      if (legacy) {
+        return new RobinNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                               this->auxvariables_, this->coefficients_, block,
+                                               bdr_id);
+      }
+      return new physics::RobinIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                this->auxvariables_, this->coefficients_, block,
+                                                bdr_id);
     }
     case Integrators::AdvectionBoundary: {
       // AdvectionBoundary added on boundaries holding an Inflow coefficient.
-      return new AdvectionBoundaryNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_,
-          block, bdr_id);
+      if (legacy) {
+        return new AdvectionBoundaryNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                           all_params, this->auxvariables_,
+                                                           this->coefficients_, block, bdr_id);
+      }
+      return new physics::AdvectionBoundaryIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                            all_params, this->auxvariables_,
+                                                            this->coefficients_, block, bdr_id);
     }
     case Integrators::AdvectionBoundaryCH: {
       // AdvectionBoundaryCH added on boundaries holding an Inflow coefficient.
-      return new AdvectionBoundaryCHNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_,
-          block, bdr_id);
+      if (legacy) {
+        return new AdvectionBoundaryCHNLFormIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                             all_params, this->auxvariables_,
+                                                             this->coefficients_, block, bdr_id);
+      }
+      return new physics::AdvectionBoundaryCHIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                              all_params, this->auxvariables_,
+                                                              this->coefficients_, block, bdr_id);
     }
     default:
       mfem::mfem_error("Boundary Integrators not found. Please check your data.");

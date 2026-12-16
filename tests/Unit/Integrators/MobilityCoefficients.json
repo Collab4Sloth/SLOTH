@@ -129,5 +129,19 @@
         "constants": "(t:T)",
         "class_name": "TimeSource",
         "outputfile": "TimeSource"
+    },
+    {
+        "expression": "0.5 + X*Y",
+        "variables": "phi",
+        "coordinates": "X,Y",
+        "class_name": "VelocityXY",
+        "outputfile": "VelocityXY"
+    },
+    {
+        "expression": "0.5 - Y",
+        "variables": "phi",
+        "coordinates": "X,Y",
+        "class_name": "VelocitySign",
+        "outputfile": "VelocitySign"
     }
 ]

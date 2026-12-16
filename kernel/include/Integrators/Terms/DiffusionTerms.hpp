@@ -45,7 +45,7 @@ struct DiffusionFluxTerm {
 
   /// dR = integral of grad(psi) . (theta D grad(du) + D'(u) du grad(u))
   void jacobian(const QuadraturePoint& p, WeakFormDerivative& dR) const {
-    dR.grad_psi.grad_du = theta * D(p) * Identity;
+    dR.grad_psi.grad_du = theta * D(p) * identity();
     dR.grad_psi.du = D.du(p) * p.grad(u);
   }
 };
@@ -78,7 +78,7 @@ struct StabilizedFluxTerm {
 
   /// dR = integral of grad(psi) . (D grad(du) + D'(u) du grad(u - u_old))
   void jacobian(const QuadraturePoint& p, WeakFormDerivative& dR) const {
-    dR.grad_psi.grad_du = D(p) * Identity;
+    dR.grad_psi.grad_du = D(p) * identity();
     dR.grad_psi.du = D.du(p) * (p.grad(u) - p.grad(u_old));
   }
 };

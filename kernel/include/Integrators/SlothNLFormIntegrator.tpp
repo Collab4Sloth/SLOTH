@@ -2345,69 +2345,15 @@ void SlothNLFormIntegrator<VARS>::variational_at_points(
     const mfem::Array<const mfem::Vector*>& elfun, const std::vector<mfem::ParGridFunction>& aux_gf,
     const bool jacobian, VariationalAtPoints& v) {
   const int nb = nb_variables;
-  const auto unb = static_cast<std::size_t>(nb);
   const int nip = ir.GetNPoints();
   const int sdim = Tr.GetSpaceDim();
-  const int elem = Tr.ElementNo;
-  MFEM_VERIFY(f.variational_dimension() == sdim,
-              "Error in " + this->integrator_name_ + ": dimension of the free energy (" +
-                  std::to_string(f.variational_dimension()) +
-                  ") different from the dimension of the mesh (" + std::to_string(sdim) + ").");
   MFEM_VERIFY(f.variational_nb_variables() == nb,
               "Error in " + this->integrator_name_ + ": free energy of " +
                   std::to_string(f.variational_nb_variables()) + " variables for " +
                   std::to_string(nb) + " blocks: the variables of the free energy are the blocks.");
-  MFEM_VERIFY(nb <= elfun.Size(), "Error in " + this->integrator_name_ +
-                                      ": more variables of the free energy than blocks.");
+  this->variational_inputs(f, nb, "free energy", fe, Tr, ir, elfun, aux_gf, ValuesAt::Unknowns, v);
   const bool explicit_energy = f.is_explicit();
-  const bool semi_implicit = f.is_semi_implicit();
-  const bool explicit_gradients = semi_implicit && f.uses_explicit_gradients();
-  const bool auxiliary_gradients = f.uses_auxiliary_gradients();
-  v.nb = nb;
-  v.dim = sdim;
   v.isotropic = isotropic;
-
-  // Element dofs of u and, if needed, of u_old
-  v.dofs_u.resize(unb);
-  for (std::size_t b = 0; b < unb; ++b) {
-    v.dofs_u[b] = *elfun[static_cast<int>(b)];
-  }
-  if (explicit_energy || semi_implicit) {
-    v.dofs_u_old.resize(unb);
-    for (std::size_t b = 0; b < unb; ++b) {
-      const mfem::FiniteElementSpace* fes = this->u_old_[b].FESpace();
-      MFEM_VERIFY(elem < fes->GetNE() && this->same_finite_element(*fes->GetFE(elem), fe),
-                  "Error in " + this->integrator_name_ +
-                      ": the previous values of the blocks must be on the finite element space of "
-                      "the blocks.");
-      this->u_old_[b].GetElementDofValues(elem, v.dofs_u_old[b]);
-    }
-  }
-
-  // Variables (u or u_old) and explicit variables (u_old) with their gradients
-  fields_at_points(fe, Tr, ir, explicit_energy ? v.dofs_u_old : v.dofs_u, v.values, &v.gradients);
-  if (semi_implicit) {
-    fields_at_points(fe, Tr, ir, v.dofs_u_old, v.explicit_values,
-                     explicit_gradients ? &v.explicit_gradients : nullptr);
-  } else {
-    v.explicit_values.SetSize(0);
-  }
-  if (!explicit_gradients) v.explicit_gradients.SetSize(0);
-
-  // Auxiliary variables with their gradients
-  this->auxiliary_fields_at_points(fe, Tr, ir, aux_gf, v.auxiliary_values,
-                                   auxiliary_gradients ? &v.auxiliary_gradients : nullptr);
-  if (!auxiliary_gradients) v.auxiliary_gradients.SetSize(0);
-
-  // Physical coordinates of the points
-  if (f.uses_coordinates()) {
-    Tr.Transform(ir, v.points);  // sdim x nip, column q = point q
-    v.coordinates.SetSize(v.points.Height() * nip);
-    std::copy(v.points.GetData(), v.points.GetData() + v.coordinates.Size(),
-              v.coordinates.HostWrite());
-  } else {
-    v.coordinates.SetSize(0);
-  }
 
   // Derivatives of the free energy (second ones: no contribution of an explicit energy)
   const int nd = nb * sdim;
@@ -2436,5 +2382,146 @@ void SlothNLFormIntegrator<VARS>::variational_at_points(
       f.eval_variational_batch(nip, v.values, v.explicit_values, v.auxiliary_values, v.gradients,
                                v.explicit_gradients, v.auxiliary_gradients, v.coordinates, outputs),
       "Error in " + this->integrator_name_ + ": evaluation of the free energy.");
+}
+
+/**
+ * @brief Inputs of a variational function f(u, grad u) of the first nb blocks at all the
+ * integration points of an element (see variational_at_points): values and gradients of u
+ * (implicit f) or of u_old (explicit f), explicit variables u_old of a semi-implicit f, auxiliary
+ * fields with their gradients and coordinates of the points. For the integrators of the time
+ * derivative (ValuesAt::EndOfStep), whose unknown is k, u = u_old + dt k.
+ *
+ * @param f Variational function
+ * @param nb Number of variables of f (first blocks)
+ * @param what Name of f in the error messages
+ * @param fe Finite element of the blocks
+ * @param Tr Transformation of the element
+ * @param ir Integration rule
+ * @param elfun Values of the dofs of each block (u, or k at the end of the step)
+ * @param aux_gf Auxiliary fields
+ * @param values_at Values of the variables: unknowns or end of the step
+ * @param v Inputs at the points
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::variational_inputs(
+    const Coefficient& f, const int nb, const std::string& what, const mfem::FiniteElement& fe,
+    mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+    const mfem::Array<const mfem::Vector*>& elfun, const std::vector<mfem::ParGridFunction>& aux_gf,
+    const ValuesAt values_at, VariationalAtPoints& v) {
+  const auto unb = static_cast<std::size_t>(nb);
+  const int nip = ir.GetNPoints();
+  const int sdim = Tr.GetSpaceDim();
+  const int elem = Tr.ElementNo;
+  MFEM_VERIFY(values_at != ValuesAt::Current,
+              "Error in " + this->integrator_name_ + ": the " + what +
+                  " is evaluated with the unknowns or at the end of the step.");
+  MFEM_VERIFY(f.variational_dimension() == sdim,
+              "Error in " + this->integrator_name_ + ": dimension of the " + what + " (" +
+                  std::to_string(f.variational_dimension()) +
+                  ") different from the dimension of the mesh (" + std::to_string(sdim) + ").");
+  MFEM_VERIFY(nb <= elfun.Size(), "Error in " + this->integrator_name_ +
+                                      ": more variables of the " + what + " than blocks.");
+  const bool explicit_f = f.is_explicit();
+  const bool semi_implicit = f.is_semi_implicit();
+  const bool explicit_gradients = semi_implicit && f.uses_explicit_gradients();
+  const bool auxiliary_gradients = f.uses_auxiliary_gradients();
+  const bool end_of_step = values_at == ValuesAt::EndOfStep;
+  v.nb = nb;
+  v.dim = sdim;
+
+  // Element dofs of u_old if needed, and of u (u_old + dt k at the end of the step)
+  if (explicit_f || semi_implicit || end_of_step) {
+    v.dofs_u_old.resize(unb);
+    for (std::size_t b = 0; b < unb; ++b) {
+      const mfem::FiniteElementSpace* fes = this->u_old_[b].FESpace();
+      MFEM_VERIFY(elem < fes->GetNE() && this->same_finite_element(*fes->GetFE(elem), fe),
+                  "Error in " + this->integrator_name_ +
+                      ": the previous values of the blocks must be on the finite element space of "
+                      "the blocks.");
+      this->u_old_[b].GetElementDofValues(elem, v.dofs_u_old[b]);
+    }
+  }
+  v.dofs_u.resize(unb);
+  for (std::size_t b = 0; b < unb; ++b) {
+    v.dofs_u[b] = *elfun[static_cast<int>(b)];
+    if (end_of_step) {
+      v.dofs_u[b] *= this->time_step_;
+      v.dofs_u[b] += v.dofs_u_old[b];
+    }
+  }
+
+  // Variables (u or u_old) and explicit variables (u_old) with their gradients
+  fields_at_points(fe, Tr, ir, explicit_f ? v.dofs_u_old : v.dofs_u, v.values, &v.gradients);
+  if (semi_implicit) {
+    fields_at_points(fe, Tr, ir, v.dofs_u_old, v.explicit_values,
+                     explicit_gradients ? &v.explicit_gradients : nullptr);
+  } else {
+    v.explicit_values.SetSize(0);
+  }
+  if (!explicit_gradients) v.explicit_gradients.SetSize(0);
+
+  // Auxiliary variables with their gradients
+  this->auxiliary_fields_at_points(fe, Tr, ir, aux_gf, v.auxiliary_values,
+                                   auxiliary_gradients ? &v.auxiliary_gradients : nullptr);
+  if (!auxiliary_gradients) v.auxiliary_gradients.SetSize(0);
+
+  // Physical coordinates of the points
+  if (f.uses_coordinates()) {
+    Tr.Transform(ir, v.points);  // sdim x nip, column q = point q
+    v.coordinates.SetSize(v.points.Height() * nip);
+    std::copy(v.points.GetData(), v.points.GetData() + v.coordinates.Size(),
+              v.coordinates.HostWrite());
+  } else {
+    v.coordinates.SetSize(0);
+  }
+}
+
+/**
+ * @brief Variational coefficient F(u, grad u) of the first blocks at all the integration points
+ * of an element, by batch (eval_variational_batch): value and, if derivatives is true and F is
+ * not explicit, first derivatives with respect to the variables and to the components of their
+ * gradients (v.F, v.df_dvar, v.df_dgrad; empty derivatives otherwise). Inputs: see
+ * variational_inputs.
+ *
+ * @param f Variational coefficient
+ * @param fe Finite element of the blocks
+ * @param Tr Transformation of the element
+ * @param ir Integration rule
+ * @param elfun Values of the dofs of each block
+ * @param aux_gf Auxiliary fields
+ * @param values_at Values of the variables: unknowns or end of the step
+ * @param derivatives First derivatives required (Jacobian)
+ * @param v Value and derivatives at the points
+ */
+template <class VARS>
+void SlothNLFormIntegrator<VARS>::variational_coefficient_at_points(
+    const Coefficient& f, const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun,
+    const std::vector<mfem::ParGridFunction>& aux_gf, const ValuesAt values_at,
+    const bool derivatives, VariationalAtPoints& v) {
+  const int nb = f.variational_nb_variables();
+  MFEM_VERIFY(nb >= 1, "Error in " + this->integrator_name_ +
+                           ": a variational coefficient has at least one variable.");
+  this->variational_inputs(f, nb, "variational coefficient", fe, Tr, ir, elfun, aux_gf, values_at,
+                           v);
+  const int nip = ir.GetNPoints();
+  v.isotropic = false;
+  v.with_second_derivatives = false;
+  VariationalBatch outputs;
+  v.F.SetSize(nip);
+  outputs.F = &v.F;
+  if (derivatives && !f.is_explicit()) {
+    v.df_dvar.SetSize(nip * nb);
+    v.df_dgrad.SetSize(nip * nb * v.dim);
+    outputs.df_dvar = &v.df_dvar;
+    outputs.df_dgrad = &v.df_dgrad;
+  } else {
+    v.df_dvar.SetSize(0);
+    v.df_dgrad.SetSize(0);
+  }
+  MFEM_VERIFY(
+      f.eval_variational_batch(nip, v.values, v.explicit_values, v.auxiliary_values, v.gradients,
+                               v.explicit_gradients, v.auxiliary_gradients, v.coordinates, outputs),
+      "Error in " + this->integrator_name_ + ": evaluation of the variational coefficient.");
 }
 

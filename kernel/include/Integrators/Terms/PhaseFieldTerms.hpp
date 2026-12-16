@@ -112,7 +112,7 @@ struct AllenCahnTerm {
       return nonzero;
     }
     if (j == b) {
-      dR.grad_psi.grad_du = M[b](p) * capillary(p, b) * theta * Identity;
+      dR.grad_psi.grad_du = M[b](p) * capillary(p, b) * theta * identity();
       nonzero = true;
     }
     if (with_second()) {
@@ -153,7 +153,7 @@ struct BlockAllenCahnPhaseTerm {
       return true;
     }
     dR.psi.du = W.second(p);
-    dR.grad_psi.grad_du = lambda(p) * Identity;
+    dR.grad_psi.grad_du = lambda(p) * identity();
     return true;
   }
 };
@@ -210,7 +210,7 @@ struct CahnHilliardPotentialTerm {
       return true;
     }
     dR.psi.du = -W.second(p);
-    dR.grad_psi.grad_du = -lambda(p) * theta * Identity;
+    dR.grad_psi.grad_du = -lambda(p) * theta * identity();
     return true;
   }
 };
@@ -275,7 +275,7 @@ struct CahnHilliardVariationalPotentialTerm {
     const bool gradient_term = j == i;
     if (!second && !gradient_term) return false;
     if (second) dR.psi.du = -d2g[(p.q * n + i) * n + j];
-    if (gradient_term) dR.grad_psi.grad_du = -kappa[p.q * n + i] * theta * Identity;
+    if (gradient_term) dR.grad_psi.grad_du = -kappa[p.q * n + i] * theta * identity();
     return true;
   }
 };
@@ -299,7 +299,7 @@ struct CahnHilliardMobilityTerm {
   bool jacobian(const QuadraturePoint& p, const int j, WeakFormDerivative& dR) const {
     bool nonzero = false;
     if (j == mu_block) {
-      dR.grad_psi.grad_du = M(p) * Identity;
+      dR.grad_psi.grad_du = M(p) * identity();
       nonzero = true;
     }
     if (j < derived_blocks) {

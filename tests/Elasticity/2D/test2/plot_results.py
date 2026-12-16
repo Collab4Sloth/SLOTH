@@ -79,7 +79,7 @@ def main():
     R, w = pore["R"], pore["w"]
     sigma = constants("Traction")["sigma"]
     chi = constants("SoluteEnergy")["chi"]
-    lam, mu = lame(constants("SolidLambda")["E0"], constants("SolidLambda")["nu"])
+    lam, mu = lame(constants("DegradedLambda")["E0"], constants("DegradedLambda")["nu"])
     nu = lam / (2.0 * (lam + mu))
     c0 = constants("InitialConcentration")["c0"]
     res = Results(os.path.join(build_dir, "Saves"))

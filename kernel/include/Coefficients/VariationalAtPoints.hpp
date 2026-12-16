@@ -32,13 +32,15 @@
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 /// Variational free energy f(u, grad u) at the integration points of an element (see
-/// SlothNLFormIntegrator::variational_at_points): derivatives with the layout of VariationalBatch
-/// (values of one point contiguous), inputs and work data
+/// SlothNLFormIntegrator::variational_at_points), or variational coefficient F(u, grad u) (see
+/// SlothNLFormIntegrator::variational_coefficient_at_points): outputs with the layout of
+/// VariationalBatch (values of one point contiguous), inputs and work data
 struct VariationalAtPoints {
   int nb = 0;                            ///< number of variables of f: the first nb blocks
   int dim = 0;                           ///< dimension of the gradients
   bool isotropic = false;                ///< kappa in place of the derivatives w.r.t. gradients
   bool with_second_derivatives = false;  ///< second derivatives computed (energy not explicit)
+  mfem::Vector F;  ///< variational coefficient: value at point q, F[q]
   mfem::Vector df_dvar, df_dgrad, d2f_dvar2, d2f_dvar_dgrad, d2f_dgrad2;
   mfem::Vector kappa;  ///< isotropic energy: kappa_b at point q, kappa[q nb + b]
   // Inputs of the energy
