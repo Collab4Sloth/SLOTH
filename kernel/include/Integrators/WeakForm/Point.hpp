@@ -104,8 +104,8 @@ struct EnergyView {
  * of the point is given to Point.
  */
 struct PointData {
-  int dim = 0;                                    ///< space dimension
-  const double* values = nullptr;                 ///< values of the interpolated fields: [s]
+  int dim = 0;                        ///< space dimension
+  const double* values = nullptr;     ///< values of the interpolated fields: [s]
   const double* gradients = nullptr;  ///< physical gradients: [s dim + d] (uses_gradients)
   /// Interpolated field and block of each member of the fields of the term: [field_offsets[f] + m]
   /// (one member for a field which is not All)
@@ -133,10 +133,10 @@ struct PointData {
   const int* aux_indices = nullptr;
   const int* aux_offsets = nullptr;  ///< first member of each Aux: [a], nb_aux + 1 values
   int nb_aux = 0;                    ///< number of Aux of the term
-  double theta = 1.;                              ///< weight of the theta-scheme
-  double dt = 0.;                                 ///< physical time step
-  double time_step = 0.;                          ///< time step of the unknown k (see Point)
-  int replica = 0;  ///< replica of the equations (member of the row family)
+  double theta = 1.;                 ///< weight of the theta-scheme
+  double dt = 0.;                    ///< physical time step
+  double time_step = 0.;             ///< time step of the unknown k (see Point)
+  int replica = 0;                   ///< replica of the equations (member of the row family)
 };
 
 template <class Term>
@@ -212,9 +212,7 @@ class Point {
   /// Physical gradient of the field f
   MFEM_HOST_DEVICE Vector3 grad(const Field f) const { return slot_gradient(slot(f)); }
   /// Value of the member m of the field f (All)
-  MFEM_HOST_DEVICE double value(const Field f, const int m) const {
-    return d_.values[slot(f, m)];
-  }
+  MFEM_HOST_DEVICE double value(const Field f, const int m) const { return d_.values[slot(f, m)]; }
   /// Physical gradient of the member m of the field f (All)
   MFEM_HOST_DEVICE Vector3 grad(const Field f, const int m) const {
     return slot_gradient(slot(f, m));

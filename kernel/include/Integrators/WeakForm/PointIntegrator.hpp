@@ -27,8 +27,8 @@
 #pragma once
 
 #include <array>
-#include <list>
 #include <cstddef>
+#include <list>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -97,7 +97,7 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   static_assert(!on_boundary<Physics>() || !uses_gradients<Physics>(),
                 "PointIntegrator: a boundary physics must declare uses_gradients = false");
   using SystemType = decltype(make_system<Physics>(std::declval<const Blocks&>(),
-                                                    std::declval<const Parameters&>()));
+                                                   std::declval<const Parameters&>()));
   using EquationsTuple = decltype(std::declval<SystemType>().equations);
   static constexpr std::size_t kNbEquations = std::tuple_size_v<EquationsTuple>;
 
@@ -119,10 +119,10 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
     Family rows;
     int nb_fields = 0;
     int nb_coefficients = 0;
-    int nb_members = 0;               ///< members of all the fields (1 for a field not All)
-    std::vector<int> field_offsets;   ///< first member of the field f: [f], nb_fields + 1 values
-    std::vector<int> field_slots;     ///< slot of the member k of replica r: [r nb_members + k]
-    std::vector<int> field_blocks;    ///< block of the member k of replica r: [r nb_members + k]
+    int nb_members = 0;              ///< members of all the fields (1 for a field not All)
+    std::vector<int> field_offsets;  ///< first member of the field f: [f], nb_fields + 1 values
+    std::vector<int> field_slots;    ///< slot of the member k of replica r: [r nb_members + k]
+    std::vector<int> field_blocks;   ///< block of the member k of replica r: [r nb_members + k]
     /// SLOTH coefficient c of replica r: [r nb_coefficients + c] (address kept after init())
     std::vector<::Coefficient> coefficients;
     std::vector<int> var_blk;  ///< variable of the coefficient: [r nb_coefficients + c]
@@ -135,14 +135,14 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
     /// BDF2: coefficient at the previous state on each element, [r nc + c][element] (empty for
     /// the other coefficients and with implicit Euler)
     std::vector<std::vector<StateValues>> previous_state_values;
-    std::vector<CoefficientAtPoints> at_points;      ///< values on the element: [r nc + c]
-    std::vector<CoefficientView> views;              ///< views on at_points: [r nc + c]
+    std::vector<CoefficientAtPoints> at_points;  ///< values on the element: [r nc + c]
+    std::vector<CoefficientView> views;          ///< views on at_points: [r nc + c]
     /// Variational coefficients (or_variational) on the element: [r nc + c]
     std::vector<VariationalAtPoints> variational;
     // Lumped mass term (Equations::lumped): factors m_a of replica r on the element, [r]
     bool lumped = false;
     mutable std::vector<mfem::Vector> lumped_mass;
-    std::vector<PointData> point_data;               ///< data of the points of replica r: [r]
+    std::vector<PointData> point_data;  ///< data of the points of replica r: [r]
     // Variational free energy of the equations (Equations::energy), evaluated once per element
     std::optional<::Coefficient> energy;
     Family energy_variables;
@@ -169,9 +169,14 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   void previous_state_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
                                 mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir);
 
+  /// Block (row, column) of the Jacobian which may receive a contribution, whatever the values:
+  /// [row nb + column] (see structural_coupling)
+  std::vector<char> coupled_;
+  void structural_coupling();
+
   std::optional<SystemType> system_;
-  int boundary_block_ = -1;        ///< block of a boundary integrator
-  std::optional<int> bdr_id_;      ///< boundary of a boundary integrator: its coefficients
+  int boundary_block_ = -1;    ///< block of a boundary integrator
+  std::optional<int> bdr_id_;  ///< boundary of a boundary integrator: its coefficients
   std::array<ResolvedEquations, kNbEquations> resolved_;
 
   std::vector<Slot> slots_;                    ///< fields interpolated at the points
@@ -188,10 +193,10 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   mfem::Vector grad_aux_;                     ///< work: gradient of the auxiliary field
   std::vector<double> normals_;               ///< unit normals of a boundary element: [q dim + d]
   mfem::Array<int> bdr_vdofs_;                ///< work: dofs of u_old on a boundary element
-  bool needs_aux_ = false;        ///< an equation reads auxiliary variables (Equations::aux)
-  mfem::Vector aux_values_;       ///< auxiliary variables at the points: [q naux + k]
-  mfem::Vector aux_old_values_;   ///< at the beginning of the step: [q naux + k]
-  mfem::Vector aux_gradients_;    ///< gradients (uses_gradients): [(q naux + k) dim + d]
+  bool needs_aux_ = false;       ///< an equation reads auxiliary variables (Equations::aux)
+  mfem::Vector aux_values_;      ///< auxiliary variables at the points: [q naux + k]
+  mfem::Vector aux_old_values_;  ///< at the beginning of the step: [q naux + k]
+  mfem::Vector aux_gradients_;   ///< gradients (uses_gradients): [(q naux + k) dim + d]
   /// Types of the coefficients required in the data of each block (not optional)
   std::list<GlossaryType> expected_types_;
 

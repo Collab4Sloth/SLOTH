@@ -133,6 +133,8 @@ void PointIntegrator<VARS, Physics>::init() {
     }
   }
 
+  this->structural_coupling();
+
   for (ResolvedEquations& resolved : this->resolved_) {
     const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
     for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
@@ -147,6 +149,56 @@ void PointIntegrator<VARS, Physics>::init() {
       this->for_each_velocity_coefficient(velocity, [&](::Coefficient& c) {
         this->prepare_on_mesh(c, 0, Base::CoefValue, Base::CoefValue, this->aux_gf_);
       });
+    }
+  }
+}
+
+/**
+ * @brief Blocks (row, column) of the Jacobian which may receive a contribution, whatever the
+ * values (coupled_): the members of the fields of the row, the variables of the variational
+ * energy of its equations, and the variables of its coefficients whose derivatives are read by
+ * the Jacobian (not constant, from a file or explicit). The values may vanish at an assembly and
+ * not at the next one (e.g. the derivatives of the coefficients of Rate, multiplied by k = 0 at
+ * the first Newton iteration): mfem::BlockNonlinearForm keeps the sparsity of its matrices from
+ * the first assembly, so the blocks are sized from this structure, not from the values.
+ */
+template <class VARS, PhysicsSystem Physics>
+void PointIntegrator<VARS, Physics>::structural_coupling() {
+  const int nb = static_cast<int>(this->nb_blk_);
+  this->coupled_.assign(static_cast<std::size_t>(nb * nb), 0);
+  const auto couple = [&](const int row, const int col) {
+    if (row >= 0 && row < nb && col >= 0 && col < nb) {
+      this->coupled_[static_cast<std::size_t>(row * nb + col)] = 1;
+    }
+  };
+  const unsigned int derivatives = Base::CoefFirstDerivative | Base::CoefSecondDerivative;
+  for (const ResolvedEquations& resolved : this->resolved_) {
+    const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
+    for (int r = 0; r < resolved.rows.size(); ++r) {
+      const int row = resolved.rows.block(r);
+      if (resolved.lumped) {
+        couple(row, row);
+        continue;
+      }
+      for (int m = 0; m < resolved.nb_members; ++m) {
+        couple(row, resolved.field_blocks[static_cast<std::size_t>(r * resolved.nb_members + m)]);
+      }
+      if (resolved.energy.has_value()) {
+        for (int v = resolved.energy_variables.begin; v < resolved.energy_variables.end; ++v) {
+          couple(row, v);
+        }
+      }
+      for (std::size_t c = 0; c < nc; ++c) {
+        const std::size_t i = static_cast<std::size_t>(r) * nc + c;
+        const ::Coefficient& coef = resolved.coefficients[i];
+        if ((resolved.jacobian_outputs[c] & derivatives) == 0u) continue;
+        if (coef.is_scalar() || coef.is_file() || coef.is_explicit()) continue;
+        couple(row, resolved.var_blk[i]);
+        if (coef.is_single_variable()) continue;
+        // Several variables: the first blocks (all of them if their number is not known)
+        const int nv = coef.batch_nb_variables();
+        for (int v = 0; v < (nv > 0 ? std::min(nv, nb) : nb); ++v) couple(row, v);
+      }
     }
   }
 }
@@ -916,8 +968,10 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
 /**
  * @brief Jacobian of all the equations: at each point, for each replica and each column block,
  * the derivative dR given by Term::jacobian is added to the block (row, column) if it returns
- * true. The element matrices are emptied first and sized at their first contribution: a block
- * without contribution stays empty and is not assembled by mfem::BlockNonlinearForm.
+ * true. The element matrices are emptied first and sized at their first contribution; the
+ * blocks which may receive a contribution (structural_coupling) are sized even without one, so
+ * that the sparsity does not depend on the values. The other blocks stay empty and are not
+ * assembled by mfem::BlockNonlinearForm.
  */
 template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::AssembleElementGrad(
@@ -978,6 +1032,19 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
         elmat = 0.;
       }
       for (int a = 0; a < m.Size(); ++a) elmat(a, a) += m(a);
+    }
+  }
+  // Blocks which may receive a contribution: sized (zeros) even without one on this element
+  MFEM_VERIFY(this->coupled_.size() == static_cast<std::size_t>(nb * nb),
+              "Error in " + this->integrator_name_ + ": structural coupling of another size.");
+  for (int row = 0; row < nb; ++row) {
+    for (int j = 0; j < nb; ++j) {
+      mfem::DenseMatrix& elmat = *elmats(row, j);
+      if (elmat.Height() > 0 || this->coupled_[static_cast<std::size_t>(row * nb + j)] == 0) {
+        continue;
+      }
+      elmat.SetSize(el[row]->GetDof(), el[j]->GetDof());
+      elmat = 0.;
     }
   }
 }

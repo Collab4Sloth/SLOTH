@@ -140,9 +140,9 @@ enum class CoefficientValues {
 
 /// Use of a coefficient in its term: outputs prepared for the residual and for the Jacobian
 enum class CoefficientUse {
-  Factor,    ///< factor of the term: value (residual), value and first derivatives (Jacobian)
-  Energy,    ///< energy derived by the term: first derivatives (residual), first and second
-             ///< derivatives (Jacobian)
+  Factor,       ///< factor of the term: value (residual), value and first derivatives (Jacobian)
+  Energy,       ///< energy derived by the term: first derivatives (residual), first and second
+                ///< derivatives (Jacobian)
   ValueOnly,    ///< value only, not derived (residual and Jacobian)
   ResidualOnly  ///< value in the residual, not evaluated for the Jacobian
 };
@@ -468,7 +468,7 @@ struct Equations {
   Family rows;
   std::vector<FieldDecl> fields;
   std::vector<Coefficient> coefficients = {};
-  std::optional<EnergyDecl> energy = std::nullopt;  ///< variational free energy of the term
+  std::optional<EnergyDecl> energy = std::nullopt;      ///< variational free energy of the term
   std::optional<VelocityDecl> velocity = std::nullopt;  ///< advection velocity (Point::velocity)
   std::vector<AuxDecl> aux = {};  ///< auxiliary variables, in the order of the enum Aux of the term
   /// Lumped mass term (row sum): one field, the family of the rows; R_a = m_a u_a with
@@ -504,9 +504,8 @@ template <class Physics>
 concept SystemOfBlocks = requires(const Blocks& blocks) { Physics::system(blocks); };
 
 template <class Physics>
-concept SystemOfBlocksAndParameters = requires(const Blocks& blocks, const Parameters& params) {
-  Physics::system(blocks, params);
-};
+concept SystemOfBlocksAndParameters =
+    requires(const Blocks& blocks, const Parameters& params) { Physics::system(blocks, params); };
 
 template <class Physics>
 concept PhysicsSystem = requires { Physics::name; } &&
