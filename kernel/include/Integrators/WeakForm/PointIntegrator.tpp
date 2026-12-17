@@ -211,8 +211,8 @@ void PointIntegrator<VARS, Physics>::structural_coupling() {
  * SLOTH coefficient of each coefficient, for each replica (row block) of the equations.
  */
 template <class VARS, PhysicsSystem Physics>
-template <class Term>
-void PointIntegrator<VARS, Physics>::resolve(const Equations<Term>& equations,
+template <class Integrand>
+void PointIntegrator<VARS, Physics>::resolve(const Equations<Integrand>& equations,
                                              ResolvedEquations& resolved) {
   const int n = equations.rows.size();
   const int nf = static_cast<int>(equations.fields.size());
@@ -936,16 +936,16 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
     this->interpolate_slots(dim);
     const double w = this->point_weight(Tr, ip);
     this->for_each_equations([&](const auto& equations, const ResolvedEquations& resolved) {
-      using Term = typename std::decay_t<decltype(equations)>::TermType;
+      using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
       for (int r = 0; r < resolved.rows.size(); ++r) {
         const int row = resolved.rows.block(r);
-        const Point<Term> p(resolved.point_data[static_cast<std::size_t>(r)], q);
+        const Point<Integrand> p(resolved.point_data[static_cast<std::size_t>(r)], q);
         if (resolved.lumped) {
           this->add_lumped_mass(p, resolved, r, w);
           continue;
         }
         WeakForm R;
-        Term::residual(p, R);
+        Integrand::residual(p, R);
         elvect[row]->Add(w * R.psi, this->block_shape(row));
         if constexpr (uses_gradients<Physics>()) {
           mfem::Vector f(R.grad_psi.c, dim);
@@ -970,7 +970,7 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
 
 /**
  * @brief Jacobian of all the equations: at each point, for each replica and each column block,
- * the derivative dR given by Term::jacobian is added to the block (row, column) if it returns
+ * the derivative dR given by Integrand::jacobian is added to the block (row, column) if it returns
  * true. The element matrices are emptied first and sized at their first contribution; the
  * blocks which may receive a contribution (structural_coupling) are sized even without one, so
  * that the sparsity does not depend on the values. The other blocks stay empty and are not
@@ -998,10 +998,10 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
     this->interpolate_slots(dim);
     const double w = this->point_weight(Tr, ip);
     this->for_each_equations([&](const auto& equations, const ResolvedEquations& resolved) {
-      using Term = typename std::decay_t<decltype(equations)>::TermType;
+      using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
       for (int r = 0; r < resolved.rows.size(); ++r) {
         const int row = resolved.rows.block(r);
-        const Point<Term> p(resolved.point_data[static_cast<std::size_t>(r)], q);
+        const Point<Integrand> p(resolved.point_data[static_cast<std::size_t>(r)], q);
         if (resolved.lumped) {
           this->add_lumped_mass(p, resolved, r, w);
           continue;
@@ -1010,8 +1010,8 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
         const int* field_offsets = resolved.field_offsets.data();
         for (int j = 0; j < nb; ++j) {
           WeakFormDerivative dR;
-          const Column<Term> col(j, field_blocks, field_offsets, resolved.nb_fields);
-          if (!Term::jacobian(p, col, dR)) continue;
+          const Column<Integrand> col(j, field_blocks, field_offsets, resolved.nb_fields);
+          if (!Integrand::jacobian(p, col, dR)) continue;
           mfem::DenseMatrix& elmat = *elmats(row, j);
           if (elmat.Height() == 0) {
             elmat.SetSize(el[row]->GetDof(), el[j]->GetDof());
@@ -1066,18 +1066,18 @@ void PointIntegrator<VARS, Physics>::start_lumped_masses(
   }
 }
 
-/// Lumped mass term at the point: m_a += w c psi_a, c = dR.psi.du given by Term::jacobian on the
-/// column of the field of the replica r
+/// Lumped mass term at the point: m_a += w c psi_a, c = dR.psi.du given by Integrand::jacobian on
+/// the column of the field of the replica r
 template <class VARS, PhysicsSystem Physics>
-template <class Term>
-void PointIntegrator<VARS, Physics>::add_lumped_mass(const Point<Term>& p,
+template <class Integrand>
+void PointIntegrator<VARS, Physics>::add_lumped_mass(const Point<Integrand>& p,
                                                      const ResolvedEquations& resolved,
                                                      const int r, const double w) {
   const int* field_blocks = resolved.field_blocks.data() + r * resolved.nb_members;
-  const Column<Term> col(field_blocks[0], field_blocks, resolved.field_offsets.data(),
+  const Column<Integrand> col(field_blocks[0], field_blocks, resolved.field_offsets.data(),
                          resolved.nb_fields);
   WeakFormDerivative dR;
-  if (!Term::jacobian(p, col, dR)) return;
+  if (!Integrand::jacobian(p, col, dR)) return;
   resolved.lumped_mass[static_cast<std::size_t>(r)].Add(w * dR.psi.du,
                                                         this->block_shape(resolved.rows.block(r)));
 }

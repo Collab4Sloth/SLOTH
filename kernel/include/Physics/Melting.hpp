@@ -35,21 +35,21 @@ namespace physics {
 /**
  * @brief Melting of the phase field phi, alpha being the phase change at the point:
  *   R(psi) = integral of M(phi) alpha h'(phi) psi,
- * M the mobility (Term::M) and h the interpolation potential (Term::h).
+ * M the mobility (Integrand::M) and h the interpolation potential (Integrand::h).
  */
-template <class Term>
-MFEM_HOST_DEVICE void melting_residual(const Point<Term>& p, const double alpha, WeakForm& R) {
-  R.psi = p.coef(Term::M) * (alpha * p.prime(Term::h));
+template <class Integrand>
+MFEM_HOST_DEVICE void melting_residual(const Point<Integrand>& p, const double alpha, WeakForm& R) {
+  R.psi = p.coef(Integrand::M) * (alpha * p.prime(Integrand::h));
 }
 
 /// Column of the variable of h only:
 ///   dR = integral of (M alpha h''(phi) + dM/dphi alpha h'(phi)) du psi
-template <class Term>
-MFEM_HOST_DEVICE bool melting_jacobian(const Point<Term>& p, const Column<Term>& col,
+template <class Integrand>
+MFEM_HOST_DEVICE bool melting_jacobian(const Point<Integrand>& p, const Column<Integrand>& col,
                                        const double alpha, WeakFormDerivative& dR) {
-  if (!p.is_variable(Term::h, col)) return false;
-  dR.psi.du = p.coef(Term::M) * alpha * p.second(Term::h) +
-              p.du(Term::M, col) * alpha * p.prime(Term::h);
+  if (!p.is_variable(Integrand::h, col)) return false;
+  dR.psi.du = p.coef(Integrand::M) * alpha * p.second(Integrand::h) +
+              p.du(Integrand::M, col) * alpha * p.prime(Integrand::h);
   return true;
 }
 

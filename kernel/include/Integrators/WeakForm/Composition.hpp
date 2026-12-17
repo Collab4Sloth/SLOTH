@@ -108,8 +108,8 @@ enum class Instant {
   Old       ///< values at the beginning of the step u_old
 };
 
-/// Field of a term: a family of blocks and the instant of its values. Replica r of the equations
-/// sees the member r of the family, or all its members (All).
+/// Field of an integrand: a family of blocks and the instant of its values. Replica r of the
+/// equations sees the member r of the family, or all its members (All).
 struct FieldDecl {
   Family family;
   Instant instant = Instant::Current;
@@ -138,10 +138,11 @@ enum class CoefficientValues {
   Current     ///< {u, u}: energies, explicit and semi-implicit coefficients
 };
 
-/// Use of a coefficient in its term: outputs prepared for the residual and for the Jacobian
+/// Use of a coefficient in its integrand: outputs prepared for the residual and for the Jacobian
 enum class CoefficientUse {
-  Factor,       ///< factor of the term: value (residual), value and first derivatives (Jacobian)
-  Energy,       ///< energy derived by the term: first derivatives (residual), first and second
+  Factor,       ///< factor of the integrand: value (residual), value and first derivatives
+                ///< (Jacobian)
+  Energy,       ///< energy derived by the integrand: first derivatives (residual), first and second
                 ///< derivatives (Jacobian)
   ValueOnly,    ///< value only, not derived (residual and Jacobian)
   ResidualOnly  ///< value in the residual, not evaluated for the Jacobian
@@ -174,7 +175,7 @@ class Coefficient {
     c.values_ = CoefficientValues::Current;
     return c;
   }
-  /// Energy derived by the term (Point::prime, Point::second)
+  /// Energy derived by the integrand (Point::prime, Point::second)
   Coefficient as_energy() const {
     Coefficient c = *this;
     c.use_ = CoefficientUse::Energy;
@@ -282,7 +283,7 @@ inline Coefficient Custom(const std::string& name, const unsigned int id = 0) {
   return c;
 }
 
-/// Constant coefficient of the term, not looked up in the coefficients of the integrator
+/// Constant coefficient of the integrand, not looked up in the coefficients of the integrator
 inline Coefficient Constant(const double value) {
   Coefficient c(GlossaryType::System);
   c.constant_ = value;
@@ -340,8 +341,8 @@ inline VelocityDecl Velocity() { return VelocityDecl{}; }
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Auxiliary variable of a term (enum Aux of the term), designated by its entry of the
- * glossary: values at the points, current and at the beginning of the step (Point::aux,
+ * @brief Auxiliary variable of an integrand (enum Aux of the integrand), designated by its entry
+ * of the glossary: values at the points, current and at the beginning of the step (Point::aux,
  * Point::aux_old). Its index among the auxiliary variables of the integrator is resolved once,
  * at init(), by resolve_aux.
  */
@@ -452,28 +453,30 @@ inline std::vector<std::pair<std::string, int>> resolve_aux_family(
 // Equations and systems
 //////////////////////////////////////////////////////////////////////////////
 
-/// Term at a quadrature point: names its fields (enum Field) and, optionally, its coefficients
+/// Integrand at a quadrature point: names its fields (enum Field) and, optionally, its coefficients
 /// (enum Coef); see Point.hpp
-template <class Term>
-concept PointTerm = requires { typename Term::Field; };
+template <class Integrand>
+concept PointIntegrand = requires { typename Integrand::Field; };
 
 /**
- * @brief Equations of the term Term, one replica per block of rows. Fields and coefficients are
- * listed in the order of the enums Field and Coef of the term, as the coefficients of
- * Coefficients follow the order of the variables. Each family of fields has the size of rows.
+ * @brief Equations of the integrand Integrand, one replica per block of rows. Fields and
+ * coefficients are listed in the order of the enums Field and Coef of the integrand, as the
+ * coefficients of Coefficients follow the order of the variables. Each family of fields has the
+ * size of rows.
  */
-template <PointTerm Term>
+template <PointIntegrand Integrand>
 struct Equations {
-  using TermType = Term;
+  using IntegrandType = Integrand;
   Family rows;
   std::vector<FieldDecl> fields;
   std::vector<Coefficient> coefficients = {};
-  std::optional<EnergyDecl> energy = std::nullopt;      ///< variational free energy of the term
+  std::optional<EnergyDecl> energy = std::nullopt;      ///< variational free energy (integrand)
   std::optional<VelocityDecl> velocity = std::nullopt;  ///< advection velocity (Point::velocity)
-  std::vector<AuxDecl> aux = {};  ///< auxiliary variables, in the order of the enum Aux of the term
+  std::vector<AuxDecl> aux = {};  ///< auxiliary variables, in the order of the enum Aux
   /// Lumped mass term (row sum): one field, the family of the rows; R_a = m_a u_a with
-  /// m_a = integral of c psi_a, c = dR.psi.du given by Term::jacobian on the column of the field.
-  /// The term must be linear in its field, its factor must read only values of coefficients
+  /// m_a = integral of c psi_a, c = dR.psi.du given by Integrand::jacobian on the column of the
+  /// field.
+  /// The integrand must be linear in its field, its factor must read only values of coefficients
   /// (the residual does not evaluate their derivatives); the parts in grad(psi) are ignored.
   bool lumped = false;
 };

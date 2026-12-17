@@ -49,9 +49,9 @@ namespace weak_form {
  * assembled in one pass over the quadrature points of each element.
  *
  * At each point, the fields of all the equations (unknowns at their instant) are interpolated
- * once; for each equation and each replica, Term::residual gives the weak form added to its row,
- * and Term::jacobian is called for each column block, the block (row, column) being added if it
- * returns true. The coefficients are declared at init() with prepare_on_mesh.
+ * once; for each equation and each replica, Integrand::residual gives the weak form added to its
+ * row, and Integrand::jacobian is called for each column block, the block (row, column) being
+ * added if it returns true. The coefficients are declared at init() with prepare_on_mesh.
  */
 template <class VARS, PhysicsSystem Physics>
 class PointIntegrator : public SlothNLFormIntegrator<VARS> {
@@ -107,7 +107,7 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
     Instant instant = Instant::Current;
   };
 
-  /// Composition of one Equations<Term> resolved at init(), for all its replicas
+  /// Composition of one Equations<Integrand> resolved at init(), for all its replicas
   /// Coefficient at the previous state on an element (BDF2): value and first derivatives
   struct StateValues {
     int nb = 0;
@@ -153,7 +153,7 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
     // inactive if the replica is not advected (address of its coefficients kept after init())
     std::vector<VelocityField> velocity;
     std::vector<std::vector<double>> velocity_values;  ///< replica r: [r][q dim + d]
-    /// Index of each member of the Aux of the term (Equations::aux): [aux_offsets[a] + m]
+    /// Index of each member of the Aux of the integrand (Equations::aux): [aux_offsets[a] + m]
     std::vector<int> aux_indices;
     std::vector<int> aux_offsets;  ///< first member of the Aux a: [a], nb_aux + 1 values
   };
@@ -200,8 +200,8 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   /// Types of the coefficients required in the data of each block (not optional)
   std::list<GlossaryType> expected_types_;
 
-  template <class Term>
-  void resolve(const Equations<Term>& equations, ResolvedEquations& resolved);
+  template <class Integrand>
+  void resolve(const Equations<Integrand>& equations, ResolvedEquations& resolved);
   int slot_of(const int block, const Instant instant);
   void expect_type(const GlossaryType type);
   typename Base::ValuesAt coefficient_values_at(const CoefficientValues values) const;
@@ -221,8 +221,8 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
                        mfem::ElementTransformation& Tr,
                        const mfem::Array<const mfem::Vector*>& elfun,
                        const mfem::IntegrationRule& ir, const bool jacobian);
-  template <class Term>
-  void add_lumped_mass(const Point<Term>& p, const ResolvedEquations& resolved, const int r,
+  template <class Integrand>
+  void add_lumped_mass(const Point<Integrand>& p, const ResolvedEquations& resolved, const int r,
                        const double w);
   void start_lumped_masses(const mfem::Array<const mfem::FiniteElement*>& el);
   void variational_coefficient_view(ResolvedEquations& resolved, const std::size_t i,

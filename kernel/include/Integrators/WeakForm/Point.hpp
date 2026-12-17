@@ -1,8 +1,8 @@
 /**
  * @file Point.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Quadrature point and column block seen by a term: values of its fields and coefficients
- * designated by the names of the term
+ * @brief Quadrature point and column block seen by an integrand: values of its fields and
+ * coefficients designated by the names of the integrand
  * @version 0.1
  * @date 2026-12-13
  *
@@ -32,31 +32,31 @@
 namespace weak_form {
 
 namespace detail {
-/// Coefficients of a term without enum Coef
+/// Coefficients of an integrand without enum Coef
 enum class NoCoef {};
 
-/// enum Coef of the term, NoCoef if it has none
-template <class Term>
+/// enum Coef of the integrand, NoCoef if it has none
+template <class Integrand>
 struct CoefOf {
   using type = NoCoef;
 };
-template <class Term>
-  requires requires { typename Term::Coef; }
-struct CoefOf<Term> {
-  using type = typename Term::Coef;
+template <class Integrand>
+  requires requires { typename Integrand::Coef; }
+struct CoefOf<Integrand> {
+  using type = typename Integrand::Coef;
 };
-/// Auxiliary variables of a term without enum Aux
+/// Auxiliary variables of an integrand without enum Aux
 enum class NoAux {};
 
-/// enum Aux of the term, NoAux if it has none
-template <class Term>
+/// enum Aux of the integrand, NoAux if it has none
+template <class Integrand>
 struct AuxOf {
   using type = NoAux;
 };
-template <class Term>
-  requires requires { typename Term::Aux; }
-struct AuxOf<Term> {
-  using type = typename Term::Aux;
+template <class Integrand>
+  requires requires { typename Integrand::Aux; }
+struct AuxOf<Integrand> {
+  using type = typename Integrand::Aux;
 };
 }  // namespace detail
 
@@ -99,7 +99,7 @@ struct EnergyView {
 };
 
 /**
- * @brief Data of the points of an element seen by one replica of the equations of a term: the
+ * @brief Data of the points of an element seen by one replica of the equations of an integrand: the
  * same for all the points of the element (filled once per element by PointIntegrator); the index
  * of the point is given to Point.
  */
@@ -107,15 +107,15 @@ struct PointData {
   int dim = 0;                        ///< space dimension
   const double* values = nullptr;     ///< values of the interpolated fields: [s]
   const double* gradients = nullptr;  ///< physical gradients: [s dim + d] (uses_gradients)
-  /// Interpolated field and block of each member of the fields of the term: [field_offsets[f] + m]
-  /// (one member for a field which is not All)
+  /// Interpolated field and block of each member of the fields of the integrand:
+  /// [field_offsets[f] + m] (one member for a field which is not All)
   const int* field_slots = nullptr;
   const int* field_blocks = nullptr;
   const int* field_offsets = nullptr;  ///< first member of each field: [f], nb_fields + 1 values
-  int nb_fields = 0;                   ///< number of fields of the term
-  const CoefficientView* coefficients = nullptr;  ///< coefficient of each Coef of the term
-  int nb_coefficients = 0;                        ///< number of coefficients of the term
-  const EnergyView* energy = nullptr;             ///< variational free energy of the term
+  int nb_fields = 0;                   ///< number of fields of the integrand
+  const CoefficientView* coefficients = nullptr;  ///< coefficient of each Coef of the integrand
+  int nb_coefficients = 0;                        ///< number of coefficients of the integrand
+  const EnergyView* energy = nullptr;             ///< variational free energy of the integrand
   /// Advection velocity of the replica: [q dim + d], nullptr if it is not advected
   const double* velocity = nullptr;
   /// Unit outward normal on a boundary element: [q dim + d], nullptr in the domain
@@ -128,35 +128,35 @@ struct PointData {
   /// + d], nullptr if the physics does not use gradients
   const double* aux_gradients = nullptr;
   int nb_aux_fields = 0;  ///< number of auxiliary variables of the integrator
-  /// Index k of each member of the Aux of the term: [aux_offsets[a] + m] (one member for an Aux
-  /// which is not a family)
+  /// Index k of each member of the Aux of the integrand: [aux_offsets[a] + m] (one member for an
+  /// Aux which is not a family)
   const int* aux_indices = nullptr;
   const int* aux_offsets = nullptr;  ///< first member of each Aux: [a], nb_aux + 1 values
-  int nb_aux = 0;                    ///< number of Aux of the term
+  int nb_aux = 0;                    ///< number of Aux of the integrand
   double theta = 1.;                 ///< weight of the theta-scheme
   double dt = 0.;                    ///< physical time step
   double time_step = 0.;             ///< time step of the unknown k (see Point)
   int replica = 0;                   ///< replica of the equations (member of the row family)
 };
 
-template <class Term>
+template <class Integrand>
 class Point;
 
 /**
- * @brief Column block of a derivative, seen by the term Term: either the block of one of its
- * fields, or a block on which one of its coefficients depends.
+ * @brief Column block of a derivative, seen by the integrand Integrand: either the block of one
+ * of its fields, or a block on which one of its coefficients depends.
  */
-template <class Term>
+template <class Integrand>
 class Column {
  public:
-  using Field = typename Term::Field;
+  using Field = typename Integrand::Field;
 
   /**
    * @param block Column block
-   * @param field_blocks Block of each member of the fields of the term for its replica:
+   * @param field_blocks Block of each member of the fields of the integrand for its replica:
    * field_blocks[field_offsets[f] + m]
-   * @param field_offsets First member of each field of the term
-   * @param nb_fields Number of fields of the term
+   * @param field_offsets First member of each field of the integrand
+   * @param nb_fields Number of fields of the integrand
    */
   MFEM_HOST_DEVICE Column(const int block, const int* field_blocks, const int* field_offsets,
                           const int nb_fields)
@@ -167,14 +167,15 @@ class Column {
 
   /// The column is the block of the field f
   MFEM_HOST_DEVICE bool is(const Field f) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < nb_fields_, "Column::is: field not given to the term");
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < nb_fields_,
+                       "Column::is: field not given to the integrand");
     return field_blocks_[field_offsets_[static_cast<int>(f)]] == block_;
   }
 
   /// Member of the field f (All) whose block is the column, -1 if none
   MFEM_HOST_DEVICE int member(const Field f) const {
     MFEM_ASSERT_KERNEL(static_cast<int>(f) < nb_fields_,
-                       "Column::member: field not given to the term");
+                       "Column::member: field not given to the integrand");
     const int first = field_offsets_[static_cast<int>(f)];
     const int size = field_offsets_[static_cast<int>(f) + 1] - first;
     const int m = block_ - field_blocks_[first];
@@ -182,7 +183,7 @@ class Column {
   }
 
  private:
-  friend class Point<Term>;
+  friend class Point<Integrand>;
   int block_;
   const int* field_blocks_;
   const int* field_offsets_;
@@ -190,16 +191,16 @@ class Column {
 };
 
 /**
- * @brief Quadrature point seen by the term Term, for one replica of its equations: values and
- * physical gradients of its fields, values and derivatives of its coefficients, theta-scheme and
- * time step. A view on the data of the element (PointData) at the point q.
+ * @brief Quadrature point seen by the integrand Integrand, for one replica of its equations:
+ * values and physical gradients of its fields, values and derivatives of its coefficients,
+ * theta-scheme and time step. A view on the data of the element (PointData) at the point q.
  */
-template <class Term>
+template <class Integrand>
 class Point {
  public:
-  using Field = typename Term::Field;
-  using Coef = typename detail::CoefOf<Term>::type;
-  using AuxVar = typename detail::AuxOf<Term>::type;
+  using Field = typename Integrand::Field;
+  using Coef = typename detail::CoefOf<Integrand>::type;
+  using AuxVar = typename detail::AuxOf<Integrand>::type;
 
   /**
    * @param data Data of the points of the element for the replica of the equations
@@ -221,18 +222,18 @@ class Point {
   /// Coefficient c at the point
   MFEM_HOST_DEVICE double coef(const Coef c) const { return view(c).F[q_]; }
   /// dF/du at the point with respect to the block of the column, zero for an explicit coefficient
-  MFEM_HOST_DEVICE double du(const Coef c, const Column<Term>& col) const {
+  MFEM_HOST_DEVICE double du(const Coef c, const Column<Integrand>& col) const {
     const CoefficientView& v = view(c);
     return v.is_explicit ? 0. : v.dF[q_ * v.nb + col.block_];
   }
   /// The coefficient c depends on the gradient of the block of the column: variational
   /// coefficient whose derivatives are computed (Jacobian, not explicit)
-  MFEM_HOST_DEVICE bool has_dgrad(const Coef c, const Column<Term>& col) const {
+  MFEM_HOST_DEVICE bool has_dgrad(const Coef c, const Column<Integrand>& col) const {
     const CoefficientView& v = view(c);
     return v.dF_dgrad != nullptr && !v.is_explicit && col.block_ < v.grad_nb;
   }
   /// dF/d(grad u) at the point with respect to the block of the column (see has_dgrad)
-  MFEM_HOST_DEVICE Vector3 dgrad(const Coef c, const Column<Term>& col) const {
+  MFEM_HOST_DEVICE Vector3 dgrad(const Coef c, const Column<Integrand>& col) const {
     const CoefficientView& v = view(c);
     MFEM_ASSERT_KERNEL(has_dgrad(c, col), "Point::dgrad: no derivative");
     Vector3 g;
@@ -241,7 +242,7 @@ class Point {
     return g;
   }
   /// The column is the block of the variable of the coefficient c (of_variable)
-  MFEM_HOST_DEVICE bool is_variable(const Coef c, const Column<Term>& col) const {
+  MFEM_HOST_DEVICE bool is_variable(const Coef c, const Column<Integrand>& col) const {
     return col.block_ == view(c).var_blk;
   }
   /// F'(u): derivative with respect to the variable of the coefficient, at the values selected
@@ -256,12 +257,12 @@ class Point {
     return v.d2F[(q_ * v.nb + v.var_blk) * v.nb + v.var_blk];
   }
   /// d2F/du du_col with respect to the variable of the coefficient and the block of the column
-  MFEM_HOST_DEVICE double second(const Coef c, const Column<Term>& col) const {
+  MFEM_HOST_DEVICE double second(const Coef c, const Column<Integrand>& col) const {
     const CoefficientView& v = view(c);
     return v.d2F[(q_ * v.nb + v.var_blk) * v.nb + col.block_];
   }
 
-  // Variational free energy f of the term (Equations::energy); the variable of f of a field is
+  // Variational free energy f of the integrand (Equations::energy); the variable of f of a field is
   // the block of the field
 
   /// Isotropic energy f = sum kappa_b/2 |grad u_b|^2 + g(u)
@@ -271,7 +272,7 @@ class Point {
     return energy().with_second_derivatives;
   }
   /// The column is a variable of f
-  MFEM_HOST_DEVICE bool is_energy_variable(const Column<Term>& col) const {
+  MFEM_HOST_DEVICE bool is_energy_variable(const Column<Integrand>& col) const {
     const int j = col.block_ - energy().first_block;
     return j >= 0 && j < energy().nb;
   }
@@ -285,8 +286,8 @@ class Point {
   }
   /// dR += a (second derivatives of f with respect to the variable of the field and to the
   /// variable of the column); the column must be a variable of f
-  MFEM_HOST_DEVICE void add_energy_jacobian(const Field f, const Column<Term>& col, const double a,
-                                            WeakFormDerivative& dR) const {
+  MFEM_HOST_DEVICE void add_energy_jacobian(const Field f, const Column<Integrand>& col,
+                                            const double a, WeakFormDerivative& dR) const {
     const EnergyView& e = energy();
     const int b = variable(f);
     const int j = col.block_ - e.first_block;
@@ -311,7 +312,7 @@ class Point {
     return energy().df_dvar[q_ * energy().nb + variable(f)];
   }
   /// Isotropic energy: d2g/du du_col with respect to the variables of the field and of the column
-  MFEM_HOST_DEVICE double d2g(const Field f, const Column<Term>& col) const {
+  MFEM_HOST_DEVICE double d2g(const Field f, const Column<Integrand>& col) const {
     const EnergyView& e = energy();
     return e.d2f_dvar2[(q_ * e.nb + variable(f)) * e.nb + col.block_ - e.first_block];
   }
@@ -379,12 +380,14 @@ class Point {
   int q_;
 
   MFEM_HOST_DEVICE int slot(const Field f) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields, "Point: field not given to the term");
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields,
+                       "Point: field not given to the integrand");
     return d_.field_slots[d_.field_offsets[static_cast<int>(f)]];
   }
   /// Slot of the member m of the field f
   MFEM_HOST_DEVICE int slot(const Field f, const int m) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields, "Point: field not given to the term");
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields,
+                       "Point: field not given to the integrand");
     const int first = d_.field_offsets[static_cast<int>(f)];
     MFEM_ASSERT_KERNEL(m >= 0 && first + m < d_.field_offsets[static_cast<int>(f) + 1],
                        "Point: member not in the field");
@@ -397,12 +400,13 @@ class Point {
     return g;
   }
   MFEM_HOST_DEVICE const EnergyView& energy() const {
-    MFEM_ASSERT_KERNEL(d_.energy != nullptr, "Point: no variational energy given to the term");
+    MFEM_ASSERT_KERNEL(d_.energy != nullptr, "Point: no variational energy given to the integrand");
     return *d_.energy;
   }
   /// Variable of the energy of the field f
   MFEM_HOST_DEVICE int variable(const Field f) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields, "Point: field not given to the term");
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields,
+                       "Point: field not given to the integrand");
     return d_.field_blocks[d_.field_offsets[static_cast<int>(f)]] - energy().first_block;
   }
   MFEM_HOST_DEVICE int aux_index(const AuxVar a) const {
@@ -422,7 +426,7 @@ class Point {
   }
   MFEM_HOST_DEVICE const CoefficientView& view(const Coef c) const {
     MFEM_ASSERT_KERNEL(static_cast<int>(c) < d_.nb_coefficients,
-                       "Point: coefficient not given to the term");
+                       "Point: coefficient not given to the integrand");
     return d_.coefficients[static_cast<int>(c)];
   }
 };
