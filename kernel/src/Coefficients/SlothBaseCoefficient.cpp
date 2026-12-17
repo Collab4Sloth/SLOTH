@@ -454,14 +454,18 @@ bool SlothBaseCoefficient::has_batch() const {
 }
 
 /**
- * @brief Number of variables of the evaluation structure of the coefficient (derivatives given
- * by eval_batch), valid if has_batch(): 0 for a function of the auxiliary variables, coordinates
- * or time only.
+ * @brief Number of variables declared by the coefficient (derivatives given by eval_batch when
+ * has_batch()): 0 for a function of the auxiliary variables, coordinates or time only. A
+ * coefficient without evaluation structure may declare it too (values given by
+ * MfemFromSlothCoefficient).
  *
- * @return 0 if the coefficient has no evaluation structure (see has_batch).
+ * @return 0 for a constant coefficient or a coefficient from a file.
  */
 int SlothBaseCoefficient::batch_nb_variables() const {
-  return this->has_batch() ? this->coefficient_->batch_nb_variables() : 0;
+  if (this->coefficient_ == nullptr || this->is_scalar() || this->is_file()) {
+    return 0;
+  }
+  return this->coefficient_->batch_nb_variables();
 }
 
 /**

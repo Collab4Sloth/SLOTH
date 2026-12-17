@@ -134,8 +134,8 @@ class FunctionCoefficient {
 
   /// True if the coefficient has an evaluation structure (eval_batch)
   virtual bool has_batch() const { return false; }
-  /// Number of variables of the evaluation structure (derivatives given by eval_batch), valid if
-  /// has_batch(): 0 for a function of the auxiliary variables, coordinates or time only
+  /// Number of variables declared (derivatives given by eval_batch if has_batch()): 0 for a
+  /// function of the auxiliary variables, coordinates or time only, or if not declared
   virtual int batch_nb_variables() const { return 0; }
 
   //////////////////////////////////////////////////////////////////////////////

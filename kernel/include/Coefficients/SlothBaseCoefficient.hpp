@@ -133,7 +133,7 @@ class SlothBaseCoefficient {
                   mfem::Vector* F, mfem::Vector* gradient, mfem::Vector* hessian) const;
   // True if eval_batch is available (evaluation structure)
   bool has_batch() const;
-  // Number of variables of the evaluation structure, valid if has_batch()
+  // Number of variables declared (evaluation structure if has_batch())
   int batch_nb_variables() const;
 
   // Variational coefficient: energy density f(u, grad u) (see FunctionCoefficient)
