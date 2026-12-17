@@ -610,6 +610,14 @@ void AMRBase<VAR>::PrintLoadBalance(const std::string& stage) const {
 template <class VAR>
 void AMRBase<VAR>::InitialRefine(VAR& vars, std::vector<VAR*> auxvars) {
   this->RegisterPilots(vars);
+  const auto pilots = this->PilotVariables(vars);
+  if (!pilots.empty() && std::none_of(pilots.begin(), pilots.end(), [](const auto* pilot) {
+        return pilot->isInitialConditionReprojectable();
+      })) {
+    SlothInfo::verbose(
+        "Pre-refinement skipped: initial conditions of the pilot variables read from files.");
+    return;
+  }
   int cycle = 0;
   bool did_refine = false;
   while (cycle < this->amr_max_preref_cycles_) {
