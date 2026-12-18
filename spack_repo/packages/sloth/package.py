@@ -12,7 +12,7 @@ class Sloth(CMakePackage):
     MFEM by the CEA (French Alternative Energies and Atomic Energy Commission)."""
 
     homepage = "https://github.com/Collab4Sloth/SLOTH"
-    url = "https://github.com/Collab4Sloth/SLOTH/archive/refs/tags/v2.2.0.tar.gz"
+    url = "https://github.com/Collab4Sloth/SLOTH/archive/refs/tags/v2.3.0.tar.gz"
     git = "https://github.com/Collab4Sloth/SLOTH.git"
 
     maintainers("CINTROINI")
