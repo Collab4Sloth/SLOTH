@@ -49,6 +49,8 @@ class Sloth(CMakePackage):
     depends_on("mfem@4.9: +mpi")
     # 2.2.0 is tested with MFEM 4.9 only
     depends_on("mfem@4.9", when="@2.2.0")
+    # 2.3.0 is tested with MFEM 4.9 and 4.10.0 in CI
+    depends_on("mfem@4.9:4.10.0", when="@2.3.0")
     depends_on("hypre@3.1: +shared")
 
     depends_on("mfem+shared", when="+shared")
