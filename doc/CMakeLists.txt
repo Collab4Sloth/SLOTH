@@ -7,6 +7,8 @@ if (DOXYGEN_FOUND)
     # set input and output files
     set(DOXYGEN_IN ${CMAKE_CURRENT_SOURCE_DIR}/Doxyfile.cmake)
     set(DOXYGEN_OUT ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile)
+    # explicit output directory for the Doxyfile template (HTML in build/doc/html)
+    set(OUTPUT_DOC_DIR ${CMAKE_CURRENT_BINARY_DIR})
 
     # request to configure the file
     configure_file(${DOXYGEN_IN} ${DOXYGEN_OUT} @ONLY)

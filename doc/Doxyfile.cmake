@@ -36,7 +36,7 @@ PROJECT_NAME= SLOTH
 # The PROJECT_NUMBER tag can be used to enter a project or revision number. This
 # could be handy for archiving the generated documentation or if some version
 # control system is used.
-PROJECT_NUMBER= "v2.2.0"
+PROJECT_NUMBER= "@PROJECT_VERSION@"
 
 # Using the PROJECT_BRIEF tag one can provide an optional one line description
 # for a project that appears at the top of each page and should give viewer a
@@ -1929,7 +1929,7 @@ TAGFILES=
 # When a file name is specified after GENERATE_TAGFILE, doxygen will create a
 # tag file that is based on the input files it reads. See section "Linking to
 # external documentation" for more information about the usage of tag files.
-GENERATE_TAGFILE= @PROGRAM_NAME@.tag
+GENERATE_TAGFILE= @PROJECT_NAME@.tag
 
 # If the ALLEXTERNALS tag is set to YES, all external class will be listed in
 # the class index. If set to NO, only the inherited external classes will be
