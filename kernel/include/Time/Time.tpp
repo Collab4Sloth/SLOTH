@@ -220,6 +220,9 @@ void TimeDiscretization<Args...>::initialize() {
   this->current_time_ = tt;
   const auto& iter = this->initial_iter_;
   auto all_vars = this->CollectAllVariables();
+  if (iter > 0) {
+    this->for_each_coupling([&iter](auto& coupling) { coupling.restart_vtk(iter); });
+  }
   this->for_each_coupling(
       [&](auto& coupling) { coupling.initialize(iter, tt, dt, this->vtk_unified_, all_vars); });
 

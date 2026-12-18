@@ -139,6 +139,7 @@ class Coupling {
   void get_tree();
   void initialize(const int& iter, const double& initial_time, const double time_step,
                   bool vtk_unified, std::vector<VAR*> all_vars);
+  void restart_vtk(const int& iter);
   void collect_vtk_fields(std::map<std::string, mfem::ParGridFunction*>& all_fields);
   void collect_vtk_coefficients(std::map<std::string, mfem::ParGridFunction*>& all_coefficients,
                                 const double current_time);

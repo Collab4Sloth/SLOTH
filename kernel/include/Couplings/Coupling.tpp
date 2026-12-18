@@ -205,6 +205,11 @@ void Coupling<Args...>::initialize(const int& iter, const double& initial_time,
   }
 }
 
+template <class... Args>
+void Coupling<Args...>::restart_vtk(const int& iter) {
+  this->for_each_problem([&iter](auto& problem) { problem.restart_vtk(iter); });
+}
+
 /**
  * @brief Collect a reference to the Variables of every Problem in this
  *        coupling (called by TimeDiscretization<Args...>::CollectAllVariables())

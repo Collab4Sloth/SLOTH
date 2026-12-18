@@ -102,6 +102,7 @@ class PostProcessing {
   PostProcessing(SpatialDiscretization<T, DIM>* space, const Parameters& params);
   void save_variables(Variables<T, DIM>& vars, const int& iter, const double& time);
   void save_restart_files(Variables<T, DIM>& vars, const int& iter);
+  void restart_vtk(const int& iter);
 
   std::map<std::string, mfem::ParGridFunction*> project_coefficients(
       const double current_time, std::vector<Coefficient>& coeffs, Variables<T, DIM>& vars,

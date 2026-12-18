@@ -624,6 +624,13 @@ void ProblemBase<VAR, PST>::save_amr(const std::vector<VAR*>& all_vars) {
   }
 }
 
+template <class VAR, class PST>
+void ProblemBase<VAR, PST>::restart_vtk(const int iter) {
+  if (this->has_pst()) {
+    this->get_pst().restart_vtk(iter);
+  }
+}
+
 /**
  * @brief Collect this Problem's grid functions into a shared field map,
  *        if a PostProcessing object is attached.

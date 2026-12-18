@@ -196,6 +196,7 @@ class ProblemBase {
 
   void post_processing(const int& iter, const double& current_time, bool vtk_unified);
   void save_vtk(const int iter, const double& current_time);
+  void restart_vtk(const int iter);
 
   virtual void save_csv(const int iter, const double current_time) {}
 

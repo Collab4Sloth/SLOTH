@@ -32,6 +32,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -265,6 +266,31 @@ void PostProcessing<T, DC, DIM>::save_restart_files(Variables<T, DIM>& vars, con
     mesh_out.precision(16);
     pmesh->ParPrint(mesh_out);
   }
+}
+
+template <class T, class DC, int DIM>
+void PostProcessing<T, DC, DIM>::restart_vtk(const int& iter) {
+  if (mfem::Mpi::WorldRank() == 0) {
+    const std::filesystem::path pvd_path = std::filesystem::path(this->post_processing_directory_) /
+                                           (this->calculation_path_ + ".pvd");
+    std::ifstream pvd_in(pvd_path);
+    if (pvd_in.is_open()) {
+      const std::regex cycle_regex("file=\"Cycle(\\d+)");
+      std::smatch match;
+      std::ostringstream pvd_kept;
+      std::string line;
+      while (std::getline(pvd_in, line)) {
+        if (std::regex_search(line, match, cycle_regex) && std::stoi(match[1]) >= iter) {
+          continue;
+        }
+        pvd_kept << line << "\n";
+      }
+      pvd_in.close();
+      std::ofstream pvd_out(pvd_path, std::ios::trunc);
+      pvd_out << pvd_kept.str();
+    }
+  }
+  this->dc_->UseRestartMode(true);
 }
 
 /**
