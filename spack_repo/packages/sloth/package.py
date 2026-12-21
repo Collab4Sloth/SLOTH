@@ -20,6 +20,7 @@ class Sloth(CMakePackage):
     license("LGPL-3.0-or-later", checked_by="CINTROINI")
 
     version("master", branch="master")
+    version("2.3.0", sha256="a8d169d48aa2b8200c54a956bd118b75c62872d83fd8b93e445be7fc9a1d7d5a")
     version("2.2.0", sha256="db91213f055c7549460d6e7ab66978d9dc07a03a2aaa12df12beacb19158b120")
 
     variant("shared", default=False, description="Build Sloth as a shared library")
