@@ -47,10 +47,21 @@ endfunction() # COMPARISON test
 
 # CREATION  test
 # Optional arguments after test_cpu: options of the executable for the test run.
+# Optional keyword MAIN <file>: source of the executable (main.cpp of the current directory by
+# default), e.g. MAIN ../test1/main.cpp to share the same main.cpp between two tests that only
+# differ by their options (uniform mesh / AMR, time scheme...):
+#   create_test("Sintering2Dtest1AMR" "Sintering2Dtest1AMR" FALSE "2D EXE CHAC AMR" 2
+#               MAIN ../test1/main.cpp --amr -n 50 -al 2)
 function(create_test exe_name test_name test_will_fail test_label test_cpu)
+  cmake_parse_arguments(PARSE_ARGV 5 CREATE_TEST "" "MAIN" "")
+  if(CREATE_TEST_MAIN)
+    get_filename_component(MAIN_SOURCE ${CREATE_TEST_MAIN} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+  else()
+    set(MAIN_SOURCE main.cpp)
+  endif()
   set(CURRENT_EXE ${exe_name})
 
-  add_executable(${CURRENT_EXE} main.cpp)
+  add_executable(${CURRENT_EXE} ${MAIN_SOURCE})
   target_link_libraries(${CURRENT_EXE} Sloth)
 
   target_include_directories(${CURRENT_EXE}
@@ -72,7 +83,7 @@ function(create_test exe_name test_name test_will_fail test_label test_cpu)
       )
   endif()
 
-  add_test(NAME ${test_name} COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${test_cpu} ${MPIEXEC_PREFLAGS} ${CMAKE_CURRENT_BINARY_DIR}/${CURRENT_EXE} ${MPIEXEC_POSTFLAGS} ${ARGN})
+  add_test(NAME ${test_name} COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${test_cpu} ${MPIEXEC_PREFLAGS} ${CMAKE_CURRENT_BINARY_DIR}/${CURRENT_EXE} ${MPIEXEC_POSTFLAGS} ${CREATE_TEST_UNPARSED_ARGUMENTS})
   set_tests_properties(${test_name} PROPERTIES WILL_FAIL ${test_will_fail})
   set_tests_properties(${test_name} PROPERTIES LABELS ${test_label})
 
