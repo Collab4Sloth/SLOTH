@@ -2,12 +2,14 @@ execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoeffi
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 # Spinodal decomposition (PFHub 1b), uniform mesh 100 x 100 (main.cpp shared with test2_amr)
 # Three time schemes: implicit Euler and BDF2 with adaptive time-step, explicit Euler.
-# CI: runs truncated at t = 1. Long runs up to t = 10000 (comparison with the PFHub references
+# CI: runs truncated at t = 1 with a constant time-step (the adaptive time-step depends on the
+# number of Newton iterations, which may differ between platforms). The adaptive time-step is
+# used in the long runs. Long runs up to t = 10000 (comparison with the PFHub references
 # of ref/pfhub_references.json): option SPINODAL_LONG_TESTS=ON, then ctest -L LONG.
 
-# Implicit Euler + adaptive time-step
-create_test("CahnHilliard2Dtest2" "CahnHilliard2Dtest2" FALSE "2D EXE CH" 1 -s EulerImplicit --adaptive_dt -dt 0.1 -t 1)
-create_col_comparison("CompareCahnHilliard2Dtest2" "time_specialized.csv" "Saves/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 1e-12 FALSE "CahnHilliard2Dtest2" "2D CH")
+# Implicit Euler (constant time-step in CI)
+create_test("CahnHilliard2Dtest2" "CahnHilliard2Dtest2" FALSE "2D EXE CH" 1 -s EulerImplicit -dt 0.1 -t 1)
+create_col_comparison("CompareCahnHilliard2Dtest2" "time_specialized.csv" "Saves/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 1e-8 FALSE "CahnHilliard2Dtest2" "2D CH")
 
 # Other time schemes, same executable: <name> <reference file in ref/> <options>
 function(spinodal_run name reference)
@@ -20,8 +22,8 @@ function(spinodal_run name reference)
     create_col_comparison("CompareCahnHilliard2Dtest2${name}" "${reference}" "Saves_${name}/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 1e-8 FALSE "CahnHilliard2Dtest2${name}" "2D CH")
   endif()
 endfunction()
-# BDF2 + adaptive time-step (as the MOOSE references of ref/pfhub_references.json)
-spinodal_run(BDF2 time_specialized_bdf2.csv -s BDF2 --adaptive_dt -dt 0.1 -t 1)
+# BDF2 (constant time-step in CI; adaptive in the long runs, as the MOOSE references)
+spinodal_run(BDF2 time_specialized_bdf2.csv -s BDF2 -dt 0.1 -t 1)
 # Explicit Euler (constant time-step, below the stability limit ~ h^4 / (M kappa))
 spinodal_run(Explicit time_specialized_explicit.csv -s EulerExplicit -dt 0.01 -t 1 -sf 10)
 

@@ -1,9 +1,11 @@
 execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoefficient.py -r  -f  ${CMAKE_CURRENT_SOURCE_DIR}/coefficients.json
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 # Ostwald ripening (PFHub 2a), uniform mesh 200 x 200, BDF2 + adaptive time-step as the MOOSE
-# references of ref/pfhub_references.json (main.cpp shared with test2_amr). Short run for the CI;
+# references of ref/pfhub_references.json (main.cpp shared with test2_amr). Short run for the CI
+# with a constant time-step (the adaptive time-step depends on the number of Newton iterations,
+# which may differ between platforms);
 # the long run compared with MOOSE is described in tests/tools/compare_runs.py.
-create_test("Ostwald2Dtest2" "Ostwald2Dtest2" FALSE "2D EXE CHAC" 2 -t 0.1)
+create_test("Ostwald2Dtest2" "Ostwald2Dtest2" FALSE "2D EXE CHAC" 2 --no-adaptive_dt -t 0.1)
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/ref/time_specialized.csv)
   create_col_comparison("CompareOstwald2Dtest2" "time_specialized.csv" "Saves/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 1e-8 FALSE "Ostwald2Dtest2" "2D CHAC")
 endif()

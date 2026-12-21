@@ -2,7 +2,7 @@ execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoeffi
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 # AMR: 50 x 50 elements + 2 levels of refinement, i.e. the finest mesh of test2 (same main.cpp)
 create_test("Ostwald2Dtest2AMR" "Ostwald2Dtest2AMR" FALSE "2D EXE CHAC AMR" 2
-            MAIN ../test2/main.cpp --amr -n 50 -al 2 -t 0.1)
+            MAIN ../test2/main.cpp --amr -n 50 -al 2 --no-adaptive_dt -t 0.1)
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/ref/time_specialized.csv)
   create_col_comparison("CompareOstwald2Dtest2AMR" "time_specialized.csv" "Saves/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 1e-6 FALSE "Ostwald2Dtest2AMR" "2D CHAC AMR")
 endif()
