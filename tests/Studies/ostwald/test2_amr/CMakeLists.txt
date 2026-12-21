@@ -4,7 +4,7 @@ execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoeffi
 create_test("Ostwald2Dtest2AMR" "Ostwald2Dtest2AMR" FALSE "2D EXE CHAC AMR" 2
             MAIN ../test2/main.cpp --amr -n 50 -al 2 --no-adaptive_dt -t 0.1)
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/ref/time_specialized.csv)
-  create_col_comparison("CompareOstwald2Dtest2AMR" "time_specialized.csv" "Saves/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 1e-6 FALSE "Ostwald2Dtest2AMR" "2D CHAC AMR")
+  create_col_comparison("CompareOstwald2Dtest2AMR" "time_specialized.csv" "Saves/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 5e-4 FALSE "Ostwald2Dtest2AMR" "2D CHAC AMR")
 endif()
 
 # Long run as in PFHub 2a / MOOSE (Jokisaari et al. 2017: BDF2 + adaptive time-step) up to

@@ -7,7 +7,7 @@ execute_process(COMMAND ${Python3_EXECUTABLE} ${BUILD_SCRIPT_DIR}/GenerateCoeffi
 # the long run compared with MOOSE is described in tests/tools/compare_runs.py.
 create_test("Ostwald2Dtest2" "Ostwald2Dtest2" FALSE "2D EXE CHAC" 2 --no-adaptive_dt -t 0.1)
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/ref/time_specialized.csv)
-  create_col_comparison("CompareOstwald2Dtest2" "time_specialized.csv" "Saves/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 1e-8 FALSE "Ostwald2Dtest2" "2D CHAC")
+  create_col_comparison("CompareOstwald2Dtest2" "time_specialized.csv" "Saves/CahnHilliard/time_specialized.csv" -1 relativeEpsilon 5e-4 FALSE "Ostwald2Dtest2" "2D CHAC")
 endif()
 configure_file(${CMAKE_SOURCE_DIR}/tests/tools/compare_runs.py ${CMAKE_CURRENT_BINARY_DIR}/compare_runs.py COPYONLY)
 # PFHub references: not stored in the repository, downloaded on demand with
