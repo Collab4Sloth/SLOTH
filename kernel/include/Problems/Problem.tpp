@@ -558,6 +558,10 @@ void Problem<OPE, VAR, PST>::save_csv(const int iter, const double current_time)
     if (this->get_pst().get_enable_compute_energies()) {
       this->oper_.ComputeEnergies(iter, current_time, current_time_step, u_vect);
     }
+    // Number of degrees of freedom if required (False by default)
+    if (this->get_pst().get_enable_compute_dofs()) {
+      this->oper_.ComputeDofs(iter, current_time, current_time_step);
+    }
     // Integrals of coefficients (set_integral_coefficients)
     if (!this->vect_integral_coefficient_.empty()) {
       this->oper_.ComputeCoefficientIntegrals(iter, current_time, current_time_step, u_vect,

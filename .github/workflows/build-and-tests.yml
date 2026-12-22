@@ -16,8 +16,10 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     strategy:
+      fail-fast: false  # both MFEM lanes must report independently
       matrix:
         os: [ubuntu-26.04]
+        mfem_version: ["4.9.0", "4.10.0"]
         # os: [ubuntu-22.04, ubuntu-24.04]
         # gcc_version: [11, 14]
         # exclude:
@@ -48,6 +50,9 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y openmpi-bin libopenmpi-dev wget unzip libncurses-dev libopenblas-dev perl
+    - name: Select MFEM version
+      run: |
+        sed -i "s|mfem@4.9.0|mfem@${{ matrix.mfem_version }}|" SLOTH/spack.yaml
     - name: Install MFEM
       shell: spack-bash {0}
       run: |
@@ -128,7 +133,7 @@ jobs:
       if: ${{ failure() }}
       uses: actions/upload-artifact@v4
       with:
-        name: test-reports-linux
+        name: test-reports-linux-${{ matrix.mfem_version }}
         path: ${{ github.workspace }}/SLOTH/build/tests
         retention-days: 1
 
