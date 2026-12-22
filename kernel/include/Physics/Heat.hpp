@@ -100,11 +100,11 @@ struct LatentHeatLinear {
   }
 
   static auto system(const Blocks& blocks) {
-    return System{Equations<LinearLatentHeat>{
-        .rows = blocks.all(),
-        .fields = {},
-        .coefficients = {Coefficient(GlossaryType::LatentHeat)},
-        .aux = {Aux(GlossaryType::PhaseField)}}};
+    return System{
+        Equations<LinearLatentHeat>{.rows = blocks.all(),
+                                    .fields = {},
+                                    .coefficients = {Coefficient(GlossaryType::LatentHeat)},
+                                    .aux = {Aux(GlossaryType::PhaseField)}}};
   }
 };
 

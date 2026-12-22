@@ -35,6 +35,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Physics/ListPhysics.hpp"
@@ -504,6 +505,42 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "NLFormIntegrators: Jacobian matches th
   x *= 0.6;
   x += 0.2;
   check_gradient(form, x);
+}
+
+// Pairs (row, variable) such that the row holds d(variable)/dt, read by the explicit schemes of
+// the split systems: the row mu_i (block n + i) holds dc_i/dt (block i). The other time
+// derivatives declare no pair.
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "SplitTimeDerivative: time derivative map",
+                 "[Integrators]") {
+  using Map = std::vector<std::pair<int, int>>;
+  const auto context = [&](const int nb_blocks) {
+    Context ctx;
+    for (int i = 0; i < nb_blocks; ++i) ctx.u_old.push_back(project(phi_old));
+    return ctx;
+  };
+  const auto split_map = [&](const int nb_blocks) {
+    const Context c = context(nb_blocks);
+    const std::vector<Coefficients> none(static_cast<std::size_t>(nb_blocks));
+    const physics::SplitTimeDerivativeIntegrator<VARS2D> integ(
+        Geometry::Cartesian, c.dt, c.u_old, c.aux_old, c.params, c.auxvars, none);
+    return integ.time_derivative_map();
+  };
+
+  SECTION("one concentration (c, mu)") {
+    const Map expected{{1, 0}};
+    CHECK(split_map(2) == expected);
+  }
+  SECTION("two concentrations (c0, c1, mu0, mu1)") {
+    const Map expected{{2, 0}, {3, 1}};
+    CHECK(split_map(4) == expected);
+  }
+  SECTION("TimeDerivative: no pair") {
+    const Context c = context(1);
+    const std::vector<Coefficients> none(1);
+    const physics::TimeDerivativeIntegrator<VARS2D> integ(
+        Geometry::Cartesian, c.dt, c.u_old, c.aux_old, c.params, c.auxvars, none);
+    CHECK(integ.time_derivative_map().empty());
+  }
 }
 
 /// @brief Sum of the entries of a true-dof vector over all the ranks

@@ -76,6 +76,16 @@ bool PointIntegrator<VARS, Physics>::supports_theta() const {
   }
 }
 
+template <class VARS, PhysicsSystem Physics>
+std::vector<std::pair<int, int>> PointIntegrator<VARS, Physics>::time_derivative_map() const {
+  const Blocks blocks(static_cast<int>(this->nb_blk_));
+  if constexpr (requires { Physics::time_derivative_map(blocks); }) {
+    return Physics::time_derivative_map(blocks);
+  } else {
+    return {};
+  }
+}
+
 //////////////////////////////////////////////////////////////////////////////
 // Composition of the system
 //////////////////////////////////////////////////////////////////////////////

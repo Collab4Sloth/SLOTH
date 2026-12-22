@@ -72,6 +72,9 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   /// coefficients evaluated at all the quadrature points of the local mesh
   void init() override;
   bool supports_theta() const override;
+  /// Pairs (row, variable) such that the row holds d(variable)/dt, for the split systems solved
+  /// with an explicit scheme (Physics::time_derivative_map, none by default)
+  std::vector<std::pair<int, int>> time_derivative_map() const override;
   /// Coefficients prepared at all the quadrature points of the mesh evaluated at the time of
   /// the theta-scheme, as during the assembly (see Coefficient::at_theta_time)
   void prepare_quadrature_points(const mfem::Array<mfem::FiniteElementSpace*>& fes,

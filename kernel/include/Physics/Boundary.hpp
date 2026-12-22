@@ -44,8 +44,8 @@ struct ImposedFlux {
 
   /// Column u: dR = integral of (a + da/du u - db/du) du psi; no other column (dependencies of a
   /// and b on the other blocks not assembled)
-  MFEM_HOST_DEVICE static bool jacobian(const Point<ImposedFlux>& p,
-                                        const Column<ImposedFlux>& col, WeakFormDerivative& dR) {
+  MFEM_HOST_DEVICE static bool jacobian(const Point<ImposedFlux>& p, const Column<ImposedFlux>& col,
+                                        WeakFormDerivative& dR) {
     if (!col.is(u)) return false;
     dR.psi.du = p.coef(a) + p.du(a, col) * p.value(u) - p.du(b, col);
     return true;

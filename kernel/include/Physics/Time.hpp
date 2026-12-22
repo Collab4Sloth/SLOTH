@@ -26,6 +26,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Physics/Vocabulary.hpp"
@@ -260,6 +261,14 @@ struct RelaxationTimeVariational {
 struct SplitTimeDerivative {
   static constexpr const char* name = "SplitTimeDerivative";
   static constexpr bool uses_gradients = false;
+
+  /// Pairs (row, variable) of the explicit schemes: the row mu_i holds dc_i/dt
+  static std::vector<std::pair<int, int>> time_derivative_map(const Blocks& blocks) {
+    const int n = blocks.nb() / 2;
+    std::vector<std::pair<int, int>> map;
+    for (int i = 0; i < n; ++i) map.emplace_back(n + i, i);
+    return map;
+  }
 
   static auto system(const Blocks& blocks) {
     MFEM_VERIFY(blocks.nb() % 2 == 0,

@@ -35,8 +35,8 @@ namespace physics {
  * Field u: theta u + (1 - theta) u_old (theta-scheme).
  */
 struct DiffusionFlux {
-  enum Field { u };
-  enum Coef { D };
+  enum Field { u };  // field read at the point
+  enum Coef { D };   // coefficient read at the point
 
   MFEM_HOST_DEVICE static void residual(const Point<DiffusionFlux>& p, WeakForm& R) {
     R.grad_psi = p.coef(D) * p.grad(u);
@@ -59,10 +59,10 @@ struct Fick {
   static constexpr bool supports_theta = true;
 
   static auto system(const Blocks& blocks) {
-    const Family u = blocks.all();
+    const Family u = blocks.all();  // one equation per block
     return System{Equations<DiffusionFlux>{
-        .rows = u,
-        .fields = {Theta(u)},
+        .rows = u,             // rows : every block
+        .fields = {Theta(u)},  // theta u + (1 - theta) u_old
         .coefficients = {Coefficient(GlossaryType::Diffusivity).of_variable(u)}}};
   }
 };
@@ -73,10 +73,10 @@ struct Fourier {
   static constexpr bool supports_theta = true;
 
   static auto system(const Blocks& blocks) {
-    const Family u = blocks.all();
+    const Family u = blocks.all();  // one equation per block
     return System{Equations<DiffusionFlux>{
-        .rows = u,
-        .fields = {Theta(u)},
+        .rows = u,             // rows: every block
+        .fields = {Theta(u)},  // theta u + (1 - theta) u_old
         .coefficients = {Coefficient(GlossaryType::Conductivity).of_variable(u)}}};
   }
 };
