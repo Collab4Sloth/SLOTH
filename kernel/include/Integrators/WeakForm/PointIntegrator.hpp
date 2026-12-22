@@ -220,6 +220,9 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
                           mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
                           const mfem::Array<const mfem::Vector*>& elfun);
 
+  /// Integration rule of the element, shared by all the blocks: the one of the highest order
+  const mfem::IntegrationRule& shared_integration_rule(
+      const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr) const;
   void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
                        mfem::ElementTransformation& Tr,
                        const mfem::Array<const mfem::Vector*>& elfun,

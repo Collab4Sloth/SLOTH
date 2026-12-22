@@ -910,6 +910,9 @@ void SlothNLFormIntegrator<VARS>::eval_coefficient_at_points(
  * in values_at_end_of_step. For the energies of the system (ValuesAt::Current), {u, u_old} is
  * replaced by {u, u}.
  *
+ * All the blocks are evaluated with the shape functions of the same finite element: blocks on
+ * different finite element spaces are rejected.
+ *
  * @return Views on the values: valid until the next evaluation
  */
 template <class VARS>
@@ -931,6 +934,12 @@ typename SlothNLFormIntegrator<VARS>::ElementValues SlothNLFormIntegrator<VARS>:
     values.u_uold = std::span<const double>(this->ipv_u_table_).first(np * width);
     values.aux = std::span<const double>(this->ipv_aux_table_).first(np * values.naux);
   } else {
+    for (int b = 0; b < elfun.Size(); ++b) {
+      MFEM_VERIFY(elfun[b]->Size() == fe.GetDof(),
+                  "Error in " + this->integrator_name_ +
+                      ": with a coefficient evaluated with the values of the unknowns, all the "
+                      "blocks must be on the same finite element space.");
+    }
     this->ipv_shape_.SetSize(fe.GetDof());
     this->cap_u_.resize(np * width);
     this->cap_aux_.resize(np * values.naux);

@@ -510,6 +510,23 @@ void PointIntegrator<VARS, Physics>::for_each_equations(F&& f, std::index_sequen
 //////////////////////////////////////////////////////////////////////////////
 
 /**
+ * @brief Integration rule of the element, shared by all the blocks of the operator: the rule
+ * (integration_rule) of the block with the highest order p, i.e. order 2 p + order of the
+ * transformation. The products of the shape functions of two blocks, of order p_row + p_column,
+ * are integrated as accurately as those of this block. If all the blocks have the same order,
+ * this is the rule of the first block, used to prepare the coefficients on the mesh.
+ */
+template <class VARS, PhysicsSystem Physics>
+const mfem::IntegrationRule& PointIntegrator<VARS, Physics>::shared_integration_rule(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr) const {
+  const mfem::FiniteElement* highest = el[0];
+  for (int b = 1; b < el.Size(); ++b) {
+    if (el[b]->GetOrder() > highest->GetOrder()) highest = el[b];
+  }
+  return this->integration_rule(*highest, Tr);
+}
+
+/**
  * @brief Coefficients of all the equations at the points of the element (outputs of the residual
  * or of the Jacobian),
  * element dofs of the interpolated fields and data of the points of each replica.
@@ -930,7 +947,7 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array<mfem::Vector*>& elvect) {
   const int dim = Tr.GetSpaceDim();
-  const mfem::IntegrationRule& ir = this->integration_rule(*el[0], Tr);
+  const mfem::IntegrationRule& ir = this->shared_integration_rule(el, Tr);
   for (int b = 0; b < el.Size(); ++b) {
     elvect[b]->SetSize(el[b]->GetDof());
     *elvect[b] = 0.;
@@ -993,7 +1010,7 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
     const mfem::Array2D<mfem::DenseMatrix*>& elmats) {
   const int nb = el.Size();
   const int dim = Tr.GetSpaceDim();
-  const mfem::IntegrationRule& ir = this->integration_rule(*el[0], Tr);
+  const mfem::IntegrationRule& ir = this->shared_integration_rule(el, Tr);
   for (int b = 0; b < nb; ++b) {
     for (int j = 0; j < nb; ++j) elmats(b, j)->SetSize(0, 0);
   }

@@ -1637,6 +1637,46 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "AllenCahn: phases on different finite 
 }
 
 // -----------------------------------------------------------------------------
+// Blocks of different orders with constant coefficients: the integration rule is
+// the one of the highest order. The Q2 block of a (Q1, Q2) system has the same
+// residual as the Q2 block alone (the rule of Q1 is not exact for its stiffness).
+// -----------------------------------------------------------------------------
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Fick: integration rule of the highest order",
+                 "[Integrators]") {
+  mfem::H1_FECollection fec2(2, 2);
+  mfem::ParFiniteElementSpace fes2(pmesh.get(), &fec2);
+  const Coefficients diffusivity(Coefficient(Glossary::Diffusivity, 2.));
+  const auto make_form = [&](const std::vector<mfem::ParFiniteElementSpace*>& blocks) {
+    Context ctx;
+    mfem::Array<mfem::ParFiniteElementSpace*> spaces(static_cast<int>(blocks.size()));
+    for (int b = 0; b < spaces.Size(); ++b) {
+      spaces[b] = blocks[static_cast<std::size_t>(b)];
+      mfem::ParGridFunction old(spaces[b]);
+      mfem::FunctionCoefficient c(phi_old);
+      old.ProjectCoefficient(c);
+      ctx.u_old.push_back(old);
+    }
+    auto form = std::make_unique<mfem::ParBlockNonlinearForm>(spaces);
+    form->AddDomainIntegrator(maker<physics::FickIntegrator>(
+        std::vector<Coefficients>(blocks.size(), diffusivity))(ctx));
+    return form;
+  };
+  auto q1_q2 = make_form({fes.get(), &fes2});
+  auto q2 = make_form({&fes2});
+
+  const int n1 = fes->GetTrueVSize(), n2 = fes2.GetTrueVSize();
+  mfem::Vector x(n1 + n2), y(n1 + n2), y2(n2);
+  x.Randomize(5);
+  mfem::Vector x2(x, n1, n2);  // Q2 block
+  q1_q2->Mult(x, y);
+  q2->Mult(x2, y2);
+  for (int i = 0; i < n2; ++i) {
+    CAPTURE(i);
+    CHECK_THAT(y(n1 + i), WithinAbs(y2(i), 1.e-12 * y2.Normlinf()));
+  }
+}
+
+// -----------------------------------------------------------------------------
 // Evaluation of a coefficient at all the integration points of an element
 // (eval_coefficient_at_points): same values as the point by point evaluation,
 // by batch for the generated coefficients, point by point for the others.
