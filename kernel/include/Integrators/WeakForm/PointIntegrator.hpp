@@ -190,6 +190,7 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   mfem::Vector gradients_;                     ///< physical gradients of the slots at the point
   /// A coefficient is evaluated with the values of the fields at the points of the element
   bool needs_element_values_ = false;
+  bool jacobian_needs_element_values_ = false;  ///< same, for the assembly of the Jacobian
   std::vector<double> saved_times_;  ///< times of the coefficients shifted by set_theta_time
   int velocity_dim_ = 0;             ///< number of components of the velocities
   CoefficientAtPoints velocity_coefficient_;  ///< work: velocity component or prefactor
@@ -197,6 +198,8 @@ class PointIntegrator : public SlothNLFormIntegrator<VARS> {
   std::vector<double> normals_;               ///< unit normals of a boundary element: [q dim + d]
   mfem::Array<int> bdr_vdofs_;                ///< work: dofs of u_old on a boundary element
   bool needs_aux_ = false;       ///< an equation reads auxiliary variables (Equations::aux)
+  /// An equation with a Jacobian (has_jacobian) reads auxiliary variables
+  bool jacobian_needs_aux_ = false;
   mfem::Vector aux_values_;      ///< auxiliary variables at the points: [q naux + k]
   mfem::Vector aux_old_values_;  ///< at the beginning of the step: [q naux + k]
   mfem::Vector aux_gradients_;   ///< gradients (uses_gradients): [(q naux + k) dim + d]

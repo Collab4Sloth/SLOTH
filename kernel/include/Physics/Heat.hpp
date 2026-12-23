@@ -70,17 +70,13 @@ struct DissipatedLatentHeat {
   enum Field {};
   enum Coef { M };
   enum Aux { phi };
+  static constexpr bool has_jacobian = false;  // no dependence on the unknowns
 
   MFEM_HOST_DEVICE static void residual(const Point<DissipatedLatentHeat>& p, WeakForm& R) {
     const double rate = (p.aux(phi) - p.aux_old(phi)) / p.dt();
     constexpr double epsilon = 1.e-10;
     const double m = p.coef(M) > epsilon ? p.coef(M) : epsilon;  // max(epsilon, M)
     R.psi = -(rate * rate) / m;
-  }
-
-  MFEM_HOST_DEVICE static bool jacobian(const Point<DissipatedLatentHeat>&,
-                                        const Column<DissipatedLatentHeat>&, WeakFormDerivative&) {
-    return false;
   }
 };
 

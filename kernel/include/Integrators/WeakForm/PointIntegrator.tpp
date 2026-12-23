@@ -242,6 +242,9 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Integrand>& equatio
   resolved.field_offsets.push_back(resolved.nb_members);
   resolved.lumped = equations.lumped;
   if (equations.lumped) {
+    MFEM_VERIFY(has_jacobian<Integrand>(),
+                "Error in " + this->integrator_name_ +
+                    ": the integrand of a lumped mass term must have a Jacobian.");
     const bool one_field = nf == 1 && !equations.fields[0].all &&
                            equations.fields[0].family.begin == equations.rows.begin &&
                            equations.fields[0].family.end == equations.rows.end;
@@ -296,8 +299,8 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Integrand>& equatio
         resolved.residual_outputs.push_back(value);
         resolved.jacobian_outputs.push_back(value | first);
     }
-    // At the previous state: read by the residual only
-    if (decl.previous_state()) resolved.jacobian_outputs.back() = 0u;
+    // At the previous state, or integrand without Jacobian: read by the residual only
+    if (decl.previous_state() || !has_jacobian<Integrand>()) resolved.jacobian_outputs.back() = 0u;
   }
 
   for (int r = 0; r < n; ++r) {
@@ -344,9 +347,13 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Integrand>& equatio
       if (decl.previous_state() && (coef->is_implicit() || coef->is_semi_implicit())) {
         coef->set_scheme(Scheme::Explicit);
       }
+      const std::size_t c = resolved.coefficients.size() % static_cast<std::size_t>(nc);
       resolved.coefficients.push_back(*coef);
-      const bool without_values = coef->is_scalar() || coef->is_file() || coef->is_variational();
-      this->needs_element_values_ = this->needs_element_values_ || !without_values;
+      const bool with_values = !coef->is_scalar() && !coef->is_file() && !coef->is_variational();
+      this->needs_element_values_ = this->needs_element_values_ || with_values;
+      const bool in_jacobian = resolved.jacobian_outputs[c] != 0u;
+      this->jacobian_needs_element_values_ =
+          this->jacobian_needs_element_values_ || (with_values && in_jacobian);
       resolved.var_blk.push_back(decl.variable().has_value() ? decl.variable()->block(r) : row);
     }
   }
@@ -384,6 +391,7 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Integrand>& equatio
                 "Error in " + this->integrator_name_ +
                     ": the auxiliary variables at the beginning of the step are required.");
     this->needs_aux_ = true;
+    this->jacobian_needs_aux_ = this->jacobian_needs_aux_ || has_jacobian<Integrand>();
   }
 
   // Variational free energy: variables = the first blocks of the integrator (see
@@ -401,6 +409,7 @@ void PointIntegrator<VARS, Physics>::resolve(const Equations<Integrand>& equatio
     resolved.energy_variables = decl.variables;
     this->expect_type(decl.type);
     this->needs_element_values_ = true;
+    this->jacobian_needs_element_values_ = true;
     resolved.energy_isotropic = resolved.energy->is_isotropic() && !resolved.energy->is_explicit();
     // The theta-scheme acts on the interpolated fields: an energy which is not isotropic is
     // evaluated with u and cannot follow it
@@ -474,6 +483,8 @@ void PointIntegrator<VARS, Physics>::resolve_velocity(const VelocityDecl& decl,
     }
     advected = true;
     this->needs_element_values_ = this->needs_element_values_ || velocity.needs_aux_values();
+    this->jacobian_needs_element_values_ =
+        this->jacobian_needs_element_values_ || velocity.needs_aux_values();
   }
   MFEM_VERIFY(advected, "Error in " + this->integrator_name_ +
                             ": no advected variable (Velocity or VelocityPrefactor coefficients "
@@ -543,7 +554,9 @@ void PointIntegrator<VARS, Physics>::prepare_element(
   }
   // {u, u_old} and auxiliary fields at the points: not needed if the coefficients are constant,
   // from a file or prepared on the mesh
-  if (this->needs_element_values_ && !this->values_prepared_on_mesh(Tr.ElementNo, ir)) {
+  const bool needs_element_values =
+      jacobian ? this->jacobian_needs_element_values_ : this->needs_element_values_;
+  if (needs_element_values && !this->values_prepared_on_mesh(Tr.ElementNo, ir)) {
     this->prepare_element_values(el, Tr, elfun, this->aux_gf_, ir);
   }
   this->set_theta_time();
@@ -582,7 +595,8 @@ void PointIntegrator<VARS, Physics>::prepare_element(
   this->restore_time();
   this->velocity_at_points(el, Tr, ir, elfun);
   // Auxiliary variables at the points, current and at the beginning of the step
-  if (this->needs_aux_) {
+  const bool needs_aux = jacobian ? this->jacobian_needs_aux_ : this->needs_aux_;
+  if (needs_aux) {
     // Gradients of the current values if the physics uses gradients
     mfem::Vector* aux_gradients = uses_gradients<Physics>() ? &this->aux_gradients_ : nullptr;
     this->auxiliary_fields_at_points(*el[0], Tr, ir, this->aux_gf_, this->aux_values_,
@@ -641,11 +655,11 @@ void PointIntegrator<VARS, Physics>::prepare_element(
       const bool advected = ur < resolved.velocity.size() && resolved.velocity[ur].active();
       d.velocity = advected ? resolved.velocity_values[ur].data() : nullptr;
       d.normals = this->normals_.empty() ? nullptr : this->normals_.data();
-      d.aux_values = this->needs_aux_ ? this->aux_values_.HostRead() : nullptr;
-      d.aux_old_values = this->needs_aux_ ? this->aux_old_values_.HostRead() : nullptr;
+      d.aux_values = needs_aux ? this->aux_values_.HostRead() : nullptr;
+      d.aux_old_values = needs_aux ? this->aux_old_values_.HostRead() : nullptr;
       d.nb_aux_fields = static_cast<int>(this->aux_gf_.size());
       d.aux_gradients =
-          this->needs_aux_ && uses_gradients<Physics>() ? this->aux_gradients_.HostRead() : nullptr;
+          needs_aux && uses_gradients<Physics>() ? this->aux_gradients_.HostRead() : nullptr;
       d.aux_indices = resolved.aux_indices.data();
       d.aux_offsets = resolved.aux_offsets.data();
       d.nb_aux = static_cast<int>(resolved.aux_offsets.size()) - 1;
@@ -1026,26 +1040,28 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
     const double w = this->point_weight(Tr, ip);
     this->for_each_equations([&](const auto& equations, const ResolvedEquations& resolved) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
-      for (int r = 0; r < resolved.rows.size(); ++r) {
-        const int row = resolved.rows.block(r);
-        const Point<Integrand> p(resolved.point_data[static_cast<std::size_t>(r)], q);
-        if (resolved.lumped) {
-          this->add_lumped_mass(p, resolved, r, w);
-          continue;
-        }
-        const int* field_blocks = resolved.field_blocks.data() + r * resolved.nb_members;
-        const int* field_offsets = resolved.field_offsets.data();
-        for (int j = 0; j < nb; ++j) {
-          WeakFormDerivative dR;
-          const Column<Integrand> col(j, field_blocks, field_offsets, resolved.nb_fields);
-          if (!Integrand::jacobian(p, col, dR)) continue;
-          mfem::DenseMatrix& elmat = *elmats(row, j);
-          if (elmat.Height() == 0) {
-            elmat.SetSize(el[row]->GetDof(), el[j]->GetDof());
-            elmat = 0.;
+      if constexpr (has_jacobian<Integrand>()) {
+        for (int r = 0; r < resolved.rows.size(); ++r) {
+          const int row = resolved.rows.block(r);
+          const Point<Integrand> p(resolved.point_data[static_cast<std::size_t>(r)], q);
+          if (resolved.lumped) {
+            this->add_lumped_mass(p, resolved, r, w);
+            continue;
           }
-          this->add_point_jacobian(dR, w, this->block_shape(row), this->block_dshape(row),
-                                   this->block_shape(j), this->block_dshape(j), elmat);
+          const int* field_blocks = resolved.field_blocks.data() + r * resolved.nb_members;
+          const int* field_offsets = resolved.field_offsets.data();
+          for (int j = 0; j < nb; ++j) {
+            WeakFormDerivative dR;
+            const Column<Integrand> col(j, field_blocks, field_offsets, resolved.nb_fields);
+            if (!Integrand::jacobian(p, col, dR)) continue;
+            mfem::DenseMatrix& elmat = *elmats(row, j);
+            if (elmat.Height() == 0) {
+              elmat.SetSize(el[row]->GetDof(), el[j]->GetDof());
+              elmat = 0.;
+            }
+            this->add_point_jacobian(dR, w, this->block_shape(row), this->block_dshape(row),
+                                     this->block_shape(j), this->block_dshape(j), elmat);
+          }
         }
       }
     });
@@ -1100,13 +1116,15 @@ template <class Integrand>
 void PointIntegrator<VARS, Physics>::add_lumped_mass(const Point<Integrand>& p,
                                                      const ResolvedEquations& resolved,
                                                      const int r, const double w) {
-  const int* field_blocks = resolved.field_blocks.data() + r * resolved.nb_members;
-  const Column<Integrand> col(field_blocks[0], field_blocks, resolved.field_offsets.data(),
-                         resolved.nb_fields);
-  WeakFormDerivative dR;
-  if (!Integrand::jacobian(p, col, dR)) return;
-  resolved.lumped_mass[static_cast<std::size_t>(r)].Add(w * dR.psi.du,
-                                                        this->block_shape(resolved.rows.block(r)));
+  if constexpr (has_jacobian<Integrand>()) {
+    const int* field_blocks = resolved.field_blocks.data() + r * resolved.nb_members;
+    const Column<Integrand> col(field_blocks[0], field_blocks, resolved.field_offsets.data(),
+                                resolved.nb_fields);
+    WeakFormDerivative dR;
+    if (!Integrand::jacobian(p, col, dR)) return;
+    resolved.lumped_mass[static_cast<std::size_t>(r)].Add(
+        w * dR.psi.du, this->block_shape(resolved.rows.block(r)));
+  }
 }
 
 //////////////////////////////////////////////////////////////////////////////

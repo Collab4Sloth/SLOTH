@@ -70,6 +70,7 @@ struct ElasticEnergyDensity {
   enum Field {};
   enum Coef { lambda, mu, spectral_split, hydrostatic_stress };
   enum Aux { ux, uy, uz };
+  static constexpr bool has_jacobian = false;  // no dependence on the unknowns
 
   MFEM_HOST_DEVICE static double positive(const double x) { return x > 0. ? x : 0.; }
 
@@ -108,13 +109,6 @@ struct ElasticEnergyDensity {
 
   MFEM_HOST_DEVICE static void residual(const Point<ElasticEnergyDensity>& p, WeakForm& R) {
     R.psi = -quantity(p);
-  }
-
-  /// No dependence on the unknowns
-  MFEM_HOST_DEVICE static bool jacobian(const Point<ElasticEnergyDensity>&,
-                                        const Column<ElasticEnergyDensity>&,
-                                        WeakFormDerivative&) {
-    return false;
   }
 };
 

@@ -454,7 +454,9 @@ inline std::vector<std::pair<std::string, int>> resolve_aux_family(
 //////////////////////////////////////////////////////////////////////////////
 
 /// Integrand at a quadrature point: names its fields (enum Field) and, optionally, its coefficients
-/// (enum Coef); see Point.hpp
+/// (enum Coef); see Point.hpp. An integrand which does not depend on the unknowns declares
+///   static constexpr bool has_jacobian = false;
+/// and defines no jacobian(): nothing is evaluated for it during the assembly of the Jacobian.
 template <class Integrand>
 concept PointIntegrand = requires { typename Integrand::Field; };
 
@@ -521,6 +523,16 @@ auto make_system(const Blocks& blocks, const Parameters& params) {
     return Physics::system(blocks, params);
   } else {
     return Physics::system(blocks);
+  }
+}
+
+/// Contribution of the integrand to the Jacobian (Integrand::has_jacobian, true by default)
+template <class Integrand>
+constexpr bool has_jacobian() {
+  if constexpr (requires { Integrand::has_jacobian; }) {
+    return Integrand::has_jacobian;
+  } else {
+    return true;
   }
 }
 
