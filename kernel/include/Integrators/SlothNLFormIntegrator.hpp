@@ -41,8 +41,8 @@
 
 #include "Coefficients/Coefficient.hpp"
 #include "Coefficients/CoefficientAtPoints.hpp"
-#include "Coefficients/VariationalAtPoints.hpp"
 #include "Coefficients/Coefficients.hpp"
+#include "Coefficients/VariationalAtPoints.hpp"
 #include "Integrators/PointTerms.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Options/ProblemsOptions.hpp"
@@ -76,14 +76,14 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   std::size_t ipv_naux_ = 0;                       ///< number of auxiliary fields of the table
   /// Auxiliary fields of the table (current or beginning of the step): read only for these fields
   const std::vector<mfem::ParGridFunction>* ipv_aux_gf_ = nullptr;
-  std::vector<double> ipv_u_table_;                ///< {u, u_old} at each point (nip x 2 nb)
-  std::vector<double> ipv_aux_table_;              ///< auxiliary fields at each point (nip x naux)
-  std::vector<double> ipv_u_;                      ///< {u, u_old} at one point (no table)
-  std::vector<double> ipv_aux_;                    ///< auxiliary fields at one point (no table)
-  std::vector<mfem::Vector> ipv_uold_dofs_;        ///< element dofs of u_old (one per block)
-  std::vector<mfem::Vector> ipv_aux_dofs_;         ///< element dofs of the auxiliary fields
-  std::vector<char> ipv_aux_dot_;                  ///< aux k evaluated from its element dofs
-  mfem::Vector ipv_shape_;                         ///< shape functions at one point
+  std::vector<double> ipv_u_table_;          ///< {u, u_old} at each point (nip x 2 nb)
+  std::vector<double> ipv_aux_table_;        ///< auxiliary fields at each point (nip x naux)
+  std::vector<double> ipv_u_;                ///< {u, u_old} at one point (no table)
+  std::vector<double> ipv_aux_;              ///< auxiliary fields at one point (no table)
+  std::vector<mfem::Vector> ipv_uold_dofs_;  ///< element dofs of u_old (one per block)
+  std::vector<mfem::Vector> ipv_aux_dofs_;   ///< element dofs of the auxiliary fields
+  std::vector<char> ipv_aux_dot_;            ///< aux k evaluated from its element dofs
+  mfem::Vector ipv_shape_;                   ///< shape functions at one point
 
   // Work data of eval_coefficient_at_points()
   std::vector<double> cap_u_;    ///< {u, u_old} at each point of the element (nip x 2 nb)

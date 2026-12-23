@@ -394,60 +394,19 @@ inline AuxDecl AuxWithSymbol(const std::string& symbol) {
  * auxiliary variable designated by decl, error if it is missing. The only place to change when
  * the auxiliary variables carry their glossary entry.
  */
-inline std::string aux_symbol(const AuxDecl& decl, const std::string& integrator_name) {
-  if (!decl.type().has_value()) return toUpperCase(decl.symbol());
-  switch (*decl.type()) {
-    case GlossaryType::PhaseField:
-      return "PHI";
-    case GlossaryType::Temperature:
-      return "T";
-    case GlossaryType::ChemicalPotential:
-      return "MU";
-    default:
-      MFEM_ABORT("Error in " + integrator_name +
-                 ": no symbol known for this auxiliary variable (see weak_form::resolve_aux).");
-  }
-  return "";
-}
+std::string aux_symbol(const AuxDecl& decl, const std::string& integrator_name);
 
-inline int resolve_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
-                       const std::string& integrator_name) {
-  const std::string symbol = aux_symbol(decl, integrator_name);
-  const std::optional<std::string>& qualifier = decl.qualifier();
-  for (std::size_t i = 0; i < aux_infos.size(); ++i) {
-    const std::vector<std::string>& info = aux_infos[i];
-    if (info.empty() || toUpperCase(info.back()) != symbol) continue;
-    if (!qualifier.has_value() || (info.size() == 2 && info[0] == *qualifier)) {
-      return static_cast<int>(i);
-    }
-  }
-  const std::string of = qualifier.has_value() ? " of \"" + *qualifier + "\"" : "";
-  MFEM_ABORT("Error in " + integrator_name + ": the auxiliary variable with the symbol \"" +
-             symbol + "\"" + of + " is missing.");
-  return -1;
-}
+int resolve_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
+                const std::string& integrator_name);
 
 /**
  * @brief Family of auxiliary variables (AuxDecl::each): the variables of the symbol of decl with
  * at least two additional information, the qualifier being the one before the symbol. Pairs
  * (qualifier in upper case, index) sorted by qualifier; error if there is none.
  */
-inline std::vector<std::pair<std::string, int>> resolve_aux_family(
+std::vector<std::pair<std::string, int>> resolve_aux_family(
     const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
-    const std::string& integrator_name) {
-  const std::string symbol = aux_symbol(decl, integrator_name);
-  std::vector<std::pair<std::string, int>> members;
-  for (std::size_t i = 0; i < aux_infos.size(); ++i) {
-    const std::vector<std::string>& info = aux_infos[i];
-    if (info.size() < 2 || toUpperCase(info.back()) != symbol) continue;
-    members.emplace_back(toUpperCase(info[info.size() - 2]), static_cast<int>(i));
-  }
-  MFEM_VERIFY(!members.empty(), "Error in " + integrator_name +
-                                    ": the auxiliary variables [qualifier, \"" + symbol +
-                                    "\"] are missing.");
-  std::ranges::sort(members);
-  return members;
-}
+    const std::string& integrator_name);
 
 //////////////////////////////////////////////////////////////////////////////
 // Equations and systems
@@ -534,6 +493,24 @@ constexpr bool has_jacobian() {
   } else {
     return true;
   }
+}
+
+/// Declarations of an Equations<Integrand> without the type of its integrand
+struct Declarations {
+  const Family& rows;
+  const std::vector<FieldDecl>& fields;
+  const std::vector<Coefficient>& coefficients;
+  const std::optional<EnergyDecl>& energy;
+  const std::optional<VelocityDecl>& velocity;
+  const std::vector<AuxDecl>& aux;
+  bool lumped;
+  bool has_jacobian;  ///< see has_jacobian<Integrand>()
+};
+
+template <class Integrand>
+Declarations declarations(const Equations<Integrand>& e) {
+  return Declarations{e.rows,     e.fields, e.coefficients, e.energy,
+                      e.velocity, e.aux,    e.lumped,       has_jacobian<Integrand>()};
 }
 
 /// Boundary integrator (Physics::on_boundary, false by default)
