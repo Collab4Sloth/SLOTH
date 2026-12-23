@@ -27,7 +27,7 @@
 
 #include <string>
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -46,7 +46,9 @@ struct AdvectiveFlux {
     R.grad_psi = -p.value(u) * p.velocity();
   }
 
-  /// Column u: dR = - integral of theta du v . grad(psi)
+  /**
+   * @brief Column u: dR = - integral of theta du v . grad(psi)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<AdvectiveFlux>& p,
                                         const Column<AdvectiveFlux>& col, WeakFormDerivative& dR) {
     if (!p.advected() || !col.is(u)) return false;
@@ -71,8 +73,10 @@ struct BoundaryAdvectiveFlux {
     R.psi = vn * (vn < 0. ? p.coef(inflow) : p.value(u));
   }
 
-  /// Column u, outflow: dR = integral of theta (v.n) du psi (wall or inflow: no dependence on
-  /// the unknowns; inflow is not evaluated for the Jacobian)
+  /**
+   * @brief Column u, outflow: dR = integral of theta (v.n) du psi (wall or inflow: no dependence on
+   * the unknowns; inflow is not evaluated for the Jacobian)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<BoundaryAdvectiveFlux>& p,
                                         const Column<BoundaryAdvectiveFlux>& col,
                                         WeakFormDerivative& dR) {

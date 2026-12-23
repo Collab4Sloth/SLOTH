@@ -27,7 +27,7 @@
 
 #include <vector>
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -42,8 +42,10 @@ struct Source {
 
   MFEM_HOST_DEVICE static void residual(const Point<Source>& p, WeakForm& R) { R.psi = -p.coef(f); }
 
-  /// dR = - integral of df/du_col du psi; no contribution where df/du_col is zero (constant,
-  /// explicit or tabulated source term)
+  /**
+   * @brief dR = - integral of df/du_col du psi; no contribution where df/du_col is zero (constant,
+   * explicit or tabulated source term)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<Source>& p, const Column<Source>& col,
                                         WeakFormDerivative& dR) {
     const double df = p.du(f, col);
@@ -92,8 +94,10 @@ struct PhaseChangeRate {
     R.psi = (p.coef(rho) - p.coef(rho_n)) / p.dt();
   }
 
-  /// dR = integral of [drho/du_col(u, eta^{n+1}) - drho/du_col(u, eta^n)] / dt du psi; no
-  /// contribution for a constant, explicit or tabulated density
+  /**
+   * @brief dR = integral of [drho/du_col(u, eta^{n+1}) - drho/du_col(u, eta^n)] / dt du psi; no
+   * contribution for a constant, explicit or tabulated density
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<PhaseChangeRate>& p,
                                         const Column<PhaseChangeRate>& col,
                                         WeakFormDerivative& dR) {

@@ -28,7 +28,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -50,7 +50,9 @@ struct LinearLatentHeat {
     R.psi = -p.coef(L) * rate(p);
   }
 
-  /// dR = - integral of dL/du_col du dphi/dt psi; nothing where it is zero
+  /**
+   * @brief dR = - integral of dL/du_col du dphi/dt psi; nothing where it is zero
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<LinearLatentHeat>& p,
                                         const Column<LinearLatentHeat>& col,
                                         WeakFormDerivative& dR) {

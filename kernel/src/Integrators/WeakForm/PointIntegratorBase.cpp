@@ -30,6 +30,15 @@
 
 namespace weak_form {
 
+/**
+ * @brief Coefficient of a block, given its type and its identifier.
+ *
+ * @param coefficients Coefficients of each block
+ * @param block Block
+ * @param type Type of the coefficient
+ * @param id Identifier of the coefficient
+ * @return Address of the coefficient, nullptr if not given
+ */
 const ::Coefficient* find_coefficient(const std::vector<Coefficients>& coefficients,
                                       const int block, const GlossaryType type,
                                       const unsigned int id) {

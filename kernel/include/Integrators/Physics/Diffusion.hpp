@@ -25,7 +25,7 @@
  */
 #pragma once
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -42,8 +42,10 @@ struct DiffusionFlux {
     R.grad_psi = p.coef(D) * p.grad(u);
   }
 
-  /// Column u: dR = integral of grad(psi) . (theta D grad(du) + dD/du du grad(u)); no other
-  /// column (dependencies of D on the other blocks not assembled)
+  /**
+   * @brief Column u: dR = integral of grad(psi) . (theta D grad(du) + dD/du du grad(u)); no other
+   * column (dependencies of D on the other blocks not assembled)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<DiffusionFlux>& p,
                                         const Column<DiffusionFlux>& col, WeakFormDerivative& dR) {
     if (!col.is(u)) return false;
@@ -61,7 +63,7 @@ struct Fick {
   static auto system(const Blocks& blocks) {
     const Family u = blocks.all();  // one equation per block
     return System{Equations<DiffusionFlux>{
-        .rows = u,             // rows : every block
+        .rows = u,             // rows: every block
         .fields = {Theta(u)},  // theta u + (1 - theta) u_old
         .coefficients = {Coefficient(GlossaryType::Diffusivity).of_variable(u)}}};
   }

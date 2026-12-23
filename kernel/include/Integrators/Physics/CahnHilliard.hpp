@@ -29,7 +29,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -48,8 +48,10 @@ struct CahnHilliardPotential {
     R.grad_psi = -p.coef(lambda) * p.grad(c);
   }
 
-  /// Column mu: dR = integral of dmu psi;
-  /// column c: dR = - integral of W'' dc psi + theta lambda grad(dc) . grad(psi)
+  /**
+   * @brief Column mu: dR = integral of dmu psi;
+   * column c: dR = - integral of W'' dc psi + theta lambda grad(dc) . grad(psi)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<CahnHilliardPotential>& p,
                                         const Column<CahnHilliardPotential>& col,
                                         WeakFormDerivative& dR) {
@@ -76,8 +78,10 @@ struct CahnHilliardMobility {
     R.grad_psi = p.coef(M) * p.grad(mu);
   }
 
-  /// Column mu: dR = integral of M grad(dmu) . grad(psi);
-  /// column of the variable of M (c_i): dR = integral of dM/dc_i dc grad(mu) . grad(psi)
+  /**
+   * @brief Column mu: dR = integral of M grad(dmu) . grad(psi);
+   * column of the variable of M (c_i): dR = integral of dM/dc_i dc grad(mu) . grad(psi)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<CahnHilliardMobility>& p,
                                         const Column<CahnHilliardMobility>& col,
                                         WeakFormDerivative& dR) {
@@ -143,9 +147,11 @@ struct CahnHilliardVariationalPotential {
     R.grad_psi = -p.kappa(c) * p.grad(c);
   }
 
-  /// Column mu_i: dR = integral of dmu_i psi;
-  /// column c_j: dR = - second derivatives of f (none for an explicit f), and for c_j = c_i and
-  /// an isotropic f, - integral of theta kappa_i grad(dc_i) . grad(psi)
+  /**
+   * @brief Column mu_i: dR = integral of dmu_i psi;
+   * column c_j: dR = - second derivatives of f (none for an explicit f), and for c_j = c_i and
+   * an isotropic f, - integral of theta kappa_i grad(dc_i) . grad(psi)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<CahnHilliardVariationalPotential>& p,
                                         const Column<CahnHilliardVariationalPotential>& col,
                                         WeakFormDerivative& dR) {
@@ -182,8 +188,10 @@ struct CahnHilliardVariationalMobility {
     R.grad_psi = p.coef(M) * p.grad(mu);
   }
 
-  /// Column mu_i: dR = integral of M grad(dmu) . grad(psi);
-  /// every column: dR = integral of dM/du du grad(mu) . grad(psi)
+  /**
+   * @brief Column mu_i: dR = integral of M grad(dmu) . grad(psi);
+   * every column: dR = integral of dM/du du grad(mu) . grad(psi)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<CahnHilliardVariationalMobility>& p,
                                         const Column<CahnHilliardVariationalMobility>& col,
                                         WeakFormDerivative& dR) {
@@ -207,13 +215,17 @@ struct CahnHilliardVariational {
   static constexpr const char* name = "CahnHilliard";
   static constexpr bool supports_theta = true;
 
-  /// Variant of CahnHilliard: FreeEnergy of block 0 variational
+  /**
+   * @brief Variant of CahnHilliard: FreeEnergy of block 0 variational
+   */
   static bool applies(const std::vector<Coefficients>& coefficients) {
     const ::Coefficient* f = find_coefficient(coefficients, 0, GlossaryType::FreeEnergy);
     return f != nullptr && f->is_variational();
   }
 
-  /// The variational free energy contains the gradient terms: no Capillary coefficient
+  /**
+   * @brief The variational free energy contains the gradient terms: no Capillary coefficient
+   */
   static void check(const std::vector<Coefficients>& coefficients) {
     for (std::size_t b = 0; b < coefficients.size(); ++b) {
       MFEM_VERIFY(

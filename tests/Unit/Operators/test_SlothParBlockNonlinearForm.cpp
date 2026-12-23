@@ -30,7 +30,7 @@
 #include <cmath>
 #include <vector>
 
-#include "Physics/ListPhysics.hpp"
+#include "Integrators/Physics/ListPhysics.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 #include "sloth_unit.hpp"
@@ -114,7 +114,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
 }
 
 // prepare_quadrature_points is called before each assembly with the local dofs of x and
-// clear_quadrature_points after it, only for the integrators using the quadrature points
+// clear_quadrature_points after it, only for the integrators using the integration points
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
                  "SlothParBlockNonlinearForm: integrators prepared before each assembly",
                  "[Operators]") {

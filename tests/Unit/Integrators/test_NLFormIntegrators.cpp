@@ -38,7 +38,7 @@
 #include <utility>
 #include <vector>
 
-#include "Physics/ListPhysics.hpp"
+#include "Integrators/Physics/ListPhysics.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 #include "sloth_unit.hpp"
@@ -1052,7 +1052,7 @@ double moment_x(const SlothSquare& sq, const mfem::Vector& F) {
 
 TEST_CASE_METHOD(SlothSquare, "Advection: divergence form with a non-solenoidal velocity",
                  "[Integrators]") {
-  // v = (b, 0) with the auxiliary field b = x (exact in Q1): v = (x, 0), div v = 1.
+  // v = (b, 0) with the auxiliary variable b = x (exact in Q1): v = (x, 0), div v = 1.
   // With u = 1: div(v u) = 1, so (div(v u), x) = int x = 1/2 over the unit square.
   auto b =
       aux_variable("b", "b", Glossary::Default, [](const mfem::Vector& p, double) { return p[0]; });
@@ -1331,10 +1331,10 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   }
 }
 
-// Energies of the system (SlothNLFormIntegrator::system_energies) on a non-uniform field: the
-// same with W and GradientEnergy(lambda), with W explicit (evaluated with the current values) and
-// with the variational energies lambda/2 |grad u|^2 + W and the sum of an implicit gradient term
-// and an explicit double well.
+// Energies of the system (SystemEnergyNLFormIntegrator::system_energies) on a non-uniform field:
+// the same with W and GradientEnergy(lambda), with W explicit (evaluated with the current values)
+// and with the variational energies lambda/2 |grad u|^2 + W and the sum of an implicit gradient
+// term and an explicit double well.
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
                  "SystemEnergyNLFormIntegrator: same energies with the classic and the variational "
                  "coefficients",

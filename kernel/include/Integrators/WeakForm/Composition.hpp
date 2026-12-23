@@ -108,8 +108,11 @@ enum class Instant {
   Old       ///< values at the beginning of the step u_old
 };
 
-/// Field of an integrand: a family of blocks and the instant of its values. Replica r of the
-/// equations sees the member r of the family, or all its members (All).
+/// Field of an integrand: an unknown at a given time. The same unknown at two instants gives two
+/// fields (e.g. u and u_old). The auxiliary variables are not fields: see AuxDecl.
+/// The unknown is given by its family: one block, or several blocks following the same equation
+/// (e.g. several phase fields). Replica r of the equations sees the block r of the family, or all
+/// its blocks (All).
 struct FieldDecl {
   Family family;
   Instant instant = Instant::Current;
@@ -412,8 +415,9 @@ std::vector<std::pair<std::string, int>> resolve_aux_family(
 // Equations and systems
 //////////////////////////////////////////////////////////////////////////////
 
-/// Integrand at a quadrature point: names its fields (enum Field) and, optionally, its coefficients
-/// (enum Coef); see Point.hpp. An integrand which does not depend on the unknowns declares
+/// Integrand at an integration point: names its fields (enum Field) and, optionally, its
+/// coefficients (enum Coef); see Point.hpp. An integrand which does not depend on the unknowns
+/// declares
 ///   static constexpr bool has_jacobian = false;
 /// and defines no jacobian(): nothing is evaluated for it during the assembly of the Jacobian.
 template <class Integrand>
@@ -475,7 +479,12 @@ template <class Physics>
 concept PhysicsSystem = requires { Physics::name; } &&
                         (SystemOfBlocks<Physics> || SystemOfBlocksAndParameters<Physics>);
 
-/// System of the physics on the blocks, given the parameters if its system() takes them
+/**
+ * @brief System of the physics on the blocks, given the parameters if its system() takes them
+ *
+ * @param blocks Blocks of the integrator
+ * @param params Parameters of the integrator
+ */
 template <PhysicsSystem Physics>
 auto make_system(const Blocks& blocks, const Parameters& params) {
   if constexpr (SystemOfBlocksAndParameters<Physics>) {
@@ -485,7 +494,9 @@ auto make_system(const Blocks& blocks, const Parameters& params) {
   }
 }
 
-/// Contribution of the integrand to the Jacobian (Integrand::has_jacobian, true by default)
+/**
+ * @brief Contribution of the integrand to the Jacobian (Integrand::has_jacobian, true by default)
+ */
 template <class Integrand>
 constexpr bool has_jacobian() {
   if constexpr (requires { Integrand::has_jacobian; }) {
@@ -507,13 +518,20 @@ struct Declarations {
   bool has_jacobian;  ///< see has_jacobian<Integrand>()
 };
 
+/**
+ * @brief Declarations of the equations e
+ *
+ * @param e Equations (must outlive the result, which refers to them)
+ */
 template <class Integrand>
 Declarations declarations(const Equations<Integrand>& e) {
   return Declarations{e.rows,     e.fields, e.coefficients, e.energy,
                       e.velocity, e.aux,    e.lumped,       has_jacobian<Integrand>()};
 }
 
-/// Boundary integrator (Physics::on_boundary, false by default)
+/**
+ * @brief Boundary integrator (Physics::on_boundary, false by default)
+ */
 template <class Physics>
 constexpr bool on_boundary() {
   if constexpr (requires { Physics::on_boundary; }) {
@@ -523,7 +541,10 @@ constexpr bool on_boundary() {
   }
 }
 
-/// Gradients of the fields and of the test functions (Physics::uses_gradients, true by default)
+/**
+ * @brief Gradients of the fields and of the test functions (Physics::uses_gradients, true by
+ * default)
+ */
 template <class Physics>
 constexpr bool uses_gradients() {
   if constexpr (requires { Physics::uses_gradients; }) {

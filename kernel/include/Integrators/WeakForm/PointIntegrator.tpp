@@ -1,7 +1,7 @@
 /**
  * @file PointIntegrator.tpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Integrator of a physics described by the weak form of its equations at the quadrature
+ * @brief Integrator of a physics described by the weak form of its equations at the integration
  * points: one element loop for all the equations of its system
  * @version 0.1
  * @date 2026-12-13
@@ -35,6 +35,19 @@
 
 namespace weak_form {
 
+/**
+ * @brief Integrator of the physics in the domain.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @param geometry Geometry of the problem
+ * @param time_step Time step given to the integrator
+ * @param u_old Unknowns at the beginning of the step, one per block
+ * @param aux_old Auxiliary variables at the beginning of the step
+ * @param params Parameters of the operator
+ * @param auxvars Auxiliary variables
+ * @param coefficients Coefficients of each block
+ */
 template <class VARS, PhysicsSystem Physics>
 PointIntegrator<VARS, Physics>::PointIntegrator(Geometry geometry, const double time_step,
                                                 const std::vector<mfem::ParGridFunction>& u_old,
@@ -45,6 +58,21 @@ PointIntegrator<VARS, Physics>::PointIntegrator(Geometry geometry, const double 
     : Base(geometry, time_step, u_old, aux_old, params, std::move(auxvars), coefficients,
            Physics::name, kNbEquations, uses_gradients<Physics>(), on_boundary<Physics>()) {}
 
+/**
+ * @brief Integrator of the physics on a boundary (Physics::on_boundary).
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @param geometry Geometry of the problem
+ * @param time_step Time step given to the integrator
+ * @param u_old Unknowns at the beginning of the step, one per block
+ * @param aux_old Auxiliary variables at the beginning of the step
+ * @param params Parameters of the operator
+ * @param auxvars Auxiliary variables
+ * @param coefficients Coefficients of each block
+ * @param block Block of the boundary condition
+ * @param bdr_id Boundary
+ */
 template <class VARS, PhysicsSystem Physics>
 PointIntegrator<VARS, Physics>::PointIntegrator(Geometry geometry, const double time_step,
                                                 const std::vector<mfem::ParGridFunction>& u_old,
@@ -60,6 +88,14 @@ PointIntegrator<VARS, Physics>::PointIntegrator(Geometry geometry, const double 
   this->bdr_id_ = static_cast<int>(bdr_id);
 }
 
+/**
+ * @brief True if the physics implements the theta-scheme (Physics::supports_theta, false by
+ * default).
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @return True if theta may differ from 1
+ */
 template <class VARS, PhysicsSystem Physics>
 bool PointIntegrator<VARS, Physics>::supports_theta() const {
   if constexpr (requires { Physics::supports_theta; }) {
@@ -69,6 +105,14 @@ bool PointIntegrator<VARS, Physics>::supports_theta() const {
   }
 }
 
+/**
+ * @brief Variable whose time derivative is held by each row, for the split systems solved with an
+ * explicit scheme (Physics::time_derivative_map, none by default).
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @return Pairs (row, variable)
+ */
 template <class VARS, PhysicsSystem Physics>
 std::vector<std::pair<int, int>> PointIntegrator<VARS, Physics>::time_derivative_map() const {
   const Blocks blocks(static_cast<int>(this->nb_blk_));
@@ -84,10 +128,11 @@ std::vector<std::pair<int, int>> PointIntegrator<VARS, Physics>::time_derivative
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Builds the system of the physics on the blocks of the integrator, resolves the fields
- * and the coefficients of each replica of its equations, and declares the coefficients evaluated
- * at all the quadrature points of the local mesh (outputs given by their use, see
- * CoefficientUse).
+ * @brief Builds the system of the physics, resolves its equations and declares the coefficients
+ * evaluated at all the integration points of the local mesh.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
  */
 template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::init() {
@@ -105,12 +150,29 @@ void PointIntegrator<VARS, Physics>::init() {
   this->init_coefficients();
 }
 
+/**
+ * @brief Calls f(equations, resolved) for each Equations of the system.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @tparam F Type of the function
+ * @param f Function to call
+ */
 template <class VARS, PhysicsSystem Physics>
 template <class F>
 void PointIntegrator<VARS, Physics>::for_each_equations(F&& f) {
   this->for_each_equations(std::forward<F>(f), std::make_index_sequence<kNbEquations>{});
 }
 
+/**
+ * @brief Calls f(equations, resolved) for the Equations I of the system.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @tparam F Type of the function
+ * @tparam I Indices of the Equations
+ * @param f Function to call
+ */
 template <class VARS, PhysicsSystem Physics>
 template <class F, std::size_t... I>
 void PointIntegrator<VARS, Physics>::for_each_equations(F&& f, std::index_sequence<I...>) {
@@ -124,6 +186,13 @@ void PointIntegrator<VARS, Physics>::for_each_equations(F&& f, std::index_sequen
 /**
  * @brief Residual of all the equations: at each point, R(psi) of each replica added to its row,
  * elvect += w (R.psi psi + R.grad_psi . grad(psi)).
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param elfun Element dofs of each block
+ * @param elvect Element residual of each block
  */
 template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::AssembleElementVector(
@@ -143,7 +212,7 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
     const mfem::IntegrationPoint& ip = ir.IntPoint(q);
     this->set_int_point(Tr, ip);
     this->calc_block_shapes(el, Tr, ip);
-    this->interpolate_slots(dim);
+    this->interpolate_fields(dim);
     const double w = this->point_weight(Tr, ip);
     this->for_each_equations([&](const auto& equations, const ResolvedEquations& resolved) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
@@ -168,12 +237,18 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
 }
 
 /**
- * @brief Jacobian of all the equations: at each point, for each replica and each column block,
- * the derivative dR given by Integrand::jacobian is added to the block (row, column) if it returns
- * true. The element matrices are emptied first and sized at their first contribution; the
- * blocks which may receive a contribution are sized even without one (complete_element_matrices),
- * so that the sparsity does not depend on the values. The other blocks stay empty and are not
- * assembled by mfem::BlockNonlinearForm.
+ * @brief Jacobian of all the equations: at each point, the derivative given by Integrand::jacobian
+ * for each replica and each column block is added to the block (row, column).
+ *
+ * The blocks which may receive a contribution are always sized, so that the sparsity does not
+ * depend on the values (see complete_element_matrices). The others stay empty.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param elfun Element dofs of each block
+ * @param elmats Element matrices (row, column)
  */
 template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::AssembleElementGrad(
@@ -194,7 +269,7 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
     const mfem::IntegrationPoint& ip = ir.IntPoint(q);
     this->set_int_point(Tr, ip);
     this->calc_block_shapes(el, Tr, ip);
-    this->interpolate_slots(dim);
+    this->interpolate_fields(dim);
     const double w = this->point_weight(Tr, ip);
     this->for_each_equations([&](const auto& equations, const ResolvedEquations& resolved) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
@@ -227,8 +302,18 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
   this->complete_element_matrices(el, elmats);
 }
 
-/// Lumped mass term at the point: m_a += w c psi_a, c = dR.psi.du given by Integrand::jacobian on
-/// the column of the field of the replica r
+/**
+ * @brief Lumped mass term at the point: m_a += w c psi_a, c = dR.psi.du given by
+ * Integrand::jacobian on the column of the field of the replica r.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @tparam Integrand Integrand of the equations
+ * @param p Point
+ * @param resolved Resolved equations
+ * @param r Replica
+ * @param w Weight of the point
+ */
 template <class VARS, PhysicsSystem Physics>
 template <class Integrand>
 void PointIntegrator<VARS, Physics>::add_lumped_mass(const Point<Integrand>& p,
@@ -249,6 +334,22 @@ void PointIntegrator<VARS, Physics>::add_lumped_mass(const Point<Integrand>& p,
 // Variants of a physics
 //////////////////////////////////////////////////////////////////////////////
 
+/**
+ * @brief Integrator of the first variant of a physics whose applies(coefficients) is true, else of
+ * the last variant.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam First First variant
+ * @tparam Others Other variants
+ * @param geometry Geometry of the problem
+ * @param time_step Time step given to the integrator
+ * @param u_old Unknowns at the beginning of the step, one per block
+ * @param aux_old Auxiliary variables at the beginning of the step
+ * @param params Parameters of the operator
+ * @param auxvars Auxiliary variables
+ * @param coefficients Coefficients of each block
+ * @return New integrator, owned by the caller
+ */
 template <class VARS, PhysicsSystem First, PhysicsSystem... Others>
 SlothNLFormIntegrator<VARS>* make_integrator(Geometry geometry, const double time_step,
                                              const std::vector<mfem::ParGridFunction>& u_old,

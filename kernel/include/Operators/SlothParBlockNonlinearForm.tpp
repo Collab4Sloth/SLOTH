@@ -80,11 +80,11 @@ mfem::BlockOperator& SlothParBlockNonlinearForm<VARS>::GetGradient(const mfem::V
 
 /**
  * @brief Gives the local dofs of each block (same values as the element vectors of the
- * assembly) to the integrators using the quadrature points of the mesh.
+ * assembly) to the integrators using the integration points of the mesh.
  *
  * @param x True dofs of each block
  * @param assembly Residual or Jacobian
- * @return false if no integrator uses the quadrature points (nothing is done)
+ * @return false if no integrator uses the integration points (nothing is done)
  */
 template <class VARS>
 bool SlothParBlockNonlinearForm<VARS>::prepare_quadrature_points(const mfem::Vector& x,

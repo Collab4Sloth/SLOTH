@@ -143,9 +143,9 @@ class VelocityField {
   Coefficient& component(const int d) { return this->components_[static_cast<std::size_t>(d)]; }
   /// Gradient mode: prefactor alpha
   Coefficient& prefactor() { return *this->prefactor_; }
-  /// Gradient mode: index of the auxiliary variable a among the auxiliary fields
+  /// Gradient mode: index of the auxiliary variable a among the auxiliary variables
   int gradient_index() const { return this->grad_aux_; }
-  /// The coefficients need the values of the auxiliary fields at the integration point
+  /// The coefficients need the values of the auxiliary variables at the integration point
   bool needs_aux_values() const { return this->needs_aux_values_; }
 
   /**

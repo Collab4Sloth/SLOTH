@@ -1,7 +1,8 @@
 /**
- * @file PointTerms.hpp
+ * @file WeakForm.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Weak form of the terms of an integrator at an integration point
+ * @brief Types used by the integrands at an integration point: small vectors and matrices, weak
+ * form and its derivative
  * @version 0.1
  * @date 2026-12-08
  *
@@ -25,10 +26,7 @@
  */
 #pragma once
 
-#include <cstddef>
-#include <vector>
-
-#include "Coefficients/CoefficientAtPoints.hpp"
+#include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 //////////////////////////////////////////////////////////////////////////////
 // Small vectors and matrices (components beyond the space dimension are zero and not used)

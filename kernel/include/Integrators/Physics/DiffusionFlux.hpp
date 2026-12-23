@@ -29,7 +29,7 @@
 #include <vector>
 
 #include "Options/PhysicalPropertiesOptions.hpp"
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -64,7 +64,9 @@ struct StabilizedMassFlux {
     R.grad_psi = p.coef(D) * (p.grad(u) - p.grad(u_old)) + j;
   }
 
-  /// Column u: dR = integral of grad(psi) . (D grad(du) + dD/du du grad(u - u_old))
+  /**
+   * @brief Column u: dR = integral of grad(psi) . (D grad(du) + dD/du du grad(u - u_old))
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<StabilizedMassFlux>& p,
                                         const Column<StabilizedMassFlux>& col,
                                         WeakFormDerivative& dR) {

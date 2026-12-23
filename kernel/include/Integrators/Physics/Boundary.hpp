@@ -25,7 +25,7 @@
  */
 #pragma once
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -42,8 +42,10 @@ struct ImposedFlux {
     R.psi = p.coef(a) * p.value(u) - p.coef(b);
   }
 
-  /// Column u: dR = integral of (a + da/du u - db/du) du psi; no other column (dependencies of a
-  /// and b on the other blocks not assembled)
+  /**
+   * @brief Column u: dR = integral of (a + da/du u - db/du) du psi; no other column (dependencies
+   * of a and b on the other blocks not assembled)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<ImposedFlux>& p, const Column<ImposedFlux>& col,
                                         WeakFormDerivative& dR) {
     if (!col.is(u)) return false;

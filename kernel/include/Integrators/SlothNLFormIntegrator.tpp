@@ -52,9 +52,14 @@
 /**
  * @brief Construct a new SlothNLFormIntegrator::SlothNLFormIntegrator object
  *
- * @tparam VARS
- * @param params
- * @param auxvars
+ * @tparam VARS Variables of the problem
+ * @param geometry Geometry of the problem
+ * @param time_step Time step given to the integrator
+ * @param u_old Unknowns at the beginning of the step, one per block
+ * @param aux_old Auxiliary variables at the beginning of the step
+ * @param params Parameters of the operator
+ * @param auxvars Auxiliary variables
+ * @param coefficients Coefficients of each block
  */
 template <class VARS>
 SlothNLFormIntegrator<VARS>::SlothNLFormIntegrator(Geometry geometry, const double time_step,
@@ -64,65 +69,38 @@ SlothNLFormIntegrator<VARS>::SlothNLFormIntegrator(Geometry geometry, const doub
                                                    std::vector<VARS*> auxvars,
                                                    const std::vector<Coefficients>& coefficients)
     : geometry_(geometry),
-      time_step_(time_step),
+      params_(params),
       u_old_(u_old),
       aux_old_gf_(aux_old),
-      params_(params),
-      coefficients_(coefficients) {
+      coefficients_(coefficients),
+      time_step_(time_step) {
   this->nb_blk_ = this->u_old_.size();
 
   this->manage_auxiliary_variables(auxvars);
-
-  this->aux_gf_ = this->get_aux_gf();
-  this->aux_infos_ = this->get_aux_infos();
 }
 
 /**
- * @brief Return the vector of grid functions associated with the auxiliary variables
+ * @brief Stores the auxiliary variables: their grid functions (aux_gf_) and their additional
+ * information (aux_infos_, the last element being the name of the variable), in the order of
+ * auxvars
  *
- * @tparam VARS
- * @return std::vector<mfem::ParGridFunction>
+ * @tparam VARS Variables of the problem
+ * @param auxvars Auxiliary variables
  */
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::manage_auxiliary_variables(std::vector<VARS*> auxvars) {
   this->auxvariables_ = auxvars;
   for (const auto& auxvar_vec : this->auxvariables_) {
     for (const auto& auxvar : auxvar_vec->getVariables()) {
-      this->vect_aux_gf_.emplace_back(std::move(auxvar.get_gf()));
+      this->aux_gf_.emplace_back(std::move(auxvar.get_gf()));
 
       std::vector<std::string> var_info = auxvar.get_additional_variable_info();
 
-      this->vect_aux_infos_.emplace_back(std::move(var_info));
+      this->aux_infos_.emplace_back(std::move(var_info));
     }
   }
 
-  this->nb_vaux_ = this->vect_aux_gf_.size();
-}
-
-/**
- * @brief Return a vector of GridFunction associated with auxiliary variables
- * @remark Order of the vector is implicitly the same as the order of auxiliary variables
- *
- * @tparam VARS
- * @return std::vector<mfem::ParGridFunction>
- */
-template <class VARS>
-std::vector<mfem::ParGridFunction> SlothNLFormIntegrator<VARS>::get_aux_gf() {
-  return vect_aux_gf_;
-}
-
-/**
- * @brief Return a vector of the additional information (vector of string) associated with auxiliary
- * variables.
- * @remark Order of the vector is implicitly the same as the order of auxiliary variables
- * @remark The last element of the vector is the name of the variable
- *
- * @tparam VARS
- * @return std::vector<std::vector<std::string>>
- */
-template <class VARS>
-std::vector<std::vector<std::string>> SlothNLFormIntegrator<VARS>::get_aux_infos() {
-  return this->vect_aux_infos_;
+  this->nb_vaux_ = this->aux_gf_.size();
 }
 
 /**
@@ -132,10 +110,8 @@ std::vector<std::vector<std::string>> SlothNLFormIntegrator<VARS>::get_aux_infos
  * The check is order-independent and ignores duplicates. If any required glossary type is missing,
  * the function aborts execution via MFEM_VERIFY.
  *
- * @tparam VARS Template parameter defining the variable set handled by the integrator.
- *
+ * @tparam VARS Variables of the problem
  * @param expected_types List of glossary types required by the current SLOTH-based integrator.
- *
  */
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::check_coefficient_types(std::list<GlossaryType> expected_types) {
@@ -158,7 +134,7 @@ void SlothNLFormIntegrator<VARS>::check_coefficient_types(std::list<GlossaryType
 /**
  * @brief Retrieve a coefficient of a custom quantity by name and identifier.
  *
- * @tparam VARS Template parameter defining the variable set handled by the integrator.
+ * @tparam VARS Variables of the problem
  * @param blk          Index of the block.
  * @param custom_name  Name of the custom quantity (see CustomQuantity()).
  * @param id           Identifier of the coefficient.
@@ -193,13 +169,11 @@ std::optional<Coefficient> SlothNLFormIntegrator<VARS>::get_coefficient(
  * specified block (blk) and returns the coefficient that matches
  * the given glossary type, identifier and if given, the boundary id.
  *
- * @tparam VARS Template parameter defining the variables.
- *
+ * @tparam VARS Variables of the problem
  * @param blk     Index of the block.
  * @param type    Type of coefficient.
  * @param id      Identifier of the coefficient.
  * @param bdr_id  Optional boundary id for boundary coefficients.
- *
  * @return An std::optional containing the matching Coefficient if found;
  *         std::nullopt otherwise.
  */
@@ -233,7 +207,7 @@ std::optional<Coefficient> SlothNLFormIntegrator<VARS>::get_coefficient(const in
  * file-based coefficients can retrieve the physical coordinates of the point.
  * The physical coordinates are computed lazily (only if requested).
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
  * @param Tr Element transformation.
  * @param ip Integration point (reference coordinates).
  */
@@ -250,7 +224,7 @@ void SlothNLFormIntegrator<VARS>::set_int_point(mfem::ElementTransformation& Tr,
  *
  * Computed once per integration point, then cached until the next call to set_int_point().
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
  * @return Physical coordinates of the current integration point.
  */
 template <class VARS>
@@ -273,7 +247,7 @@ std::span<const double> SlothNLFormIntegrator<VARS>::get_physical_point() {
 /**
  * @brief Weight of an integration point: ip.weight |J|, times the axisymmetric factor if any.
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
  * @param Tr Element transformation (integration point already set).
  * @param ip Integration point.
  * @return Weight of the integration point.
@@ -293,7 +267,7 @@ double SlothNLFormIntegrator<VARS>::point_weight(mfem::ElementTransformation& Tr
  * blocks with the same finite element (same object) share their shape functions, computed for
  * the first of them (pt_group_). Group 0 uses pt_shape_ and pt_dshape_ (see point_shape).
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
  * @param el Finite elements of the blocks.
  * @param dim Space dimension.
  */
@@ -328,6 +302,11 @@ void SlothNLFormIntegrator<VARS>::prepare_block_shapes(
 /**
  * @brief Shape functions and their physical gradients at ip of each distinct finite element of
  * the blocks (see prepare_block_shapes). The integration point of Tr must be ip.
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param ip Integration point
  */
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::calc_block_shapes(
@@ -343,14 +322,27 @@ void SlothNLFormIntegrator<VARS>::calc_block_shapes(
   }
 }
 
-/// Shape functions of block b at the current point (see calc_block_shapes)
+/**
+ * @brief Shape functions of a block at the current point (see calc_block_shapes).
+ *
+ * @tparam VARS Variables of the problem
+ * @param b Block
+ * @return Shape functions
+ */
 template <class VARS>
 const mfem::Vector& SlothNLFormIntegrator<VARS>::block_shape(const int b) const {
   const int g = this->pt_group_[static_cast<std::size_t>(b)];
   return g == 0 ? this->pt_shape_ : this->pt_shapes_[static_cast<std::size_t>(g)];
 }
 
-/// Physical gradients of the shape functions of block b at the current point
+/**
+ * @brief Physical gradients of the shape functions of a block at the current point (see
+ * calc_block_shapes).
+ *
+ * @tparam VARS Variables of the problem
+ * @param b Block
+ * @return Gradients (dof x dim)
+ */
 template <class VARS>
 const mfem::DenseMatrix& SlothNLFormIntegrator<VARS>::block_dshape(const int b) const {
   const int g = this->pt_group_[static_cast<std::size_t>(b)];
@@ -363,7 +355,7 @@ const mfem::DenseMatrix& SlothNLFormIntegrator<VARS>::block_dshape(const int b) 
  * dR_psi[du] = dR.psi.du du + dR.psi.grad_du . grad(du) and
  * dR_grad_psi[du] = dR.grad_psi.du du + dR.grad_psi.grad_du grad(du).
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
  * @param dR Derivative of the weak form at the point.
  * @param w Weight of the point.
  * @param shape Shape functions psi of the row element at the point.
@@ -413,11 +405,11 @@ void SlothNLFormIntegrator<VARS>::add_point_jacobian(const WeakFormDerivative& d
  * @remark by default values = {u,un} and aux_variables remain accessible in the method with the
  * class variable aux_gf_
  *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- *
+ * @tparam VARS Variables of the problem
  * @param coef   Coefficient (may be modified: coordinates are set before evaluation).
  * @param values Vector of current and previous solution values (default: {u, u_old}).
- *
+ * @param aux_values Auxiliary variables at the point
+ * @param var_blk Block of the variable of a coefficient of one variable
  * @return The computed scalar value of the coefficient.
  */
 template <class VARS>
@@ -446,12 +438,12 @@ double SlothNLFormIntegrator<VARS>::eval_coefficient(Coefficient& coef,
 /**
  * @brief Compute the value of a specific component of the gradient of a coefficient.
  *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- *
+ * @tparam VARS Variables of the problem
  * @param coef   Coefficient whose gradient is to be computed.
  * @param blk    Index of the gradient.
  * @param values Vector of current and previous solution values (default: {u, u_old}).
- *
+ * @param aux_values Auxiliary variables at the point
+ * @param var_blk Block of the variable of a coefficient of one variable
  * @return The computed scalar value of the gradient component of the coefficient.
  */
 template <class VARS>
@@ -483,12 +475,12 @@ double SlothNLFormIntegrator<VARS>::eval_gradient_coefficient(
  * coefficient (as the free energy and the interpolation function). In that case, when time scheme
  * is explicit, first derivative are not equal to zero.
  *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- *
+ * @tparam VARS Variables of the problem
  * @param coef   Coefficient whose gradient is to be computed.
  * @param blk    Index of the gradient.
  * @param values Vector of current and previous solution values (default: {u, u_old}).
- *
+ * @param aux_values Auxiliary variables at the point
+ * @param var_blk Block of the variable of a coefficient of one variable
  * @return The computed scalar value of the gradient component of the coefficient.
  */
 template <class VARS>
@@ -516,13 +508,13 @@ double SlothNLFormIntegrator<VARS>::eval_gradient_energy_coefficient(
 /**
  * @brief Compute the value of a specific component of the Hessian of a  coefficient.
  *
- * @tparam VARS Template parameter defining the variables used in the integrator.
- *
+ * @tparam VARS Variables of the problem
  * @param coef   Coefficient whose Hessian is to be computed.
  * @param iblk   Index of the row  of the Hessian component.
  * @param jblk   Index of the column of the Hessian component.
  * @param values Vector of current and previous solution values (default: {u, u_old}).
- *
+ * @param aux_values Auxiliary variables at the point
+ * @param var_blk Block of the variable of a coefficient of one variable
  * @return The computed scalar value of the Hessian component for the given coefficient.
  */
 template <class VARS>
@@ -551,6 +543,10 @@ double SlothNLFormIntegrator<VARS>::eval_hessian_coefficient(
 /**
  * @brief {u_old + dt k, u_old} from {k, u_old}, for the integrators of the time derivative
  * (see the declaration).
+ *
+ * @tparam VARS Variables of the problem
+ * @param values {k, u_old} at the point
+ * @return {u_old + dt k, u_old}, valid until the next call
  */
 template <class VARS>
 std::span<const double> SlothNLFormIntegrator<VARS>::values_at_end_of_step(
@@ -570,7 +566,11 @@ std::span<const double> SlothNLFormIntegrator<VARS>::values_at_end_of_step(
  * @brief Values given to a coefficient at the current point: all the blocks {u, u_old}, or
  * only the values of block var_blk for a coefficient of one variable.
  *
+ * @tparam VARS Variables of the problem
+ * @param coef Coefficient
  * @param values {u, u_old} at the current point (u_old may be absent)
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @return Values u and u_old given to the coefficient
  */
 template <class VARS>
 std::pair<std::span<const double>, std::span<const double>>
@@ -592,14 +592,17 @@ SlothNLFormIntegrator<VARS>::coefficient_inputs(const Coefficient& coef,
 }
 
 //////////////////////////////////////////////////////////////////////////////
-// Evaluation of {u, u_old} and of the auxiliary fields at integration points
+// Evaluation of {u, u_old} and of the auxiliary variables at integration points
 //////////////////////////////////////////////////////////////////////////////
 
 /**
  * @brief True if two finite elements are interchangeable for the evaluation of a field
  *        (same type, geometry, order, number of dofs and map/range types).
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
+ * @param a First finite element
+ * @param b Second finite element
+ * @return True if they are interchangeable
  */
 template <class VARS>
 bool SlothNLFormIntegrator<VARS>::same_finite_element(const mfem::FiniteElement& a,
@@ -613,7 +616,9 @@ bool SlothNLFormIntegrator<VARS>::same_finite_element(const mfem::FiniteElement&
 /**
  * @brief True if all the blocks share the same finite element.
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @return True if all the blocks share the same finite element
  */
 template <class VARS>
 bool SlothNLFormIntegrator<VARS>::same_finite_elements(
@@ -625,24 +630,25 @@ bool SlothNLFormIntegrator<VARS>::same_finite_elements(
 }
 
 /**
- * @brief Prepare the evaluation of {u, u_old} and of the auxiliary fields on the current element.
+ * @brief Prepare the evaluation of {u, u_old} and of the auxiliary variables on the current
+ * element.
  *
  * Must be called at the beginning of each AssembleElementVector/AssembleElementGrad that uses
  * values_at_ip().
  *
  * When all the blocks share the same finite element, the values at every point of `ir` are
- * computed here once for all the blocks: the element dofs of u_old and of the auxiliary fields
+ * computed here once for all the blocks: the element dofs of u_old and of the auxiliary variables
  * are extracted once per element, and the value at a point is the dot product with the shape
- * functions, i.e. exactly what GridFunction::GetValue(Tr, ip) computes. An auxiliary field whose
+ * functions, i.e. exactly what GridFunction::GetValue(Tr, ip) computes. An auxiliary variable whose
  * finite element differs from the one of the blocks is evaluated with GetValue.
  *
  * Otherwise nothing is cached and values_at_ip() evaluates the fields at each call.
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
  * @param el     Finite elements of the blocks.
  * @param Tr     Element transformation (its integration point is modified).
  * @param elfun  Current element dofs of the blocks.
- * @param aux_gf Auxiliary fields, in the order expected by the coefficients.
+ * @param aux_gf Auxiliary variables, in the order expected by the coefficients.
  * @param ir     Integration rule used by the caller.
  */
 template <class VARS>
@@ -671,7 +677,7 @@ void SlothNLFormIntegrator<VARS>::prepare_element_values(
     this->u_old_[b].GetElementDofValues(elem, this->ipv_uold_dofs_[b]);
   }
 
-  // Element dofs of the auxiliary fields sharing the finite element of the blocks
+  // Element dofs of the auxiliary variables sharing the finite element of the blocks
   this->ipv_aux_dofs_.resize(naux);
   this->ipv_aux_dot_.assign(naux, 0);
   bool any_getvalue = false;
@@ -719,13 +725,20 @@ void SlothNLFormIntegrator<VARS>::prepare_element_values(
  *
  * Returns the values computed by prepare_element_values() when available. Otherwise the values
  * are evaluated here: current values with the shape functions `Psi` of the
- * current block, u_old and auxiliary fields with GridFunction::GetValue (the integration point of
- * Tr must then be set by the caller).
+ * current block, u_old and auxiliary variables with GridFunction::GetValue (the integration point
+ * of Tr must then be set by the caller).
  *
  * The returned spans remain valid until the next call to values_at_ip() or
  * prepare_element_values().
  *
- * @tparam VARS Template parameter defining the variables.
+ * @tparam VARS Variables of the problem
+ * @param ir Integration rule of the element
+ * @param i Index of the point in the rule
+ * @param Psi Shape functions at the point
+ * @param elfun Element dofs of each block
+ * @param aux_gf Auxiliary variables
+ * @param Tr Transformation of the element
+ * @return {u, u_old} and auxiliary variables at the point
  */
 template <class VARS>
 typename SlothNLFormIntegrator<VARS>::IpValues SlothNLFormIntegrator<VARS>::values_at_ip(
@@ -760,10 +773,8 @@ typename SlothNLFormIntegrator<VARS>::IpValues SlothNLFormIntegrator<VARS>::valu
 /**
  * @brief Indicates whether the Problem uses an axisymmetric geometry.
  *
- * @tparam VAR Type representing the problem variables.
- *
- * @retval true The problem geometry is axisymmetric.
- * @retval false The problem geometry is not axisymmetric.
+ * @tparam VARS Variables of the problem
+ * @return True if the geometry is axisymmetric
  */
 template <class VARS>
 bool SlothNLFormIntegrator<VARS>::isAxisymmetric() const noexcept {
@@ -773,7 +784,7 @@ bool SlothNLFormIntegrator<VARS>::isAxisymmetric() const noexcept {
 /**
  * @brief Set the physical time step of the current step
  *
- * @tparam VAR Type representing the problem variables.
+ * @tparam VARS Variables of the problem
  * @param dt the physical time
  */
 template <class VARS>
@@ -784,7 +795,8 @@ void SlothNLFormIntegrator<VARS>::set_physical_time_step(const double dt) {
 /**
  * @brief Return the physical time step of the current step
  *
- * @tparam VAR Type representing the problem variables.
+ * @tparam VARS Variables of the problem
+ * @return Physical time step, or the one of the integrator if not set
  */
 template <class VARS>
 double SlothNLFormIntegrator<VARS>::get_physical_time_step() const {
@@ -798,7 +810,7 @@ double SlothNLFormIntegrator<VARS>::get_physical_time_step() const {
  * Stored only: an integrator needing the history (e.g. a conservative time derivative) reads
  * multistep_history_ during the assembly.
  *
- * @tparam VARS Type representing the problem variables.
+ * @tparam VARS Variables of the problem
  * @param u_n u^n of each block
  * @param u_nm1 u^{n-1} of each block
  * @param a coefficient of u^n
@@ -816,7 +828,7 @@ void SlothNLFormIntegrator<VARS>::set_multistep_history(std::vector<mfem::ParGri
 /**
  * @brief Set the weight of the theta-scheme (see theta_)
  *
- * @tparam VAR Type representing the problem variables.
+ * @tparam VARS Variables of the problem
  * @param theta weight in [0, 1]; a value different from 1 requires supports_theta()
  */
 template <class VARS>
@@ -843,6 +855,7 @@ void SlothNLFormIntegrator<VARS>::set_theta(const double theta) {
  *    with respect to the other blocks are zero;
  *  - the second derivatives of an explicit coefficient are zero.
  *
+ * @tparam VARS Variables of the problem
  * @param coef Coefficient to evaluate
  * @param var_blk Block of the variable of a coefficient of one variable (see eval_coefficient)
  * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
@@ -850,7 +863,7 @@ void SlothNLFormIntegrator<VARS>::set_theta(const double theta) {
  * @param Tr Transformation of the element
  * @param ir Integration rule
  * @param elfun Values of the dofs of each block on the element
- * @param aux_gf Auxiliary fields
+ * @param aux_gf Auxiliary variables
  * @param out Values at the points
  * @param values_at Values of the variables: unknowns {u, u_old}, or end of the step
  *        {u_old + dt k, u_old} for the integrators of the time derivative
@@ -902,7 +915,7 @@ void SlothNLFormIntegrator<VARS>::eval_coefficient_at_points(
 }
 
 /**
- * @brief Values {u, u_old} and auxiliary fields at the integration points of an element.
+ * @brief Values {u, u_old} and auxiliary variables at the integration points of an element.
  *
  * Tables of prepare_element_values if they are prepared for this element and this rule (same
  * layout, no copy), computed point by point with values_at_ip otherwise. For the integrators of
@@ -913,6 +926,13 @@ void SlothNLFormIntegrator<VARS>::eval_coefficient_at_points(
  * All the blocks are evaluated with the shape functions of the same finite element: blocks on
  * different finite element spaces are rejected.
  *
+ * @tparam VARS Variables of the problem
+ * @param fe Finite element of the blocks
+ * @param Tr Transformation of the element
+ * @param ir Integration rule of the element
+ * @param elfun Element dofs of each block
+ * @param aux_gf Auxiliary variables
+ * @param values_at Values of the variables given to the coefficient
  * @return Views on the values: valid until the next evaluation
  */
 template <class VARS>
@@ -959,32 +979,32 @@ typename SlothNLFormIntegrator<VARS>::ElementValues SlothNLFormIntegrator<VARS>:
 
   if (values_at == ValuesAt::EndOfStep) {
     // [k, u_old] -> [u_old + dt k, u_old], as values_at_end_of_step
-    this->cap_u_end_of_step_.resize(np * width);
+    this->cap_u_converted_.resize(np * width);
     const std::size_t nb = values.nb;
     for (std::size_t q = 0; q < np; ++q) {
       const std::span<const double> k_uold = values.u_uold_at(q);
       const std::span<double> u_end_of_step =
-          std::span<double>(this->cap_u_end_of_step_).subspan(q * width, width);
+          std::span<double>(this->cap_u_converted_).subspan(q * width, width);
       for (std::size_t b = 0; b < nb; ++b) {
         u_end_of_step[b] = k_uold[nb + b] + this->time_step_ * k_uold[b];
         u_end_of_step[nb + b] = k_uold[nb + b];
       }
     }
-    values.u_uold = this->cap_u_end_of_step_;
+    values.u_uold = this->cap_u_converted_;
   } else if (values_at == ValuesAt::Current) {
     // [u, u_old] -> [u, u] (same work array as the end of the step)
-    this->cap_u_end_of_step_.resize(np * width);
+    this->cap_u_converted_.resize(np * width);
     const std::size_t nb = values.nb;
     for (std::size_t q = 0; q < np; ++q) {
       const std::span<const double> u_uold = values.u_uold_at(q);
       const std::span<double> u_u =
-          std::span<double>(this->cap_u_end_of_step_).subspan(q * width, width);
+          std::span<double>(this->cap_u_converted_).subspan(q * width, width);
       for (std::size_t b = 0; b < nb; ++b) {
         u_u[b] = u_uold[b];
         u_u[nb + b] = u_uold[b];
       }
     }
-    values.u_uold = this->cap_u_end_of_step_;
+    values.u_uold = this->cap_u_converted_;
   }
   return values;
 }
@@ -999,10 +1019,15 @@ typename SlothNLFormIntegrator<VARS>::ElementValues SlothNLFormIntegrator<VARS>:
  * are then stored with respect to the blocks of the integrator. out.F, out.dF and out.d2F are
  * sized by the caller.
  *
+ * @tparam VARS Variables of the problem
+ * @param coef Coefficient
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
  * @param npts Number of points
- * @param values {u, u_old} and auxiliary fields at the points
+ * @param values {u, u_old} and auxiliary variables at the points
  * @param coordinates Physical coordinates of the points (dim per point), empty if the coefficient
  *        does not use them
+ * @param out Values of the coefficient at the points
  * @return false if the coefficient has no evaluation structure (nothing is computed)
  */
 template <class VARS>
@@ -1104,6 +1129,12 @@ bool SlothNLFormIntegrator<VARS>::eval_by_batch(const Coefficient& coef, const i
  * @brief Evaluation of a coefficient from a file at all the integration points of an element: one
  * call of FileCoefficient::eval_batch at the physical points, computed as in get_physical_point
  * (same values as eval_coefficient point by point).
+ *
+ * @tparam VARS Variables of the problem
+ * @param coef Coefficient
+ * @param Tr Transformation of the element
+ * @param ir Integration rule of the element
+ * @param out Values of the coefficient at the points
  */
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::eval_file_at_points(const Coefficient& coef,
@@ -1132,6 +1163,15 @@ void SlothNLFormIntegrator<VARS>::eval_file_at_points(const Coefficient& coef,
  * @brief Evaluation point by point of a coefficient without evaluation structure (hand-written
  * FunctionCoefficient...), at all the integration points of an element, with
  * eval_coefficient, eval_gradient_energy_coefficient and eval_hessian_coefficient.
+ *
+ * @tparam VARS Variables of the problem
+ * @param coef Coefficient
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
+ * @param Tr Transformation of the element
+ * @param ir Integration rule of the element
+ * @param values {u, u_old} and auxiliary variables at the points
+ * @param out Values of the coefficient at the points
  */
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::eval_point_by_point(Coefficient& coef, const int var_blk,
@@ -1168,21 +1208,24 @@ void SlothNLFormIntegrator<VARS>::eval_point_by_point(Coefficient& coef, const i
 }
 
 //////////////////////////////////////////////////////////////////////////////
-// Coefficients evaluated at all the quadrature points of the local mesh
+// Coefficients evaluated at all the integration points of the local mesh
 //////////////////////////////////////////////////////////////////////////////
 
 /**
  * @brief Physical coordinates of the integration points of an element (dim per point), as
  * ElementTransformation::Transform.
  *
+ * @tparam VARS Variables of the problem
+ * @param Tr Transformation of the element
+ * @param ir Integration rule of the element
  * @return View valid until the next call
  */
 template <class VARS>
 std::span<const double> SlothNLFormIntegrator<VARS>::element_coordinates(
     mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir) {
-  Tr.Transform(ir, this->cap_points_);  // dim x nip, column q = point q
-  return std::span<const double>(this->cap_points_.GetData(),
-                                 static_cast<std::size_t>(this->cap_points_.Height()) *
+  Tr.Transform(ir, this->cap_coordinates_);  // dim x nip, column q = point q
+  return std::span<const double>(this->cap_coordinates_.GetData(),
+                                 static_cast<std::size_t>(this->cap_coordinates_.Height()) *
                                      static_cast<std::size_t>(ir.GetNPoints()));
 }
 
@@ -1191,6 +1234,11 @@ std::span<const double> SlothNLFormIntegrator<VARS>::element_coordinates(
  *
  * Must be the rule of the assembly of the integrator: the coefficients prepared on the local mesh
  * are read during the assembly only for this rule.
+ *
+ * @tparam VARS Variables of the problem
+ * @param fe Finite element of the blocks
+ * @param Tr Transformation of the element
+ * @return Integration rule
  */
 template <class VARS>
 const mfem::IntegrationRule& SlothNLFormIntegrator<VARS>::integration_rule(
@@ -1199,7 +1247,7 @@ const mfem::IntegrationRule& SlothNLFormIntegrator<VARS>::integration_rule(
 }
 
 /**
- * @brief Declares a coefficient to evaluate at all the quadrature points of the local mesh before
+ * @brief Declares a coefficient to evaluate at all the integration points of the local mesh before
  * each assembly (see prepare_quadrature_points). Called once, in init().
  *
  * During the assembly, eval_coefficient_at_points returns the prepared values of the element for
@@ -1210,11 +1258,12 @@ const mfem::IntegrationRule& SlothNLFormIntegrator<VARS>::integration_rule(
  * An integrator declaring all the coefficients it evaluates can skip the values at the points of
  * the element during the assembly when they are not needed (see values_prepared_on_mesh).
  *
+ * @tparam VARS Variables of the problem
  * @param coef Coefficient (must remain at the same address: member of the integrator)
  * @param var_blk Block of the variable of a coefficient of one variable (see eval_coefficient)
  * @param residual_outputs Outputs used by the residual (CoefValue, CoefFirstDerivative...)
  * @param jacobian_outputs Outputs used by the Jacobian
- * @param aux_gf Auxiliary fields (must remain at the same address: member of the integrator)
+ * @param aux_gf Auxiliary variables (must remain at the same address: member of the integrator)
  * @param values_at Values of the variables (see eval_coefficient_at_points)
  */
 template <class VARS>
@@ -1242,7 +1291,7 @@ void SlothNLFormIntegrator<VARS>::prepare_on_mesh(Coefficient& coef, const int v
   mesh_coefficient.values_at = values_at;
   this->mesh_coefficients_.push_back(std::move(mesh_coefficient));
 
-  // One table of values per set of auxiliary fields and per kind of values
+  // One table of values per set of auxiliary variables and per kind of values
   const bool known = std::ranges::any_of(this->mesh_values_, [&](const MeshValues& v) {
     return v.aux_gf == &aux_gf && v.values_at == values_at;
   });
@@ -1255,10 +1304,10 @@ void SlothNLFormIntegrator<VARS>::prepare_on_mesh(Coefficient& coef, const int v
 }
 
 /**
- * @brief Evaluates the declared coefficients (see prepare_on_mesh) at all the quadrature points of
+ * @brief Evaluates the declared coefficients (see prepare_on_mesh) at all the integration points of
  * the local mesh. Called by SlothParBlockNonlinearForm before each assembly.
  *
- * {u, u_old} and the auxiliary fields are first computed at the points of the integration rule:
+ * {u, u_old} and the auxiliary variables are first computed at the points of the integration rule:
  *  - in the domain, by interpolation on the whole local mesh (values_by_interpolation:
  *    mfem::QuadratureInterpolator), when the mesh has one type of element; same values as during
  *    the assembly up to the rounding errors;
@@ -1271,9 +1320,10 @@ void SlothNLFormIntegrator<VARS>::prepare_on_mesh(Coefficient& coef, const int v
  * the assembly).
  *
  * Boundary integrator (bdr_marker not null): the boundary elements of the marked attributes are
- * prepared, as in mfem::BlockNonlinearForm::MultBlocked; {u, u_old} and the auxiliary fields are
+ * prepared, as in mfem::BlockNonlinearForm::MultBlocked; {u, u_old} and the auxiliary variables are
  * evaluated point by point (values_at_ip), as during the assembly of the boundary integrators.
  *
+ * @tparam VARS Variables of the problem
  * @param fes Finite element spaces of the blocks
  * @param x Values at the local dofs of each block
  * @param assembly Residual or Jacobian: outputs to prepare
@@ -1318,7 +1368,7 @@ void SlothNLFormIntegrator<VARS>::prepare_quadrature_points(
     return;  // nothing to prepare for this assembly
   }
 
-  // {u, u_old}, auxiliary fields (and coordinates) at all the points of the local mesh
+  // {u, u_old}, auxiliary variables (and coordinates) at all the points of the local mesh
   if (boundary || !this->values_by_interpolation(fes, x, coordinates)) {
     this->values_by_element(fes, x, bdr_marker, coordinates);
   }
@@ -1336,9 +1386,15 @@ void SlothNLFormIntegrator<VARS>::prepare_quadrature_points(
 }
 
 /**
- * @brief {u, u_old}, auxiliary fields (and coordinates) at the points of the local mesh, element by
- * element, as during the assembly: element tables (prepare_element_values) in the domain, point
+ * @brief {u, u_old}, auxiliary variables (and coordinates) at the points of the local mesh, element
+ * by element, as during the assembly: element tables (prepare_element_values) in the domain, point
  * by point on the boundary. See prepare_quadrature_points.
+ *
+ * @tparam VARS Variables of the problem
+ * @param fes Finite element space of each block
+ * @param x Local dofs of each block
+ * @param bdr_marker Boundary attributes of a boundary integrator, nullptr in the domain
+ * @param coordinates Physical coordinates of the points also computed
  */
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::values_by_element(
@@ -1383,7 +1439,7 @@ void SlothNLFormIntegrator<VARS>::values_by_element(
       elfun[s] = &elfun_s;
     }
 
-    // {u, u_old} and auxiliary fields at the points, as during the assembly: element tables in
+    // {u, u_old} and auxiliary variables at the points, as during the assembly: element tables in
     // the domain, point by point on the boundary
     for (std::size_t k = 0; k < this->mesh_values_.size(); ++k) {
       const MeshValues& mesh_values = this->mesh_values_[k];
@@ -1419,7 +1475,7 @@ void SlothNLFormIntegrator<VARS>::values_by_element(
 }
 
 /**
- * @brief {u, u_old} and auxiliary fields at all the points of the local mesh (domain), by
+ * @brief {u, u_old} and auxiliary variables at all the points of the local mesh (domain), by
  * interpolation of the local dofs: element restriction (local dofs element by element), then
  * mfem::QuadratureInterpolator, on the host or on the device. u_old is interpolated once (it does
  * not change during the life of the integrator). The coordinates of the points, if needed, are
@@ -1430,6 +1486,10 @@ void SlothNLFormIntegrator<VARS>::values_by_element(
  * scalar spaces supported by mfem::QuadratureInterpolator: the same integration rule is then used
  * for all the elements.
  *
+ * @tparam VARS Variables of the problem
+ * @param fes Finite element space of each block
+ * @param x Local dofs of each block
+ * @param coordinates Physical coordinates of the points also computed
  * @return false if these conditions are not met (nothing is computed)
  */
 template <class VARS>
@@ -1554,6 +1614,8 @@ bool SlothNLFormIntegrator<VARS>::values_by_interpolation(
  * @brief The values prepared by prepare_quadrature_points are no longer used: the coefficients
  * are evaluated element by element until the next preparation. Called by
  * SlothParBlockNonlinearForm at the end of each assembly.
+ *
+ * @tparam VARS Variables of the problem
  */
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::clear_quadrature_points() {
@@ -1565,15 +1627,16 @@ void SlothNLFormIntegrator<VARS>::clear_quadrature_points() {
 }
 
 /**
- * @brief Values and physical gradients of the auxiliary fields at the integration points of an
+ * @brief Values and physical gradients of the auxiliary variables at the integration points of an
  * element, with the layout of fields_at_points (Coefficients/FieldsAtPoints.hpp)
  *
  * From their element dofs if all of them share the finite element fe, point by point otherwise.
  *
+ * @tparam VARS Variables of the problem
  * @param fe Finite element of the element
  * @param Tr Transformation of the element
  * @param ir Integration rule
- * @param aux_gf Auxiliary fields
+ * @param aux_gf Auxiliary variables
  * @param values Values at the points (resized to nip * naux)
  * @param gradients Gradients at the points (resized to nip * naux * dim), or nullptr if they are
  *        not needed
@@ -1625,6 +1688,11 @@ void SlothNLFormIntegrator<VARS>::auxiliary_fields_at_points(
  * this rule, and none of them needs the values at the points of the element: an integrator
  * declaring all the coefficients it evaluates then does not compute these values
  * (prepare_element_values) during the assembly.
+ *
+ * @tparam VARS Variables of the problem
+ * @param elem Element
+ * @param ir Integration rule of the element
+ * @return True if the values at the points of the element are not needed
  */
 template <class VARS>
 bool SlothNLFormIntegrator<VARS>::values_prepared_on_mesh(const int elem,
@@ -1638,6 +1706,15 @@ bool SlothNLFormIntegrator<VARS>::values_prepared_on_mesh(const int elem,
  * @brief Values of a coefficient at the integration points of an element, read in the values
  * prepared at all the points of the local mesh (see prepare_quadrature_points).
  *
+ * @tparam VARS Variables of the problem
+ * @param coef Coefficient
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
+ * @param aux_gf Auxiliary variables
+ * @param values_at Values of the variables given to the coefficient
+ * @param elem Element
+ * @param ir Integration rule of the element
+ * @param out Values of the coefficient at the points
  * @return false if the coefficient is not prepared for these arguments, these outputs, this
  * element and this rule (out is not modified)
  */
@@ -1699,9 +1776,10 @@ bool SlothNLFormIntegrator<VARS>::read_prepared_coefficient(
  * variable), one call of its evaluation structure (FunctionCoefficient::eval_batch), derivatives
  * stored with respect to the blocks.
  *
+ * @tparam VARS Variables of the problem
  * @param m Declared coefficient (outputs stored in m)
  * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
- * @param values {u, u_old} and auxiliary fields at the points
+ * @param values {u, u_old} and auxiliary variables at the points
  */
 template <class VARS>
 void SlothNLFormIntegrator<VARS>::eval_on_mesh(MeshCoefficient& m, const unsigned int outputs,
@@ -1779,132 +1857,6 @@ void SlothNLFormIntegrator<VARS>::eval_on_mesh(MeshCoefficient& m, const unsigne
 }
 
 /**
- * @brief Coefficients of the energies of the system: FreeEnergy and, if given, GradientEnergy of
- * block 0. Must be called before system_energies.
- *
- * @return false if there is no FreeEnergy coefficient
- */
-template <class VARS>
-bool SlothNLFormIntegrator<VARS>::prepare_system_energies() {
-  this->system_free_energy_.reset();
-  this->system_gradient_energy_.reset();
-  if (this->coefficients_.empty()) return false;
-  this->system_free_energy_ = this->get_coefficient(0, GlossaryType::FreeEnergy, 0);
-  this->system_gradient_energy_ = this->get_coefficient(0, GlossaryType::GradientEnergy, 0);
-  if (!this->system_free_energy_.has_value()) return false;
-  MFEM_VERIFY(
-      !(this->system_free_energy_->is_variational() && this->system_gradient_energy_.has_value()),
-      "Error: a variational FreeEnergy coefficient already contains the gradient terms: a "
-      "GradientEnergy coefficient must not be given.");
-  return true;
-}
-
-/**
- * @brief True if the energies of the system have an interface part: variational FreeEnergy, or
- * GradientEnergy given
- */
-template <class VARS>
-bool SlothNLFormIntegrator<VARS>::has_interface_energy() const {
-  return this->system_gradient_energy_.has_value() ||
-         (this->system_free_energy_.has_value() && this->system_free_energy_->is_variational());
-}
-
-/**
- * @brief Energies of the system on an element, from the coefficients of block 0 (see
- * prepare_system_energies), with the current values of the variables (elfun) and of the
- * auxiliary fields:
- *
- * - FreeEnergy f(u) and GradientEnergy g(grad u):
- *     density = int (f + g),        interface = 2 int g
- * - variational FreeEnergy f(u, grad u):
- *     density = int f(u, grad u),   interface = 2 int (f(u, grad u) - f(u, 0))
- *
- * Explicit and semi-implicit coefficients are evaluated with the current values (explicit
- * variables equal to the variables). Integration rule of order 2 p + 3.
- */
-template <class VARS>
-typename SlothNLFormIntegrator<VARS>::SystemEnergies SlothNLFormIntegrator<VARS>::system_energies(
-    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
-    const mfem::Array<const mfem::Vector*>& elfun) {
-  MFEM_VERIFY(this->system_free_energy_.has_value(),
-              "Error: energies of the system without FreeEnergy coefficient (see "
-              "prepare_system_energies).");
-  MFEM_VERIFY(same_finite_elements(el),
-              "Error: energies of the system: the variables must share the same finite element.");
-  const mfem::FiniteElement& fe = *el[0];
-  const mfem::IntegrationRule& ir = mfem::IntRules.Get(fe.GetGeomType(), 2 * fe.GetOrder() + 3);
-  // Tables of prepare_element_values: values of the assembly, not valid here
-  this->ipv_ir_ = nullptr;
-  this->ipv_element_ = -1;
-
-  // Variables of a variational free energy: the first blocks (Cahn-Hilliard: the concentrations)
-  auto nb = static_cast<std::size_t>(elfun.Size());
-  if (this->system_free_energy_->is_variational()) {
-    const int nb_variables = this->system_free_energy_->variational_nb_variables();
-    MFEM_VERIFY(nb_variables >= 1 && nb_variables <= elfun.Size(),
-                "Error: energies of the system: variational FreeEnergy of " +
-                    std::to_string(nb_variables) + " variables for " +
-                    std::to_string(elfun.Size()) + " blocks.");
-    nb = static_cast<std::size_t>(nb_variables);
-  }
-  this->se_dofs_.resize(nb);
-  for (std::size_t b = 0; b < nb; ++b) this->se_dofs_[b] = *elfun[static_cast<int>(b)];
-
-  SystemEnergies energies;
-  if (this->system_free_energy_->is_variational()) {
-    this->variational_system_energies(fe, Tr, ir, energies.density, energies.interface);
-  } else {
-    this->classic_system_energies(fe, Tr, ir, elfun, energies.density, energies.interface);
-  }
-  return energies;
-}
-
-/**
- * @brief Integrals of coefficients on an element (value only), with the current values of the
- * variables and of the auxiliary variables.
- *
- * The integration points are those of the assembly (integration_rule): a quantity conserved by
- * the discrete equations at these points (e.g. the density of a species with the
- * GrandPotentialTimeDerivative integrator) is then exactly conserved by its integral. The
- * axisymmetric factor is included, as in the assembly.
- *
- * @param coefficients Coefficients to integrate
- * @param el Finite elements of the blocks (the same for all the blocks)
- * @param Tr Element transformation
- * @param elfun Element dofs of the blocks
- * @return Integral of each coefficient on the element
- */
-template <class VARS>
-std::vector<double> SlothNLFormIntegrator<VARS>::coefficient_integrals(
-    std::vector<Coefficient>& coefficients, const mfem::Array<const mfem::FiniteElement*>& el,
-    mfem::ElementTransformation& Tr, const mfem::Array<const mfem::Vector*>& elfun) {
-  MFEM_VERIFY(same_finite_elements(el),
-              "Error: integrals of coefficients: the variables must share the same finite "
-              "element.");
-  const mfem::FiniteElement& fe = *el[0];
-  const mfem::IntegrationRule& ir = this->integration_rule(fe, Tr);
-  // Tables of prepare_element_values: values of the assembly, not valid here
-  this->ipv_ir_ = nullptr;
-  this->ipv_element_ = -1;
-
-  std::vector<double> integrals(coefficients.size(), 0.);
-  for (std::size_t c = 0; c < coefficients.size(); ++c) {
-    this->eval_coefficient_at_points(coefficients[c], 0, CoefValue, fe, Tr, ir, elfun,
-                                     this->aux_gf_, this->ci_values_, ValuesAt::Current);
-    for (int q = 0; q < ir.GetNPoints(); ++q) {
-      const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-      Tr.SetIntPoint(&ip);
-      double weight = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      integrals[c] += this->ci_values_.value(q) * weight;
-    }
-  }
-  return integrals;
-}
-
-/**
  * @brief Coefficient at the integration points of an element for given element dofs, e.g. those
  * of a previous state (multistep schemes), with the values {u, u} (ValuesAt::Current).
  *
@@ -1915,6 +1867,7 @@ std::vector<double> SlothNLFormIntegrator<VARS>::coefficient_integrals(
  * @remark coef must not be declared with prepare_on_mesh for ValuesAt::Current: its prepared
  * values (those of the assembly) would be read instead.
  *
+ * @tparam VARS Variables of the problem
  * @param coef Coefficient to evaluate
  * @param var_blk Block of the variable of a coefficient of one variable (see eval_coefficient)
  * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
@@ -1922,7 +1875,7 @@ std::vector<double> SlothNLFormIntegrator<VARS>::coefficient_integrals(
  * @param Tr Transformation of the element
  * @param ir Integration rule
  * @param elfun Element dofs of each block
- * @param aux_gf Auxiliary fields
+ * @param aux_gf Auxiliary variables
  * @param out Values at the points
  */
 template <class VARS>
@@ -1939,115 +1892,6 @@ void SlothNLFormIntegrator<VARS>::eval_coefficient_with_dofs(
 }
 
 /**
- * @brief Energies of the system with a FreeEnergy f(u) and, if given, a GradientEnergy g(grad u)
- * (see system_energies)
- */
-template <class VARS>
-void SlothNLFormIntegrator<VARS>::classic_system_energies(
-    const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-    const mfem::Array<const mfem::Vector*>& elfun, double& density, double& interface) {
-  this->eval_coefficient_at_points(*this->system_free_energy_, 0, CoefValue, fe, Tr, ir, elfun,
-                                   this->aux_gf_, this->se_free_energy_, ValuesAt::Current);
-
-  const bool with_gradient = this->system_gradient_energy_.has_value();
-  const int dim = Tr.GetSpaceDim();
-  const auto ud = static_cast<std::size_t>(dim);
-  const std::size_t nb = this->se_dofs_.size();
-  const std::size_t naux = this->aux_gf_.size();
-  if (with_gradient) {
-    fields_at_points(fe, Tr, ir, this->se_dofs_, this->se_values_, &this->se_gradients_);
-    this->auxiliary_fields_at_points(fe, Tr, ir, this->aux_gf_, this->se_aux_values_,
-                                     &this->se_aux_gradients_);
-  }
-  const double* grad = with_gradient ? this->se_gradients_.HostRead() : nullptr;
-  const double* aux_grad = with_gradient && naux > 0 ? this->se_aux_gradients_.HostRead() : nullptr;
-
-  for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
-    const double w = ip.weight * Tr.Weight();
-    double g = 0.;
-    if (with_gradient) {
-      const auto uq = static_cast<std::size_t>(q);
-      const std::span<const double> grad_q(grad + uq * nb * ud, nb * ud);
-      const std::span<const double> aux_grad_q(
-          aux_grad != nullptr ? aux_grad + uq * naux * ud : nullptr, naux * ud);
-      g = this->system_gradient_energy_->compute(grad_q, aux_grad_q, dim);
-    }
-    density += (this->se_free_energy_.value(q) + g) * w;
-    interface += 2. * g * w;
-  }
-}
-
-/**
- * @brief Energies of the system with a variational FreeEnergy f(u, grad u) (see
- * system_energies). f(u, 0) gathers the terms which do not depend on the gradients: the
- * interface energy is twice the energy of the gradient terms, as with a GradientEnergy
- * coefficient.
- */
-template <class VARS>
-void SlothNLFormIntegrator<VARS>::variational_system_energies(const mfem::FiniteElement& fe,
-                                                              mfem::ElementTransformation& Tr,
-                                                              const mfem::IntegrationRule& ir,
-                                                              double& density, double& interface) {
-  const Coefficient& coef = *this->system_free_energy_;
-  const int sdim = Tr.GetSpaceDim();
-  MFEM_VERIFY(coef.variational_dimension() == sdim,
-              "Error: dimension of the variational FreeEnergy coefficient (" +
-                  std::to_string(coef.variational_dimension()) +
-                  ") different from the dimension of the mesh (" + std::to_string(sdim) + ").");
-  const bool semi = coef.is_semi_implicit();
-  const bool with_aux_gradients = coef.uses_auxiliary_gradients();
-  const bool with_exp_gradients = semi && coef.uses_explicit_gradients();
-  const int nip = ir.GetNPoints();
-
-  fields_at_points(fe, Tr, ir, this->se_dofs_, this->se_values_, &this->se_gradients_);
-  this->auxiliary_fields_at_points(fe, Tr, ir, this->aux_gf_, this->se_aux_values_,
-                                   with_aux_gradients ? &this->se_aux_gradients_ : nullptr);
-  if (!with_aux_gradients) this->se_aux_gradients_.SetSize(0);
-  if (coef.uses_coordinates()) {
-    Tr.Transform(ir, this->se_points_);  // sdim x nip, column q = point q
-    this->se_coordinates_.SetSize(this->se_points_.Height() * nip);
-    std::copy(this->se_points_.GetData(), this->se_points_.GetData() + this->se_coordinates_.Size(),
-              this->se_coordinates_.HostWrite());
-  } else {
-    this->se_coordinates_.SetSize(0);
-  }
-
-  // f(u, grad u), then f(u, 0): gradients set to zero
-  const mfem::Vector none;
-  this->se_F_.SetSize(nip);
-  this->se_F0_.SetSize(nip);
-  VariationalBatch outputs;
-  outputs.F = &this->se_F_;
-  MFEM_VERIFY(coef.eval_variational_batch(nip, this->se_values_, semi ? this->se_values_ : none,
-                                          this->se_aux_values_, this->se_gradients_,
-                                          with_exp_gradients ? this->se_gradients_ : none,
-                                          this->se_aux_gradients_, this->se_coordinates_, outputs),
-              "Error: evaluation of the variational FreeEnergy coefficient.");
-  this->se_zero_gradients_.SetSize(this->se_gradients_.Size());
-  this->se_zero_gradients_ = 0.0;
-  this->se_zero_aux_gradients_.SetSize(this->se_aux_gradients_.Size());
-  this->se_zero_aux_gradients_ = 0.0;
-  outputs.F = &this->se_F0_;
-  MFEM_VERIFY(coef.eval_variational_batch(
-                  nip, this->se_values_, semi ? this->se_values_ : none, this->se_aux_values_,
-                  this->se_zero_gradients_, with_exp_gradients ? this->se_zero_gradients_ : none,
-                  this->se_zero_aux_gradients_, this->se_coordinates_, outputs),
-              "Error: evaluation of the variational FreeEnergy coefficient.");
-
-  const double* f = this->se_F_.HostRead();
-  const double* f0 = this->se_F0_.HostRead();
-  for (int q = 0; q < nip; ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
-    const double w = ip.weight * Tr.Weight();
-    density += f[q] * w;
-    interface += 2. * (f[q] - f0[q]) * w;
-  }
-}
-
-/**
  * @brief Derivatives of a variational free energy f at all the integration points of an element,
  * by batch (eval_variational_batch). The variables of f are the first nb_variables blocks:
  * first derivatives with respect to the variables and to the components of their gradients and,
@@ -2057,8 +1901,9 @@ void SlothNLFormIntegrator<VARS>::variational_system_energies(const mfem::Finite
  *
  * Values given to the energy: values and gradients of u (implicit energy) or of u_old (explicit
  * energy); for a semi-implicit energy, variables u and explicit variables u_old. Auxiliary
- * variables: values and gradients of the auxiliary fields.
+ * variables: values and gradients of the auxiliary variables.
  *
+ * @tparam VARS Variables of the problem
  * @param f Variational free energy
  * @param nb_variables Number of variables of f (first blocks)
  * @param isotropic Isotropic energy: kappa_b computed in place of the derivatives with respect
@@ -2067,7 +1912,7 @@ void SlothNLFormIntegrator<VARS>::variational_system_energies(const mfem::Finite
  * @param Tr Transformation of the element
  * @param ir Integration rule
  * @param elfun Values of the dofs of each block
- * @param aux_gf Auxiliary fields
+ * @param aux_gf Auxiliary variables
  * @param jacobian Second derivatives required by the Jacobian
  * @param v Derivatives at the points
  */
@@ -2121,9 +1966,10 @@ void SlothNLFormIntegrator<VARS>::variational_at_points(
  * @brief Inputs of a variational function f(u, grad u) of the first nb blocks at all the
  * integration points of an element (see variational_at_points): values and gradients of u
  * (implicit f) or of u_old (explicit f), explicit variables u_old of a semi-implicit f, auxiliary
- * fields with their gradients and coordinates of the points. For the integrators of the time
+ * variables with their gradients and coordinates of the points. For the integrators of the time
  * derivative (ValuesAt::EndOfStep), whose unknown is k, u = u_old + dt k.
  *
+ * @tparam VARS Variables of the problem
  * @param f Variational function
  * @param nb Number of variables of f (first blocks)
  * @param what Name of f in the error messages
@@ -2131,7 +1977,7 @@ void SlothNLFormIntegrator<VARS>::variational_at_points(
  * @param Tr Transformation of the element
  * @param ir Integration rule
  * @param elfun Values of the dofs of each block (u, or k at the end of the step)
- * @param aux_gf Auxiliary fields
+ * @param aux_gf Auxiliary variables
  * @param values_at Values of the variables: unknowns or end of the step
  * @param v Inputs at the points
  */
@@ -2216,12 +2062,13 @@ void SlothNLFormIntegrator<VARS>::variational_inputs(
  * gradients (v.F, v.df_dvar, v.df_dgrad; empty derivatives otherwise). Inputs: see
  * variational_inputs.
  *
+ * @tparam VARS Variables of the problem
  * @param f Variational coefficient
  * @param fe Finite element of the blocks
  * @param Tr Transformation of the element
  * @param ir Integration rule
  * @param elfun Values of the dofs of each block
- * @param aux_gf Auxiliary fields
+ * @param aux_gf Auxiliary variables
  * @param values_at Values of the variables: unknowns or end of the step
  * @param derivatives First derivatives required (Jacobian)
  * @param v Value and derivatives at the points
@@ -2257,4 +2104,3 @@ void SlothNLFormIntegrator<VARS>::variational_coefficient_at_points(
                                v.explicit_gradients, v.auxiliary_gradients, v.coordinates, outputs),
       "Error in " + this->integrator_name_ + ": evaluation of the variational coefficient.");
 }
-

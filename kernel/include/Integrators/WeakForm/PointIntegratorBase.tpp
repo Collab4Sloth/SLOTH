@@ -38,6 +38,22 @@
 
 namespace weak_form {
 
+/**
+ * @brief Part of the integrator which does not depend on the physics.
+ *
+ * @tparam VARS Variables of the problem
+ * @param geometry Geometry of the problem
+ * @param time_step Time step given to the integrator
+ * @param u_old Unknowns at the beginning of the step, one per block
+ * @param aux_old Auxiliary variables at the beginning of the step
+ * @param params Parameters of the operator
+ * @param auxvars Auxiliary variables
+ * @param coefficients Coefficients of each block
+ * @param name Name of the physics
+ * @param nb_equations Number of Equations of its system
+ * @param with_gradients Gradients of the fields and of the test functions used
+ * @param on_boundary Boundary integrator
+ */
 template <class VARS>
 PointIntegratorBase<VARS>::PointIntegratorBase(Geometry geometry, const double time_step,
                                                const std::vector<mfem::ParGridFunction>& u_old,
@@ -59,13 +75,15 @@ PointIntegratorBase<VARS>::PointIntegratorBase(Geometry geometry, const double t
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Blocks (row, column) of the Jacobian which may receive a contribution, whatever the
- * values (coupled_): the members of the fields of the row, the variables of the variational
- * energy of its equations, and the variables of its coefficients whose derivatives are read by
- * the Jacobian (not constant, from a file or explicit). The values may vanish at an assembly and
- * not at the next one (e.g. the derivatives of the coefficients of Rate, multiplied by k = 0 at
- * the first Newton iteration): mfem::BlockNonlinearForm keeps the sparsity of its matrices from
- * the first assembly, so the blocks are sized from this structure, not from the values.
+ * @brief Blocks (row, column) of the Jacobian which may receive a contribution, whatever the values
+ * (coupled_).
+ *
+ * Columns of a row: members of its fields, variables of its energy and of its coefficients derived
+ * by the Jacobian. mfem::BlockNonlinearForm keeps the sparsity of the first assembly, where a value
+ * may vanish (e.g. k = 0 at the first Newton iteration): the blocks are sized from this structure,
+ * not from the values.
+ *
+ * @tparam VARS Variables of the problem
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::structural_coupling() {
@@ -112,8 +130,12 @@ void PointIntegratorBase<VARS>::structural_coupling() {
 }
 
 /**
- * @brief Resolves one Equations of the system: interpolated field and block of each field,
- * SLOTH coefficient of each coefficient, for each replica (row block) of the equations.
+ * @brief Resolves one Equations of the system for each of its replicas: blocks and slots of the
+ * fields, coefficients, velocity, auxiliary variables and energy.
+ *
+ * @tparam VARS Variables of the problem
+ * @param equations Declarations of the equations
+ * @param resolved Resolved equations
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::resolve(const Declarations& equations,
@@ -312,7 +334,12 @@ void PointIntegratorBase<VARS>::resolve(const Declarations& equations,
   }
 }
 
-/// Type required in the data of each block, added if new
+/**
+ * @brief Adds a type required in the coefficients of each block, if new.
+ *
+ * @tparam VARS Variables of the problem
+ * @param type Type of coefficient
+ */
 template <class VARS>
 void PointIntegratorBase<VARS>::expect_type(const GlossaryType type) {
   if (std::ranges::find(this->expected_types_, type) == this->expected_types_.end()) {
@@ -320,7 +347,14 @@ void PointIntegratorBase<VARS>::expect_type(const GlossaryType type) {
   }
 }
 
-/// Interpolated field of the block at the instant, added if new
+/**
+ * @brief Slot of an interpolated field, added if new.
+ *
+ * @tparam VARS Variables of the problem
+ * @param block Block
+ * @param instant Instant of the values
+ * @return Index of the slot
+ */
 template <class VARS>
 int PointIntegratorBase<VARS>::slot_of(const int block, const Instant instant) {
   const auto found = std::ranges::find_if(
@@ -332,7 +366,13 @@ int PointIntegratorBase<VARS>::slot_of(const int block, const Instant instant) {
   return static_cast<int>(this->slots_.size()) - 1;
 }
 
-/// Values of the variables given to a coefficient
+/**
+ * @brief Translates the values declared for a coefficient into ValuesAt.
+ *
+ * @tparam VARS Variables of the problem
+ * @param values Values declared by the physics
+ * @return Values given to the coefficient
+ */
 template <class VARS>
 typename SlothNLFormIntegrator<VARS>::ValuesAt PointIntegratorBase<VARS>::coefficient_values_at(
     const CoefficientValues values) const {
@@ -347,8 +387,12 @@ typename SlothNLFormIntegrator<VARS>::ValuesAt PointIntegratorBase<VARS>::coeffi
 }
 
 /**
- * @brief Advection velocity of each replica (see VelocityField), from the domain coefficients of
- * its row block or of the block given by VelocityDecl::of. At least one replica is advected.
+ * @brief Advection velocity of each replica, from the coefficients of its row block or of the block
+ * given by VelocityDecl::of. At least one replica must be advected.
+ *
+ * @tparam VARS Variables of the problem
+ * @param decl Declaration of the velocity
+ * @param resolved Resolved equations
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::resolve_velocity(const VelocityDecl& decl,
@@ -384,8 +428,15 @@ void PointIntegratorBase<VARS>::resolve_velocity(const VelocityDecl& decl,
                             "are expected). Please check your data.");
 }
 
-/// Calls f(coefficient) for the velocity components (Components mode) or the prefactor
-/// (Gradient mode); nothing for an inactive velocity
+/**
+ * @brief Calls f(coefficient) for the components of the velocity, or for its prefactor (Gradient
+ * mode). Nothing for an inactive velocity.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam F Type of the function
+ * @param velocity Velocity of a replica
+ * @param f Function to call
+ */
 template <class VARS>
 template <class F>
 void PointIntegratorBase<VARS>::for_each_velocity_coefficient(VelocityField& velocity, F&& f) {
@@ -397,8 +448,10 @@ void PointIntegratorBase<VARS>::for_each_velocity_coefficient(VelocityField& vel
 }
 
 /**
- * @brief End of init(), once the equations are resolved: checks the types of the coefficients,
- * then declares the coefficients evaluated at all the quadrature points of the local mesh.
+ * @brief End of init(): checks the types of the coefficients, then declares those evaluated at all
+ * the integration points of the local mesh.
+ *
+ * @tparam VARS Variables of the problem
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::init_coefficients() {
@@ -460,11 +513,13 @@ void PointIntegratorBase<VARS>::init_coefficients() {
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Integration rule of the element, shared by all the blocks of the operator: the rule
- * (integration_rule) of the block with the highest order p, i.e. order 2 p + order of the
- * transformation. The products of the shape functions of two blocks, of order p_row + p_column,
- * are integrated as accurately as those of this block. If all the blocks have the same order,
- * this is the rule of the first block, used to prepare the coefficients on the mesh.
+ * @brief Integration rule shared by all the blocks: the one of the block of highest order p (order
+ * 2 p + order of the transformation).
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @return Integration rule of the element
  */
 template <class VARS>
 const mfem::IntegrationRule& PointIntegratorBase<VARS>::shared_integration_rule(
@@ -477,9 +532,15 @@ const mfem::IntegrationRule& PointIntegratorBase<VARS>::shared_integration_rule(
 }
 
 /**
- * @brief Coefficients of all the equations at the points of the element (outputs of the residual
- * or of the Jacobian),
- * element dofs of the interpolated fields and data of the points of each replica.
+ * @brief Data of the element read by the integrands: coefficients, velocity, auxiliary variables
+ * and energies at the points, element dofs of the fields.
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param elfun Element dofs of each block
+ * @param ir Integration rule of the element
+ * @param jacobian True for the Jacobian, false for the residual
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
@@ -492,7 +553,7 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
   if (!jacobian && this->multistep_history_.has_value()) {
     this->previous_state_at_points(el, Tr, ir);
   }
-  // {u, u_old} and auxiliary fields at the points: not needed if the coefficients are constant,
+  // {u, u_old} and auxiliary variables at the points: not needed if the coefficients are constant,
   // from a file or prepared on the mesh
   const bool needs_element_values =
       jacobian ? this->jacobian_needs_element_values_ : this->needs_element_values_;
@@ -610,8 +671,14 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
   }
 }
 
-/// Element dofs of each block of the state (state_dofs_, state_ptr_), as
-/// mfem::BlockNonlinearForm
+/**
+ * @brief Element dofs of a state (state_dofs_, state_ptr_), extracted as in
+ * mfem::BlockNonlinearForm.
+ *
+ * @tparam VARS Variables of the problem
+ * @param state Values of each block
+ * @param elem Element
+ */
 template <class VARS>
 void PointIntegratorBase<VARS>::state_dofs(const std::vector<mfem::ParGridFunction>& state,
                                            const int elem) {
@@ -629,13 +696,18 @@ void PointIntegratorBase<VARS>::state_dofs(const std::vector<mfem::ParGridFuncti
 }
 
 /**
- * @brief BDF2 (history of the step): coefficients at the previous state (at_previous_state),
- * a F(u^n) - b F(u^{n-1}) at the points of the element (value and first derivatives, outputs of
- * the residual), computed at the first assembly of the element in the step and kept for the
- * Newton iterations (the integrator is built for each step). Since a - b = 1, a quantity
- * conserved by the scheme at the points is conserved by its integral.
+ * @brief BDF2: coefficients at the previous state, a F(u^n) - b F(u^{n-1}), at the points of the
+ * element.
  *
- * @remark The auxiliary fields are those given to the integrator (t^n), for u^n and u^{n-1}.
+ * Computed at the first assembly of the element in the step, then kept for the Newton iterations.
+ * Since a - b = 1, a quantity conserved at the points is conserved by its integral.
+ *
+ * @remark The auxiliary variables are those given to the integrator (t^n), for u^n and u^{n-1}.
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param ir Integration rule of the element
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::previous_state_at_points(
@@ -673,10 +745,19 @@ void PointIntegratorBase<VARS>::previous_state_at_points(
 }
 
 /**
- * @brief Variational coefficient i (or_variational) at the points of the element and its view:
- * value and, for the Jacobian of a coefficient which is not explicit, derivatives with respect
- * to the blocks (dF, zero for the blocks which are not variables) and to their gradients
- * (dF_dgrad). Variables: the first blocks, with the values of the coefficient (values_at).
+ * @brief Evaluates a variational coefficient at the points of the element and updates its view.
+ *
+ * Value and, for the Jacobian of a coefficient which is not explicit, derivatives with respect to
+ * the blocks (zero for a block which is not a variable) and to their gradients.
+ *
+ * @tparam VARS Variables of the problem
+ * @param resolved Resolved equations
+ * @param i Index of the coefficient
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param ir Integration rule of the element
+ * @param elfun Element dofs of each block
+ * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::variational_coefficient_view(
@@ -721,8 +802,13 @@ void PointIntegratorBase<VARS>::variational_coefficient_view(
 }
 
 /**
- * @brief Element dofs of the interpolated field s: u (current, or theta = 1),
- * theta u + (1 - theta) u_old (theta-scheme) or u_old.
+ * @brief Element dofs of a slot: u, theta u + (1 - theta) u_old, or u_old.
+ *
+ * @tparam VARS Variables of the problem
+ * @param s Slot
+ * @param Tr Transformation of the element
+ * @param elfun Element dofs of each block
+ * @return Element dofs of the slot
  */
 template <class VARS>
 const mfem::Vector& PointIntegratorBase<VARS>::slot_dofs(
@@ -759,8 +845,10 @@ const mfem::Vector& PointIntegratorBase<VARS>::slot_dofs(
 }
 
 /**
- * @brief Theta-scheme: time of the coefficients declared at_theta_time shifted to
- * t - (1 - theta) dt, t being the time of the step (end of the step), until restore_time.
+ * @brief Theta-scheme: shifts the time of the coefficients declared at_theta_time to t - (1 -
+ * theta) dt, until restore_time.
+ *
+ * @tparam VARS Variables of the problem
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::set_theta_time() {
@@ -779,7 +867,11 @@ void PointIntegratorBase<VARS>::set_theta_time() {
   }
 }
 
-/// Times of the coefficients shifted by set_theta_time restored (same order)
+/**
+ * @brief Restores the times of the coefficients shifted by set_theta_time.
+ *
+ * @tparam VARS Variables of the problem
+ */
 template <class VARS>
 void PointIntegratorBase<VARS>::restore_time() {
   if (this->saved_times_.empty()) return;
@@ -795,11 +887,16 @@ void PointIntegratorBase<VARS>::restore_time() {
 }
 
 /**
- * @brief Advection velocity of each advected replica at the points of the element (see
- * VelocityField), as the former advection integrators: components, or prefactor times the
- * gradient of the auxiliary field (taken in the adjacent element on a boundary). On a boundary
- * element of an advection physics, unit outward normals n = (CalcOrtho normal) / |J|, |J| being
- * carried by the weight of the point.
+ * @brief Advection velocity of each advected replica at the points of the element: components, or
+ * prefactor times the gradient of an auxiliary variable (see VelocityField).
+ *
+ * On a boundary, also the unit outward normals (|J| is in the weight of the point).
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param ir Integration rule of the element
+ * @param elfun Element dofs of each block
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::velocity_at_points(
@@ -859,6 +956,16 @@ void PointIntegratorBase<VARS>::velocity_at_points(
   }
 }
 
+/**
+ * @brief Coefficients prepared at all the integration points of the local mesh, evaluated at the
+ * time of the theta-scheme as during the assembly.
+ *
+ * @tparam VARS Variables of the problem
+ * @param fes Finite element space of each block
+ * @param x Local dofs of each block
+ * @param assembly Residual or Jacobian
+ * @param bdr_marker Boundary attributes of a boundary integrator, nullptr in the domain
+ */
 template <class VARS>
 void PointIntegratorBase<VARS>::prepare_quadrature_points(
     const mfem::Array<mfem::FiniteElementSpace*>& fes, const mfem::BlockVector& x,
@@ -869,10 +976,15 @@ void PointIntegratorBase<VARS>::prepare_quadrature_points(
   this->restore_time();
 }
 
-/// Values and physical gradients of the slots at the current point (shape functions of the
-/// blocks computed by calc_block_shapes, values_ and gradients_ sized by prepare_element)
+/**
+ * @brief Values and physical gradients of the slots at the current point, from the shape functions
+ * of calc_block_shapes.
+ *
+ * @tparam VARS Variables of the problem
+ * @param dim Dimension of the space
+ */
 template <class VARS>
-void PointIntegratorBase<VARS>::interpolate_slots(const int dim) {
+void PointIntegratorBase<VARS>::interpolate_fields(const int dim) {
   const int ns = static_cast<int>(this->slots_.size());
   for (int s = 0; s < ns; ++s) {
     const int block = this->slots_[static_cast<std::size_t>(s)].block;
@@ -885,7 +997,12 @@ void PointIntegratorBase<VARS>::interpolate_slots(const int dim) {
   }
 }
 
-/// Lumped mass terms: factors m_a of each replica set to zero on the element
+/**
+ * @brief Sets the lumped masses m_a of each replica to zero on the element.
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ */
 template <class VARS>
 void PointIntegratorBase<VARS>::start_lumped_masses(
     const mfem::Array<const mfem::FiniteElement*>& el) {
@@ -899,7 +1016,12 @@ void PointIntegratorBase<VARS>::start_lumped_masses(
   }
 }
 
-/// Lumped mass terms of the residual: R_a += m_a u_a, u being the field of the replica
+/**
+ * @brief Residual of the lumped mass terms: R_a += m_a u_a, u being the field of the replica.
+ *
+ * @tparam VARS Variables of the problem
+ * @param elvect Element residual of each block
+ */
 template <class VARS>
 void PointIntegratorBase<VARS>::add_lumped_residual(
     const mfem::Array<mfem::Vector*>& elvect) const {
@@ -917,9 +1039,12 @@ void PointIntegratorBase<VARS>::add_lumped_residual(
 }
 
 /**
- * @brief End of the assembly of the Jacobian: diagonal of the lumped mass terms, then size (zeros)
- * of the blocks which may receive a contribution (structural_coupling) and had none on this
- * element.
+ * @brief End of the assembly of the Jacobian: adds the lumped masses, then sizes (zeros) the blocks
+ * of structural_coupling which are still empty.
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param elmats Element matrices (row, column)
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::complete_element_matrices(

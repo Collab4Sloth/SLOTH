@@ -29,7 +29,7 @@
 #include <string>
 #include <vector>
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 #include "mfem/linalg/kernels.hpp"  // NOLINT [CalcEigenvalues, not included by mfem.hpp]
 
 namespace physics {
@@ -47,7 +47,9 @@ struct Mass {
     R.psi = p.value(u);
   }
 
-  /// Column u: dR = integral of du psi
+  /**
+   * @brief Column u: dR = integral of du psi
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<Mass>& p, const Column<Mass>& col,
                                         WeakFormDerivative& dR) {
     if (!col.is(u)) return false;
@@ -74,7 +76,9 @@ struct ElasticEnergyDensity {
 
   MFEM_HOST_DEVICE static double positive(const double x) { return x > 0. ? x : 0.; }
 
-  /// Quantity q at the point
+  /**
+   * @brief Quantity q at the point
+   */
   MFEM_HOST_DEVICE static double quantity(const Point<ElasticEnergyDensity>& p) {
     const int dim = p.dim();
     MFEM_ASSERT_KERNEL(dim == 2 || dim == 3, "ElasticEnergyDensity: dimension 2 or 3 expected");

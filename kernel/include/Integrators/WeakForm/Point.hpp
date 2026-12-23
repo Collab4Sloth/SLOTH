@@ -1,7 +1,7 @@
 /**
  * @file Point.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Quadrature point and column block seen by an integrand: values of its fields and
+ * @brief Integration point and column block seen by an integrand: values of its fields and
  * coefficients designated by the names of the integrand
  * @version 0.1
  * @date 2026-12-13
@@ -26,7 +26,7 @@
  */
 #pragma once
 
-#include "Integrators/PointTerms.hpp"  // WeakForm, WeakFormDerivative, Vector3, Matrix3, identity
+#include "Integrators/WeakForm/WeakForm.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 namespace weak_form {
@@ -191,9 +191,10 @@ class Column {
 };
 
 /**
- * @brief Quadrature point seen by the integrand Integrand, for one replica of its equations:
+ * @brief Integration point seen by the integrand Integrand, for one replica of its equations:
  * values and physical gradients of its fields, values and derivatives of its coefficients,
- * theta-scheme and time step. A view on the data of the element (PointData) at the point q.
+ * theta-scheme and time step. A view on the data of the element (PointData) at the point q of the
+ * integration rule (not a node of the finite element).
  */
 template <class Integrand>
 class Point {
@@ -276,7 +277,13 @@ class Point {
     const int j = col.block_ - energy().first_block;
     return j >= 0 && j < energy().nb;
   }
-  /// R += a (df/du_f psi + df/d(grad u_f) . grad(psi)), f the variable of the field
+  /**
+   * @brief R += a (df/du_f psi + df/d(grad u_f) . grad(psi)), f the variable of the field
+   *
+   * @param f Field
+   * @param a Factor
+   * @param R Weak form, incremented
+   */
   MFEM_HOST_DEVICE void add_energy_residual(const Field f, const double a, WeakForm& R) const {
     const EnergyView& e = energy();
     const int b = variable(f);
@@ -284,8 +291,15 @@ class Point {
     R.psi += a * e.df_dvar[q_ * e.nb + b];
     for (int k = 0; k < e.dim; ++k) R.grad_psi[k] += a * e.df_dgrad[q_ * ng + b * e.dim + k];
   }
-  /// dR += a (second derivatives of f with respect to the variable of the field and to the
-  /// variable of the column); the column must be a variable of f
+  /**
+   * @brief dR += a (second derivatives of f with respect to the variable of the field and to the
+   * variable of the column); the column must be a variable of f
+   *
+   * @param f Field
+   * @param col Column block
+   * @param a Factor
+   * @param dR Derivative of the weak form, incremented
+   */
   MFEM_HOST_DEVICE void add_energy_jacobian(const Field f, const Column<Integrand>& col,
                                             const double a, WeakFormDerivative& dR) const {
     const EnergyView& e = energy();

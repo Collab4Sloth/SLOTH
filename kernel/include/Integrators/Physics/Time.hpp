@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -48,8 +48,10 @@ struct Rate {
     R.psi = p.coef(A) * p.coef(B) * p.value(k);
   }
 
-  /// dR = integral of (A B [col = k] + time_step d(A B)/du_col k) du psi
-  ///      (+ variational A: time_step B k dA/d(grad u_col) . grad(du) psi)
+  /**
+   * @brief dR = integral of (A B [col = k] + time_step d(A B)/du_col k) du psi
+   *      (+ variational A: time_step B k dA/d(grad u_col) . grad(du) psi)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<Rate>& p, const Column<Rate>& col,
                                         WeakFormDerivative& dR) {
     bool nonzero = false;
@@ -57,8 +59,8 @@ struct Rate {
       dR.psi.du = p.coef(A) * p.coef(B);
       nonzero = true;
     }
-    const double d = (p.du(A, col) * p.coef(B) + p.coef(A) * p.du(B, col)) * p.time_step() *
-                     p.value(k);
+    const double d =
+        (p.du(A, col) * p.coef(B) + p.coef(A) * p.du(B, col)) * p.time_step() * p.value(k);
     if (d != 0.) {
       dR.psi.du += d;
       nonzero = true;
@@ -82,8 +84,8 @@ struct TimeDerivative {
     const auto factor = [](const unsigned int id) {
       return Coefficient(GlossaryType::ExplicitTime, id).at_end_of_step().or_constant(1.);
     };
-    return System{Equations<Rate>{
-        .rows = u, .fields = {Current(u)}, .coefficients = {factor(0), factor(1)}}};
+    return System{
+        Equations<Rate>{.rows = u, .fields = {Current(u)}, .coefficients = {factor(0), factor(1)}}};
   }
 };
 
@@ -119,8 +121,8 @@ struct DensityRate {
     R.psi = (p.prime(omega_n) - p.prime(omega)) / p.time_step();
   }
 
-  MFEM_HOST_DEVICE static bool jacobian(const Point<DensityRate>& p,
-                                        const Column<DensityRate>& col, WeakFormDerivative& dR) {
+  MFEM_HOST_DEVICE static bool jacobian(const Point<DensityRate>& p, const Column<DensityRate>& col,
+                                        WeakFormDerivative& dR) {
     const double d = -p.second(omega, col);
     if (d == 0.) return false;
     dR.psi.du = d;
@@ -140,8 +142,10 @@ struct GrandPotentialTime {
   static constexpr const char* name = "GrandPotentialTimeDerivative";
   static constexpr bool uses_gradients = false;
 
-  /// omega must be implicit: with a semi-implicit omega, rho_s at the end of a step would differ
-  /// from rho_s at u_old of the next step, and the inventory would not be conserved
+  /**
+   * @brief omega must be implicit: with a semi-implicit omega, rho_s at the end of a step would
+   * differ from rho_s at u_old of the next step, and the inventory would not be conserved
+   */
   static void check(const std::vector<Coefficients>& coefficients) {
     const ::Coefficient* omega = find_coefficient(coefficients, 0, GlossaryType::GrandPotential);
     MFEM_VERIFY(omega != nullptr,
@@ -154,7 +158,8 @@ struct GrandPotentialTime {
     const int nb_blocks = static_cast<int>(coefficients.size());
     MFEM_VERIFY(!omega->has_batch() || nb_variables == nb_blocks,
                 "Error in GrandPotentialTimeDerivative: the GrandPotential coefficient must have "
-                "the " + std::to_string(nb_blocks) + " blocks as variables (" +
+                "the " +
+                    std::to_string(nb_blocks) + " blocks as variables (" +
                     std::to_string(nb_variables) + " given).");
   }
 
@@ -173,9 +178,10 @@ struct GrandPotentialTime {
     return System{
         Equations<Rate>{
             .rows = eta, .fields = {Current(eta)}, .coefficients = {Constant(1.), Constant(1.)}},
-        Equations<DensityRate>{.rows = mu,
-                               .fields = {},
-                               .coefficients = {omega.at_end_of_step(), omega.at_previous_state()}}};
+        Equations<DensityRate>{
+            .rows = mu,
+            .fields = {},
+            .coefficients = {omega.at_end_of_step(), omega.at_previous_state()}}};
   }
 };
 
@@ -201,8 +207,10 @@ struct RelaxationTime {
   static constexpr const char* name = "RelaxationTimeDerivative";
   static constexpr bool uses_gradients = false;
 
-  /// A RelaxationTime coefficient of a block is variational: variant RelaxationTimeVariational
-  /// (chosen by weak_form::make_integrator, see its applies)
+  /**
+   * @brief A RelaxationTime coefficient of a block is variational: variant
+   * RelaxationTimeVariational (chosen by weak_form::make_integrator, see its applies)
+   */
   static bool variational_tau(const std::vector<Coefficients>& coefficients) {
     for (std::size_t b = 0; b < coefficients.size(); ++b) {
       const ::Coefficient* tau =
@@ -262,7 +270,9 @@ struct SplitTimeDerivative {
   static constexpr const char* name = "SplitTimeDerivative";
   static constexpr bool uses_gradients = false;
 
-  /// Pairs (row, variable) of the explicit schemes: the row mu_i holds dc_i/dt
+  /**
+   * @brief Pairs (row, variable) of the explicit schemes: the row mu_i holds dc_i/dt
+   */
   static std::vector<std::pair<int, int>> time_derivative_map(const Blocks& blocks) {
     const int n = blocks.nb() / 2;
     std::vector<std::pair<int, int>> map;
@@ -279,11 +289,9 @@ struct SplitTimeDerivative {
     return System{Equations<Rate>{
         .rows = mu,
         .fields = {Current(c)},
-        .coefficients = {Coefficient(GlossaryType::ExplicitTime)
-                             .of_variable(c)
-                             .at_end_of_step()
-                             .or_constant(1.),
-                         Constant(1.)}}};
+        .coefficients = {
+            Coefficient(GlossaryType::ExplicitTime).of_variable(c).at_end_of_step().or_constant(1.),
+            Constant(1.)}}};
   }
 };
 

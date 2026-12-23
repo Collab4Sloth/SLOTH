@@ -34,9 +34,9 @@
 
 #include "Coefficients/Coefficients.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
-#include "Integrators/VelocityField.hpp"
 #include "Integrators/WeakForm/Composition.hpp"
 #include "Integrators/WeakForm/Point.hpp"
+#include "Integrators/WeakForm/VelocityField.hpp"
 #include "Parameters/Parameters.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
@@ -52,8 +52,6 @@ namespace weak_form {
 template <class VARS>
 class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
  public:
-  /// Coefficients prepared at all the quadrature points of the mesh evaluated at the time of
-  /// the theta-scheme, as during the assembly (see Coefficient::at_theta_time)
   void prepare_quadrature_points(const mfem::Array<mfem::FiniteElementSpace*>& fes,
                                  const mfem::BlockVector& x,
                                  const typename SlothNLFormIntegrator<VARS>::Assembly assembly,
@@ -78,7 +76,8 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   /// Coefficients resolved from the composition at init()
   void get_coefficients() override {}
 
-  /// Interpolated field: block and instant of its values
+  /// Interpolated field: block and instant of its values. Interpolated once per point, even if
+  /// several equations read it (see slot_of)
   struct Slot {
     int block = 0;
     Instant instant = Instant::Current;
@@ -107,7 +106,7 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
     std::vector<unsigned int> residual_outputs;      ///< outputs of the coefficient c: [c]
     std::vector<unsigned int> jacobian_outputs;      ///< outputs of the coefficient c: [c]
     std::vector<bool> theta_time;                    ///< time of the theta-scheme: [c]
-    std::vector<bool> previous_auxiliaries;  ///< auxiliary fields at the beginning of the step: [c]
+    std::vector<bool> previous_auxiliaries;  ///< auxiliary variables of the previous step: [c]
     std::vector<bool> previous_state;        ///< at the previous state (at_previous_state): [c]
     /// BDF2: coefficient at the previous state on each element, [r nc + c][element] (empty for
     /// the other coefficients and with implicit Euler)
@@ -140,9 +139,7 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   mfem::Array<const mfem::Vector*> state_ptr_;
   mfem::Array<int> state_vdofs_;
   CoefficientAtPoints state_at_points_;
-  /// Element dofs of each block of the state (state_dofs_, state_ptr_)
   void state_dofs(const std::vector<mfem::ParGridFunction>& state, const int elem);
-  /// BDF2: coefficients at the previous state on the element, at its first assembly in the step
   void previous_state_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
                                 mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir);
 
@@ -168,7 +165,7 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   std::vector<double> saved_times_;  ///< times of the coefficients shifted by set_theta_time
   int velocity_dim_ = 0;             ///< number of components of the velocities
   CoefficientAtPoints velocity_coefficient_;  ///< work: velocity component or prefactor
-  mfem::Vector grad_aux_;                     ///< work: gradient of the auxiliary field
+  mfem::Vector grad_aux_;                     ///< work: gradient of the auxiliary variable
   std::vector<double> normals_;               ///< unit normals of a boundary element: [q dim + d]
   mfem::Array<int> bdr_vdofs_;                ///< work: dofs of u_old on a boundary element
   bool needs_aux_ = false;  ///< an equation reads auxiliary variables (Equations::aux)
@@ -185,7 +182,7 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   int slot_of(const int block, const Instant instant);
   void expect_type(const GlossaryType type);
   typename Base::ValuesAt coefficient_values_at(const CoefficientValues values) const;
-  /// Auxiliary fields given to the coefficient c of the equations (with_previous_auxiliaries)
+  /// Auxiliary variables given to the coefficient c of the equations (with_previous_auxiliaries)
   const std::vector<mfem::ParGridFunction>& coefficient_aux(const ResolvedEquations& resolved,
                                                             const std::size_t c) const {
     return resolved.previous_auxiliaries[c] ? this->aux_old_gf_ : this->aux_gf_;
@@ -197,7 +194,6 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                           mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
                           const mfem::Array<const mfem::Vector*>& elfun);
 
-  /// Integration rule of the element, shared by all the blocks: the one of the highest order
   const mfem::IntegrationRule& shared_integration_rule(
       const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr) const;
   void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
@@ -216,12 +212,11 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                                     const unsigned int outputs);
   const mfem::Vector& slot_dofs(const int s, mfem::ElementTransformation& Tr,
                                 const mfem::Array<const mfem::Vector*>& elfun);
-  void interpolate_slots(const int dim);
+  void interpolate_fields(const int dim);
   void set_theta_time();
   void restore_time();
 };
 
-/// Coefficient of type type and identifier id of the block, nullptr if not given
 const ::Coefficient* find_coefficient(const std::vector<Coefficients>& coefficients,
                                       const int block, const GlossaryType type,
                                       const unsigned int id = 0);

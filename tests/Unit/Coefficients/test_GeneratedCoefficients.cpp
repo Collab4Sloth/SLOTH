@@ -387,7 +387,7 @@ TEST_CASE("Evaluation structures: evaluation at a set of points (eval_at_points)
   }
 
   SECTION("inputs with more components per point than read by the structure") {
-    // 3 values and 4 auxiliary fields per point: FunctionC reads the first 1 and the first 2
+    // 3 values and 4 auxiliary variables per point: FunctionC reads the first 1 and the first 2
     mfem::Vector values3(3 * npts), auxiliary4(4 * npts), F(npts), gradient(npts);
     for (int q = 0; q < npts; ++q) {
       values3(3 * q) = values(q);

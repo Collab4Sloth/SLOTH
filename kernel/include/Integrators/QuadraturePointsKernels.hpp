@@ -1,7 +1,7 @@
 /**
  * @file QuadraturePointsKernels.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Loops (host or device) of the evaluation at the quadrature points of the local mesh
+ * @brief Loops (host or device) of the evaluation at the integration points of the local mesh
  * @version 0.1
  * @date 2026-11-17
  *
@@ -36,8 +36,19 @@
  */
 namespace QuadraturePointsKernels {
 
-/// {u, u_old} of block b at the points: u_uold[q * 2 nb + b], u_uold[q * 2 nb + nb + b].
-/// End of step (integrators of the time derivative, u = k): u_old + dt k
+/**
+ * @brief {u, u_old} of block b at the points: u_uold[q * 2 nb + b], u_uold[q * 2 nb + nb + b].
+ * End of step (integrators of the time derivative, u = k): u_old + dt k
+ *
+ * @param npts Number of points
+ * @param nb Number of blocks
+ * @param b Block
+ * @param end_of_step u is k: u_old + dt k is stored
+ * @param dt Time step
+ * @param u Values of the block at the points
+ * @param u_old Values of u_old of the block at the points
+ * @param u_uold {u, u_old} at the points
+ */
 inline void fill_u_uold(const int npts, const int nb, const int b, const bool end_of_step,
                         const double dt, const double* u, const double* u_old, double* u_uold) {
   const int width = 2 * nb;
@@ -47,13 +58,29 @@ inline void fill_u_uold(const int npts, const int nb, const int b, const bool en
   });
 }
 
-/// Component k of ncomp at the points: to[q * ncomp + k] = from[q]
+/**
+ * @brief Component k of ncomp at the points: to[q * ncomp + k] = from[q]
+ *
+ * @param npts Number of points
+ * @param ncomp Number of components
+ * @param k Component
+ * @param from Component at the points
+ * @param to All the components at the points
+ */
 inline void fill_component(const int npts, const int ncomp, const int k, const double* from,
                            double* to) {
   mfem::forall(npts, [=] MFEM_HOST_DEVICE(int q) { to[q * ncomp + k] = from[q]; });
 }
 
-/// Coordinates point by point (dim per point) from the geometric factors (NQ x SDIM x NE)
+/**
+ * @brief Coordinates point by point (dim per point) from the geometric factors (NQ x SDIM x NE)
+ *
+ * @param npts Number of points
+ * @param nq Number of points per element
+ * @param dim Space dimension
+ * @param x Geometric factors (NQ x SDIM x NE)
+ * @param x_points Coordinates, dim per point
+ */
 inline void coordinates_by_points(const int npts, const int nq, const int dim, const double* x,
                                   double* x_points) {
   mfem::forall(npts, [=] MFEM_HOST_DEVICE(int p) {
@@ -65,9 +92,22 @@ inline void coordinates_by_points(const int npts, const int nq, const int dim, c
   });
 }
 
-/// Values given to a coefficient (n per point) selected from {u, u_old}: u (implicit) or u_old
-/// (explicit), and u_old for the explicit values of a semi-implicit coefficient; block var_blk
-/// only for a coefficient of one variable
+/**
+ * @brief Values given to a coefficient, selected from {u, u_old}: u (implicit) or u_old (explicit),
+ * and u_old for the explicit values of a semi-implicit coefficient. Block var_blk only for a
+ * coefficient of one variable
+ *
+ * @param npts Number of points
+ * @param nb Number of blocks
+ * @param n Number of values per point
+ * @param single Coefficient of one variable
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @param previous Explicit coefficient: u_old
+ * @param semi Semi-implicit coefficient: u_old also given
+ * @param u_uold {u, u_old} at the points
+ * @param v Values
+ * @param v_explicit Explicit values (semi-implicit coefficient)
+ */
 inline void select_values(const int npts, const int nb, const int n, const bool single,
                           const int var_blk, const bool previous, const bool semi,
                           const double* u_uold, double* v, double* v_explicit) {
@@ -81,8 +121,18 @@ inline void select_values(const int npts, const int nb, const int n, const bool 
   });
 }
 
-/// First derivatives with respect to the nc variables of the coefficient stored with respect to
-/// the nb blocks: dF[q * nb + b] (dF set to zero by the caller)
+/**
+ * @brief First derivatives stored with respect to the blocks: dF[q * nb + b] (dF set to zero by the
+ * caller)
+ *
+ * @param npts Number of points
+ * @param nb Number of blocks
+ * @param nc Number of variables of the coefficient
+ * @param single Coefficient of one variable
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @param gradient Derivatives with respect to the variables
+ * @param dF Derivatives with respect to the blocks
+ */
 inline void scatter_first_derivatives(const int npts, const int nb, const int nc, const bool single,
                                       const int var_blk, const double* gradient, double* dF) {
   mfem::forall(npts, [=] MFEM_HOST_DEVICE(int q) {
@@ -93,8 +143,18 @@ inline void scatter_first_derivatives(const int npts, const int nb, const int nc
   });
 }
 
-/// Second derivatives stored with respect to the blocks: d2F[(q * nb + i) * nb + j] (d2F set to
-/// zero by the caller)
+/**
+ * @brief Second derivatives stored with respect to the blocks: d2F[(q * nb + i) * nb + j] (d2F set
+ * to zero by the caller)
+ *
+ * @param npts Number of points
+ * @param nb Number of blocks
+ * @param nc Number of variables of the coefficient
+ * @param single Coefficient of one variable
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @param hessian Second derivatives with respect to the variables
+ * @param d2F Second derivatives with respect to the blocks
+ */
 inline void scatter_second_derivatives(const int npts, const int nb, const int nc,
                                        const bool single, const int var_blk, const double* hessian,
                                        double* d2F) {

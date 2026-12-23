@@ -28,7 +28,6 @@
 
 #include <vector>
 
-#include "Integrators/PointTerms.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 /// Variational free energy f(u, grad u) at the integration points of an element (see

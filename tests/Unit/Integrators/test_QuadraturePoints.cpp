@@ -1,7 +1,7 @@
 /**
  * @file test_QuadraturePoints.cpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Unit tests of the coefficients evaluated at all the quadrature points of the local mesh
+ * @brief Unit tests of the coefficients evaluated at all the integration points of the local mesh
  *        (SlothNLFormIntegrator::prepare_on_mesh, prepare_quadrature_points)
  * @version 0.1
  * @date 2026-11-15
@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-#include "Physics/ListPhysics.hpp"
+#include "Integrators/Physics/ListPhysics.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 #include "sloth_unit.hpp"
@@ -148,7 +148,7 @@ class MeshProbe : public physics::FourierIntegrator<VARS2D> {
   }
 };
 
-/// @brief One coefficient to prepare: name, coefficient, block, auxiliary field, prepared
+/// @brief One coefficient to prepare: name, coefficient, block, auxiliary variable, prepared
 struct MeshCase {
   std::string name;
   Coefficient coef;
@@ -202,7 +202,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
        true},
       {"MobilityX, coordinates", Coefficient(Glossary::Mobility, Scheme::Implicit, MobilityX()), 1,
        false, true},
-      {"FirstAuxiliary, auxiliary field",
+      {"FirstAuxiliary, auxiliary variable",
        Coefficient(Glossary::Mobility, Scheme::Implicit, FirstAuxiliary()), 0, true, true},
       {"constant", Coefficient(Glossary::Mobility, 3.5), 0, false, false},
   };
@@ -605,7 +605,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
   }
 }
 
-// Advection with a velocity depending on an auxiliary field: v = (b, 0.5), b = x y
+// Advection with a velocity depending on an auxiliary variable: v = (b, 0.5), b = x y
 TEST_CASE_METHOD(AuxiliarySquare,
                  "Advection: same residual and Jacobian with the velocity prepared on the mesh",
                  "[Integrators][coefficients]") {
@@ -629,7 +629,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
 }
 
 // -----------------------------------------------------------------------------
-// Boundary integrators: coefficients prepared at the quadrature points of the boundary elements
+// Boundary integrators: coefficients prepared at the integration points of the boundary elements
 // of their attribute
 // -----------------------------------------------------------------------------
 namespace {
@@ -663,7 +663,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
                  "Boundary integrators: same residual and Jacobian with the coefficients prepared "
                  "on the boundary",
                  "[Integrators][coefficients]") {
-  // Auxiliary field b = 1 + x y (velocity v = (b, 0.5))
+  // Auxiliary variable b = 1 + x y (velocity v = (b, 0.5))
   VARS2D b = aux_variable("b", {"b"}, Glossary::Default,
                           [](const mfem::Vector& p, double) { return 1. + p[0] * p[1]; });
   const std::vector<VARS2D*> auxvars{&b};
@@ -711,13 +711,13 @@ TEST_CASE_METHOD(AuxiliarySquare,
                             {velocity(vx_constant, inflow_constant, kRight)}, kRight),
                         kRight);
   }
-  SECTION("AdvectionBoundary, velocity from an auxiliary field, inflow H(u)") {
+  SECTION("AdvectionBoundary, velocity from an auxiliary variable, inflow H(u)") {
     check_same_assembly(spaces,
                         boundary_maker<physics::AdvectionBoundaryIntegrator>(
                             u_old, aux_old, auxvars, {velocity(vx_aux, inflow_h, kLeft)}, kLeft),
                         kLeft);
   }
-  SECTION("AdvectionBoundary, velocity from an auxiliary field, outflow") {
+  SECTION("AdvectionBoundary, velocity from an auxiliary variable, outflow") {
     check_same_assembly(spaces,
                         boundary_maker<physics::AdvectionBoundaryIntegrator>(
                             u_old, aux_old, auxvars, {velocity(vx_aux, inflow_h, kRight)}, kRight),
@@ -725,7 +725,7 @@ TEST_CASE_METHOD(AuxiliarySquare,
   }
 }
 
-// Latent heat: mobility prepared on the mesh, auxiliary fields (phi, phi_old) read in the values
+// Latent heat: mobility prepared on the mesh, auxiliary variables (phi, phi_old) read in the values
 // prepared on the mesh
 TEST_CASE_METHOD(AuxiliarySquare,
                  "LatentHeat: same residual and Jacobian with the coefficients prepared on the mesh",

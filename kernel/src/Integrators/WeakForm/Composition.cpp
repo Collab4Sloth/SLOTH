@@ -33,6 +33,13 @@
 
 namespace weak_form {
 
+/**
+ * @brief Symbol (upper case) of an auxiliary variable declared by its glossary entry or its symbol.
+ *
+ * @param decl Declaration of the auxiliary variable
+ * @param integrator_name Name of the integrator (messages)
+ * @return Symbol
+ */
 std::string aux_symbol(const AuxDecl& decl, const std::string& integrator_name) {
   if (!decl.type().has_value()) return toUpperCase(decl.symbol());
   switch (*decl.type()) {
@@ -49,6 +56,14 @@ std::string aux_symbol(const AuxDecl& decl, const std::string& integrator_name) 
   return "";
 }
 
+/**
+ * @brief Index of the auxiliary variable designated by decl. Error if it is missing.
+ *
+ * @param decl Declaration of the auxiliary variable
+ * @param aux_infos Additional information of each auxiliary variable
+ * @param integrator_name Name of the integrator (messages)
+ * @return Index among the auxiliary variables of the integrator
+ */
 int resolve_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
                 const std::string& integrator_name) {
   const std::string symbol = aux_symbol(decl, integrator_name);
@@ -66,6 +81,15 @@ int resolve_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>
   return -1;
 }
 
+/**
+ * @brief Auxiliary variables of the family designated by decl (AuxDecl::each). Error if there is
+ * none.
+ *
+ * @param decl Declaration of the family
+ * @param aux_infos Additional information of each auxiliary variable
+ * @param integrator_name Name of the integrator (messages)
+ * @return Pairs (qualifier in upper case, index), sorted by qualifier
+ */
 std::vector<std::pair<std::string, int>> resolve_aux_family(
     const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
     const std::string& integrator_name) {

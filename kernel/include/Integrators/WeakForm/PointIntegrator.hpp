@@ -1,7 +1,7 @@
 /**
  * @file PointIntegrator.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Integrator of a physics described by the weak form of its equations at the quadrature
+ * @brief Integrator of a physics described by the weak form of its equations at the integration
  * points: one element loop for all the equations of its system
  * @version 0.1
  * @date 2026-12-13
@@ -43,7 +43,7 @@ namespace weak_form {
 
 /**
  * @brief Integrator of the physics Physics (see Composition.hpp): the equations of its system are
- * assembled in one pass over the quadrature points of each element.
+ * assembled in one pass over the integration points of each element.
  *
  * At each point, the fields of all the equations (unknowns at their instant) are interpolated
  * once; for each equation and each replica, Integrand::residual gives the weak form added to its
@@ -57,7 +57,7 @@ class PointIntegrator : public PointIntegratorBase<VARS> {
                   const std::vector<mfem::ParGridFunction>& u_old,
                   const std::vector<mfem::ParGridFunction>& aux_old, const Parameters& params,
                   std::vector<VARS*> auxvars, const std::vector<Coefficients>& coefficients);
-  /// Boundary integrator (Physics::on_boundary) of the block on the boundary bdr_id
+
   PointIntegrator(Geometry geometry, const double time_step,
                   const std::vector<mfem::ParGridFunction>& u_old,
                   const std::vector<mfem::ParGridFunction>& aux_old, const Parameters& params,
@@ -65,12 +65,9 @@ class PointIntegrator : public PointIntegratorBase<VARS> {
                   const unsigned int block, const unsigned int bdr_id)
     requires(on_boundary<Physics>());
 
-  /// Resolves the composition of the system (fields, coefficients) and declares the
-  /// coefficients evaluated at all the quadrature points of the local mesh
   void init() override;
   bool supports_theta() const override;
-  /// Pairs (row, variable) such that the row holds d(variable)/dt, for the split systems solved
-  /// with an explicit scheme (Physics::time_derivative_map, none by default)
+
   std::vector<std::pair<int, int>> time_derivative_map() const override;
 
   void AssembleElementVector(const mfem::Array<const mfem::FiniteElement*>& el,
@@ -98,7 +95,6 @@ class PointIntegrator : public PointIntegratorBase<VARS> {
   void add_lumped_mass(const Point<Integrand>& p, const ResolvedEquations& resolved, const int r,
                        const double w);
 
-  /// Calls f(equations, resolved) for each Equations of the system
   template <class F>
   void for_each_equations(F&& f);
   template <class F, std::size_t... I>

@@ -37,8 +37,8 @@
 #include "AnalyticalFunctions/AnalyticalFunctions.hpp"
 #include "BCs/BoundaryConditions.hpp"
 #include "Coefficients/Coefficients.hpp"
+#include "Integrators/Physics/ListPhysics.hpp"
 #include "Integrators/SystemEnergyNLFormIntegrator.hpp"
-#include "Physics/ListPhysics.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Options/Options.hpp"
 #include "Parameters/Parameter.hpp"
@@ -752,9 +752,9 @@ void OperatorBase<T, DIM>::ComputeIntegral(const int& it, const double& t, const
  * coefficients of the operator (FreeEnergy and, if given, GradientEnergy of block 0):
  *   Density = int (f + g),  Sigma = 2 int g             (FreeEnergy f(u), GradientEnergy g)
  *   Density = int f,        Sigma = 2 int (f - f(u, 0))  (variational FreeEnergy f(u, grad u))
- * Computed element by element by SlothNLFormIntegrator::system_energies (evaluation by batch at
- * the integration points). Sigma is saved if the energies
- * have an interface part (GradientEnergy given or variational FreeEnergy).
+ * Computed element by element by SystemEnergyNLFormIntegrator::system_energies (evaluation by
+ * batch at the integration points). Sigma is saved if the energies have an interface part
+ * (GradientEnergy given or variational FreeEnergy).
  *
  * @tparam T Finite Element collection (mfem object)
  * @tparam DIM Spatial dimension
@@ -840,7 +840,7 @@ void OperatorBase<T, DIM>::ComputeDofs(const int& it, const double& t, const dou
  * @brief Compute the integrals of coefficients on the domain (column "<name>_integral[-]" of the
  * time-specialized outputs)
  *
- * Computed element by element by SlothNLFormIntegrator::coefficient_integrals, at the
+ * Computed element by element by SystemEnergyNLFormIntegrator::coefficient_integrals, at the
  * integration points of the assembly, with the current values of the variables and of the
  * auxiliary variables.
  *

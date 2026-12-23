@@ -25,7 +25,7 @@
  */
 #pragma once
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -52,11 +52,12 @@ struct ElasticStress {
     R.grad_psi[i] += p.coef(lambda) * div;
   }
 
-  /// Column of the component k: d sigma_i / d(grad u_k) = mu (delta_ik I + e_k e_i^T)
-  /// + lambda e_i e_k^T
+  /**
+   * @brief Column of the component k: d sigma_i / d(grad u_k) = mu (delta_ik I + e_k e_i^T)
+   * + lambda e_i e_k^T
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<ElasticStress>& p,
-                                        const Column<ElasticStress>& col,
-                                        WeakFormDerivative& dR) {
+                                        const Column<ElasticStress>& col, WeakFormDerivative& dR) {
     const int k = col.member(u);
     if (k < 0) return false;
     const int i = p.replica();

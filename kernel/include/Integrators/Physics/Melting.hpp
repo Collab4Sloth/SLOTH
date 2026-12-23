@@ -28,7 +28,7 @@
 #include <cmath>
 #include <string>
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -42,8 +42,10 @@ MFEM_HOST_DEVICE void melting_residual(const Point<Integrand>& p, const double a
   R.psi = p.coef(Integrand::M) * (alpha * p.prime(Integrand::h));
 }
 
-/// Column of the variable of h only:
-///   dR = integral of (M alpha h''(phi) + dM/dphi alpha h'(phi)) du psi
+/**
+ * @brief Column of the variable of h only:
+ *   dR = integral of (M alpha h''(phi) + dM/dphi alpha h'(phi)) du psi
+ */
 template <class Integrand>
 MFEM_HOST_DEVICE bool melting_jacobian(const Point<Integrand>& p, const Column<Integrand>& col,
                                        const double alpha, WeakFormDerivative& dR) {

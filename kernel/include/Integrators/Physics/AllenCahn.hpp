@@ -30,7 +30,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "Physics/Vocabulary.hpp"
+#include "Integrators/Physics/Vocabulary.hpp"
 
 namespace physics {
 
@@ -49,9 +49,11 @@ struct AllenCahnForce {
     R.grad_psi = p.coef(M) * p.coef(lambda) * p.grad(phi);
   }
 
-  /// Derivative with respect to the phase of the column phi_j:
-  ///   dR = integral of M (W'' du psi + theta lambda grad(du) . grad(psi) [phi_j = phi])
-  ///        + dM/dphi_j du (W' psi + lambda grad(phi) . grad(psi))
+  /**
+   * @brief Derivative with respect to the phase of the column phi_j:
+   *   dR = integral of M (W'' du psi + theta lambda grad(du) . grad(psi) [phi_j = phi])
+   *        + dM/dphi_j du (W' psi + lambda grad(phi) . grad(psi))
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<AllenCahnForce>& p,
                                         const Column<AllenCahnForce>& col, WeakFormDerivative& dR) {
     if (col.is(phi)) {
@@ -87,9 +89,11 @@ struct AllenCahnVariationalForce {
     R.grad_psi = p.coef(M) * p.kappa(phi) * p.grad(phi);
   }
 
-  /// Derivative with respect to the phase of the column phi_j: M times the second derivatives of f
-  /// (none for an explicit f) and, for an isotropic f and phi_j = phi, theta M kappa grad(du) .
-  /// grad(psi); plus dM/dphi_j du times the residual factors
+  /**
+   * @brief Derivative with respect to the phase of the column phi_j: M times the second derivatives
+   * of f (none for an explicit f) and, for an isotropic f and phi_j = phi, theta M kappa grad(du) .
+   * grad(psi); plus dM/dphi_j du times the residual factors
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<AllenCahnVariationalForce>& p,
                                         const Column<AllenCahnVariationalForce>& col,
                                         WeakFormDerivative& dR) {
@@ -149,13 +153,17 @@ struct AllenCahnVariational {
   static constexpr const char* name = "AllenCahn";
   static constexpr bool supports_theta = true;
 
-  /// Variant of AllenCahn: FreeEnergy of block 0 variational
+  /**
+   * @brief Variant of AllenCahn: FreeEnergy of block 0 variational
+   */
   static bool applies(const std::vector<Coefficients>& coefficients) {
     const ::Coefficient* f = find_coefficient(coefficients, 0, GlossaryType::FreeEnergy);
     return f != nullptr && f->is_variational();
   }
 
-  /// The variational free energy contains the gradient terms: no Capillary coefficient
+  /**
+   * @brief The variational free energy contains the gradient terms: no Capillary coefficient
+   */
   static void check(const std::vector<Coefficients>& coefficients) {
     for (std::size_t b = 0; b < coefficients.size(); ++b) {
       MFEM_VERIFY(
@@ -188,8 +196,10 @@ struct SplitAllenCahnPhase {
     R.grad_psi = p.coef(lambda) * p.grad(phi);
   }
 
-  /// Column eta: dR = integral of deta psi;
-  /// column phi: dR = integral of W'' dphi psi + lambda grad(dphi) . grad(psi)
+  /**
+   * @brief Column eta: dR = integral of deta psi;
+   * column phi: dR = integral of W'' dphi psi + lambda grad(dphi) . grad(psi)
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<SplitAllenCahnPhase>& p,
                                         const Column<SplitAllenCahnPhase>& col,
                                         WeakFormDerivative& dR) {
@@ -216,7 +226,9 @@ struct SplitAllenCahnMobility {
     R.psi = -p.coef(M) * p.value(eta);
   }
 
-  /// Column eta: dR = - integral of M deta psi
+  /**
+   * @brief Column eta: dR = - integral of M deta psi
+   */
   MFEM_HOST_DEVICE static bool jacobian(const Point<SplitAllenCahnMobility>& p,
                                         const Column<SplitAllenCahnMobility>& col,
                                         WeakFormDerivative& dR) {
