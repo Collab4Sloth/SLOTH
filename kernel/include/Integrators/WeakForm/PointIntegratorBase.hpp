@@ -351,4 +351,5 @@ const ::Coefficient* find_coefficient(const std::vector<Coefficients>& coefficie
 
 }  // namespace weak_form
 
-#include "Integrators/WeakForm/PointIntegratorBase.tpp"
+#include "Integrators/WeakForm/PointIntegratorBaseElement.tpp"
+#include "Integrators/WeakForm/PointIntegratorBaseSetup.tpp"
