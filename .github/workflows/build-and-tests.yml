@@ -2,9 +2,9 @@ name: Build and Test SLOTH on Linux and MacOS
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "2.3.x" ]
   pull_request:
-    branches: [ "master" ]
+    branches: [ "master", "2.3.x" ]
 
 # A new push on the same branch / PR cancels the run still in progress
 concurrency:
