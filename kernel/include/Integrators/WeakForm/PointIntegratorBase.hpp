@@ -37,6 +37,7 @@
 #include "Integrators/WeakForm/Composition.hpp"
 #include "Integrators/WeakForm/Point.hpp"
 #include "Integrators/WeakForm/VelocityField.hpp"
+#include "Integrators/WeakForm/WeakForm.hpp"
 #include "Parameters/Parameters.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
@@ -60,6 +61,9 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
  protected:
   using Base = SlothNLFormIntegrator<VARS>;
 
+  //////////////////////////////////////////////////////////////////////////////
+  // Construction
+  //////////////////////////////////////////////////////////////////////////////
   /**
    * @param name Name of the physics (messages, theta)
    * @param nb_equations Number of Equations of its system
@@ -76,6 +80,9 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   /// Coefficients resolved from the composition at init()
   void get_coefficients() override {}
 
+  //////////////////////////////////////////////////////////////////////////////
+  // Types
+  //////////////////////////////////////////////////////////////////////////////
   /// Interpolated field: block and instant of its values. Interpolated once per point, even if
   /// several equations read it (see slot_of)
   struct Slot {
@@ -93,12 +100,16 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   /// Composition of one Equations<Integrand> resolved at init(), for all its replicas
   struct ResolvedEquations {
     Family rows;
+
+    // Fields
     int nb_fields = 0;
-    int nb_coefficients = 0;
     int nb_members = 0;              ///< members of all the fields (1 for a field not All)
     std::vector<int> field_offsets;  ///< first member of the field f: [f], nb_fields + 1 values
     std::vector<int> field_slots;    ///< slot of the member k of replica r: [r nb_members + k]
     std::vector<int> field_blocks;   ///< block of the member k of replica r: [r nb_members + k]
+
+    // Coefficients
+    int nb_coefficients = 0;
     /// SLOTH coefficient c of replica r: [r nb_coefficients + c] (address kept after init())
     std::vector<::Coefficient> coefficients;
     std::vector<int> var_blk;  ///< variable of the coefficient: [r nb_coefficients + c]
@@ -108,113 +119,200 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
     std::vector<bool> theta_time;                    ///< time of the theta-scheme: [c]
     std::vector<bool> previous_auxiliaries;  ///< auxiliary variables of the previous step: [c]
     std::vector<bool> previous_state;        ///< at the previous state (at_previous_state): [c]
+
     /// BDF2: coefficient at the previous state on each element, [r nc + c][element] (empty for
     /// the other coefficients and with implicit Euler)
     std::vector<std::vector<StateValues>> previous_state_values;
+
     std::vector<CoefficientAtPoints> at_points;  ///< values on the element: [r nc + c]
     std::vector<CoefficientView> views;          ///< views on at_points: [r nc + c]
     /// Variational coefficients (or_variational) on the element: [r nc + c]
     std::vector<VariationalAtPoints> variational;
+
     // Lumped mass term (Equations::lumped): factors m_a of replica r on the element, [r]
     bool lumped = false;
     mutable std::vector<mfem::Vector> lumped_mass;
+
     std::vector<PointData> point_data;  ///< data of the points of replica r: [r]
+
     // Variational free energy of the equations (Equations::energy), evaluated once per element
     std::optional<::Coefficient> energy;
     Family energy_variables;
     bool energy_isotropic = false;  ///< isotropic and not explicit: kappa, dg, d2g
     VariationalAtPoints energy_at_points;
     EnergyView energy_view;
+
     // Advection velocity of the equations (Equations::velocity): one VelocityField per replica,
     // inactive if the replica is not advected (address of its coefficients kept after init())
     std::vector<VelocityField> velocity;
     std::vector<std::vector<double>> velocity_values;  ///< replica r: [r][q dim + d]
+
     /// Index of each member of the Aux of the integrand (Equations::aux): [aux_offsets[a] + m]
     std::vector<int> aux_indices;
     std::vector<int> aux_offsets;  ///< first member of the Aux a: [a], nb_aux + 1 values
   };
 
-  /// BDF2: work data of previous_state_at_points
-  std::vector<mfem::Vector> state_dofs_;  ///< element dofs of a state of each block
-  mfem::Array<const mfem::Vector*> state_ptr_;
-  mfem::Array<int> state_vdofs_;
-  CoefficientAtPoints state_at_points_;
-  void state_dofs(const std::vector<mfem::ParGridFunction>& state, const int elem);
-  void previous_state_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
-                                mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir);
+  //////////////////////////////////////////////////////////////////////////////
+  // Integrator
+  //////////////////////////////////////////////////////////////////////////////
+  const bool on_boundary_;  ///< boundary integrator (Physics::on_boundary)
+  /// Gradients of the fields and of the test functions (Physics::uses_gradients); otherwise only
+  /// R.psi and dR.psi.du are used
+  const bool point_gradients_;
+  int boundary_block_ = -1;    ///< block of a boundary integrator
+  std::optional<int> bdr_id_;  ///< boundary of a boundary integrator: its coefficients
+
+  //////////////////////////////////////////////////////////////////////////////
+  // Equations of the system: resolved once, at init()
+  //////////////////////////////////////////////////////////////////////////////
+  std::vector<ResolvedEquations> resolved_;  ///< one per Equations of the system
+
+  void resolve(const Declarations& equations, ResolvedEquations& resolved);
+  void init_coefficients();
+
+  //////////////////////////////////////////////////////////////////////////////
+  // Assembly of an element, called by PointIntegrator
+  //////////////////////////////////////////////////////////////////////////////
+  // Data of the element
+  const mfem::IntegrationRule& shared_integration_rule(
+      const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr) const;
+
+  void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
+                       mfem::ElementTransformation& Tr,
+                       const mfem::Array<const mfem::Vector*>& elfun,
+                       const mfem::IntegrationRule& ir, const bool jacobian);
+
+  // Shape functions and fields at the current point
+  void prepare_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el, const int dim);
+
+  void calc_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
+                         mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
+
+  const mfem::Vector& block_shape(const int b) const;
+  const mfem::DenseMatrix& block_dshape(const int b) const;
+
+  void interpolate_fields(const int dim);
+
+  // Contributions to the element vectors and matrices
+  void add_point_jacobian(const WeakFormDerivative& dR, const double w, const mfem::Vector& shape,
+                          const mfem::DenseMatrix& dshape, const mfem::Vector& shape_col,
+                          const mfem::DenseMatrix& dshape_col, mfem::DenseMatrix& elmat);
+
+  void start_lumped_masses(const mfem::Array<const mfem::FiniteElement*>& el);
+  void add_lumped_residual(const mfem::Array<mfem::Vector*>& elvect) const;
+
+  void complete_element_matrices(const mfem::Array<const mfem::FiniteElement*>& el,
+                                 const mfem::Array2D<mfem::DenseMatrix*>& elmats) const;
+
+ private:
+  //////////////////////////////////////////////////////////////////////////////
+  // Steps of resolve() and init_coefficients()
+  //////////////////////////////////////////////////////////////////////////////
+  /// Types of the coefficients required in the data of each block (not optional)
+  std::list<GlossaryType> expected_types_;
+
+  void expect_type(const GlossaryType type);
+  int slot_of(const int block, const Instant instant);
+  typename Base::ValuesAt coefficient_values_at(const CoefficientValues values) const;
+  void resolve_velocity(const VelocityDecl& decl, ResolvedEquations& resolved);
 
   /// Block (row, column) of the Jacobian which may receive a contribution, whatever the values:
   /// [row nb + column] (see structural_coupling)
   std::vector<char> coupled_;
   void structural_coupling();
 
-  int boundary_block_ = -1;    ///< block of a boundary integrator
-  std::optional<int> bdr_id_;  ///< boundary of a boundary integrator: its coefficients
-  const bool on_boundary_;     ///< boundary integrator (Physics::on_boundary)
-  std::vector<ResolvedEquations> resolved_;  ///< one per Equations of the system
-
-  std::vector<Slot> slots_;                    ///< fields interpolated at the points
-  std::vector<mfem::Vector> slot_dofs_;        ///< element dofs of the mixed or old slots
-  std::vector<const mfem::Vector*> slot_ptr_;  ///< element dofs of each slot
-  mfem::Vector uold_dofs_;                     ///< work vector: element dofs of u_old
-  mfem::Vector values_;                        ///< values of the slots at the point
-  mfem::Vector gradients_;                     ///< physical gradients of the slots at the point
+  //////////////////////////////////////////////////////////////////////////////
+  // Coefficients on the element
+  //////////////////////////////////////////////////////////////////////////////
   /// A coefficient is evaluated with the values of the fields at the points of the element
   bool needs_element_values_ = false;
   bool jacobian_needs_element_values_ = false;  ///< same, for the assembly of the Jacobian
-  std::vector<double> saved_times_;  ///< times of the coefficients shifted by set_theta_time
-  int velocity_dim_ = 0;             ///< number of components of the velocities
-  CoefficientAtPoints velocity_coefficient_;  ///< work: velocity component or prefactor
-  mfem::Vector grad_aux_;                     ///< work: gradient of the auxiliary variable
-  std::vector<double> normals_;               ///< unit normals of a boundary element: [q dim + d]
-  mfem::Array<int> bdr_vdofs_;                ///< work: dofs of u_old on a boundary element
-  bool needs_aux_ = false;  ///< an equation reads auxiliary variables (Equations::aux)
-  /// An equation with a Jacobian (has_jacobian) reads auxiliary variables
-  bool jacobian_needs_aux_ = false;
-  mfem::Vector aux_values_;      ///< auxiliary variables at the points: [q naux + k]
-  mfem::Vector aux_old_values_;  ///< at the beginning of the step: [q naux + k]
-  mfem::Vector aux_gradients_;   ///< gradients (uses_gradients): [(q naux + k) dim + d]
-  /// Types of the coefficients required in the data of each block (not optional)
-  std::list<GlossaryType> expected_types_;
 
-  void resolve(const Declarations& equations, ResolvedEquations& resolved);
-  void init_coefficients();
-  int slot_of(const int block, const Instant instant);
-  void expect_type(const GlossaryType type);
-  typename Base::ValuesAt coefficient_values_at(const CoefficientValues values) const;
   /// Auxiliary variables given to the coefficient c of the equations (with_previous_auxiliaries)
   const std::vector<mfem::ParGridFunction>& coefficient_aux(const ResolvedEquations& resolved,
                                                             const std::size_t c) const {
     return resolved.previous_auxiliaries[c] ? this->aux_old_gf_ : this->aux_gf_;
   }
-  void resolve_velocity(const VelocityDecl& decl, ResolvedEquations& resolved);
-  template <class F>
-  void for_each_velocity_coefficient(VelocityField& velocity, F&& f);
-  void velocity_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
-                          mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-                          const mfem::Array<const mfem::Vector*>& elfun);
 
-  const mfem::IntegrationRule& shared_integration_rule(
-      const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr) const;
-  void prepare_element(const mfem::Array<const mfem::FiniteElement*>& el,
-                       mfem::ElementTransformation& Tr,
-                       const mfem::Array<const mfem::Vector*>& elfun,
-                       const mfem::IntegrationRule& ir, const bool jacobian);
-  void start_lumped_masses(const mfem::Array<const mfem::FiniteElement*>& el);
-  void add_lumped_residual(const mfem::Array<mfem::Vector*>& elvect) const;
-  void complete_element_matrices(const mfem::Array<const mfem::FiniteElement*>& el,
-                                 const mfem::Array2D<mfem::DenseMatrix*>& elmats) const;
   void variational_coefficient_view(ResolvedEquations& resolved, const std::size_t i,
                                     const mfem::Array<const mfem::FiniteElement*>& el,
                                     mfem::ElementTransformation& Tr,
                                     const mfem::IntegrationRule& ir,
                                     const mfem::Array<const mfem::Vector*>& elfun,
                                     const unsigned int outputs);
-  const mfem::Vector& slot_dofs(const int s, mfem::ElementTransformation& Tr,
-                                const mfem::Array<const mfem::Vector*>& elfun);
-  void interpolate_fields(const int dim);
+
+  // Time of the theta-scheme
+  std::vector<double> saved_times_;  ///< times of the coefficients shifted by set_theta_time
   void set_theta_time();
   void restore_time();
+
+  // BDF2: previous state
+  std::vector<mfem::Vector> state_dofs_;  ///< element dofs of a state of each block
+  mfem::Array<const mfem::Vector*> state_ptr_;
+  mfem::Array<int> state_vdofs_;
+  CoefficientAtPoints state_at_points_;
+
+  void state_dofs(const std::vector<mfem::ParGridFunction>& state, const int elem);
+
+  void previous_state_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
+                                mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir);
+
+  //////////////////////////////////////////////////////////////////////////////
+  // Fields: one slot per block and instant
+  //////////////////////////////////////////////////////////////////////////////
+  std::vector<Slot> slots_;                    ///< fields interpolated at the points
+  std::vector<mfem::Vector> slot_dofs_;        ///< element dofs of the mixed or old slots
+  std::vector<const mfem::Vector*> slot_ptr_;  ///< element dofs of each slot
+
+  mfem::Vector values_;     ///< values of the slots at the point
+  mfem::Vector gradients_;  ///< physical gradients of the slots at the point
+
+  mfem::Vector uold_dofs_;      ///< work vector: element dofs of u_old
+  mfem::Array<int> bdr_vdofs_;  ///< work: dofs of u_old on a boundary element
+
+  const mfem::Vector& slot_dofs(const int s, mfem::ElementTransformation& Tr,
+                                const mfem::Array<const mfem::Vector*>& elfun);
+
+  //////////////////////////////////////////////////////////////////////////////
+  // Auxiliary variables
+  //////////////////////////////////////////////////////////////////////////////
+  bool needs_aux_ = false;  ///< an equation reads auxiliary variables (Equations::aux)
+  /// An equation with a Jacobian (has_jacobian) reads auxiliary variables
+  bool jacobian_needs_aux_ = false;
+
+  mfem::Vector aux_values_;      ///< auxiliary variables at the points: [q naux + k]
+  mfem::Vector aux_old_values_;  ///< at the beginning of the step: [q naux + k]
+  mfem::Vector aux_gradients_;   ///< gradients (uses_gradients): [(q naux + k) dim + d]
+
+  //////////////////////////////////////////////////////////////////////////////
+  // Advection velocity
+  //////////////////////////////////////////////////////////////////////////////
+  int velocity_dim_ = 0;                      ///< number of components of the velocities
+  CoefficientAtPoints velocity_coefficient_;  ///< work: velocity component or prefactor
+  mfem::Vector grad_aux_;                     ///< work: gradient of the auxiliary variable
+  std::vector<double> normals_;               ///< unit normals of a boundary element: [q dim + d]
+
+  template <class F>
+  void for_each_velocity_coefficient(VelocityField& velocity, F&& f);
+
+  void velocity_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
+                          mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+                          const mfem::Array<const mfem::Vector*>& elfun);
+
+  //////////////////////////////////////////////////////////////////////////////
+  // Shape functions of the blocks and contribution of a point
+  //////////////////////////////////////////////////////////////////////////////
+  // Shape functions of each distinct finite element of the blocks: block of reference pt_group_[b],
+  // group 0 in pt_shape_ and pt_dshape_
+  std::vector<int> pt_group_;
+  mfem::Vector pt_shape_;
+  mfem::DenseMatrix pt_dshape_;
+  std::vector<mfem::Vector> pt_shapes_;
+  std::vector<mfem::DenseMatrix> pt_dshapes_;
+
+  // Work data of add_point_jacobian()
+  mfem::Vector pt_row_;       ///< ds[psi_j] for each column dof j
+  mfem::DenseMatrix pt_col_;  ///< df[psi_j] for each column dof j (nd_col x dim)
 };
 
 const ::Coefficient* find_coefficient(const std::vector<Coefficients>& coefficients,

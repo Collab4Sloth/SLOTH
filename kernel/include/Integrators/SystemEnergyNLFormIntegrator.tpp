@@ -31,7 +31,6 @@
 #include <string>
 #include <vector>
 
-#include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Coefficients/FieldsAtPoints.hpp"
 #include "Integrators/SystemEnergyNLFormIntegrator.hpp"
 
@@ -280,11 +279,7 @@ std::vector<double> SystemEnergyNLFormIntegrator<VARS>::coefficient_integrals(
     for (int q = 0; q < ir.GetNPoints(); ++q) {
       const mfem::IntegrationPoint& ip = ir.IntPoint(q);
       Tr.SetIntPoint(&ip);
-      double weight = ip.weight * Tr.Weight();
-      if (this->isAxisymmetric()) {
-        weight *= AxiCylindricalCoefficient().Eval(Tr, ip);
-      }
-      integrals[c] += this->ci_values_.value(q) * weight;
+      integrals[c] += this->ci_values_.value(q) * this->point_weight(Tr, ip);
     }
   }
   return integrals;

@@ -43,7 +43,6 @@
 #include "Coefficients/CoefficientAtPoints.hpp"
 #include "Coefficients/Coefficients.hpp"
 #include "Coefficients/VariationalAtPoints.hpp"
-#include "Integrators/WeakForm/WeakForm.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Options/ProblemsOptions.hpp"
 #include "Parameters/Parameters.hpp"
@@ -193,31 +192,6 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
 
   virtual void get_coefficients() = 0;
 
-  /// Gradients at the points (physical gradients of the shape functions, interpolated gradients,
-  /// terms in grad(psi)); false for terms of values only (boundary integrators): only R.psi and
-  /// dR.psi.du are then used
-  bool point_gradients_ = true;
-
-  //////////////////////////////////////////////////////////////////////////////
-  // Shape functions of the blocks and contribution of an integration point
-  // (see WeakForm.hpp: WeakForm, WeakFormDerivative, and weak_form::PointIntegrator)
-  //////////////////////////////////////////////////////////////////////////////
-  // Shape functions: the blocks with the same finite element share them
-  void prepare_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el, const int dim);
-
-  void calc_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
-                         mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
-
-  const mfem::Vector& block_shape(const int b) const;
-  const mfem::DenseMatrix& block_dshape(const int b) const;
-
-  // Weight of the point, and its contribution to an element matrix
-  double point_weight(mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
-
-  void add_point_jacobian(const WeakFormDerivative& dR, const double w, const mfem::Vector& shape,
-                          const mfem::DenseMatrix& dshape, const mfem::Vector& shape_col,
-                          const mfem::DenseMatrix& dshape_col, mfem::DenseMatrix& elmat);
-
   //////////////////////////////////////////////////////////////////////////////
   // Values {u, u_old} and auxiliary variables at the integration points of an element
   //////////////////////////////////////////////////////////////////////////////
@@ -351,6 +325,7 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   bool x_ip_valid_ = false;  ///< True if x_ip_ matches the current integration point
 
   void set_int_point(mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
+  double point_weight(mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
   std::span<const double> get_physical_point();
 
   // Evaluation of a coefficient and of its derivatives at the current integration point.
@@ -516,21 +491,6 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
                                const mfem::BlockVector& x, const bool coordinates);
 
   void eval_on_mesh(MeshCoefficient& m, const unsigned int outputs, const MeshValues& values);
-
-  //////////////////////////////////////////////////////////////////////////////
-  // Shape functions of the blocks and contribution of an integration point
-  //////////////////////////////////////////////////////////////////////////////
-  // Shape functions of each distinct finite element of the blocks (see prepare_block_shapes:
-  // block of reference pt_group_[b]; group 0 in pt_shape_, pt_dshape_)
-  mfem::Vector pt_shape_;
-  mfem::DenseMatrix pt_dshape_;
-  std::vector<int> pt_group_;
-  std::vector<mfem::Vector> pt_shapes_;
-  std::vector<mfem::DenseMatrix> pt_dshapes_;
-
-  // Work data of add_point_jacobian()
-  mfem::Vector pt_row_;       ///< ds[psi_j] for each column dof j
-  mfem::DenseMatrix pt_col_;  ///< df[psi_j] for each column dof j (nd_col x dim)
 
   //////////////////////////////////////////////////////////////////////////////
   // Coefficient at the current integration point
