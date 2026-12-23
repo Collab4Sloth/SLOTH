@@ -230,6 +230,28 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   void structural_coupling();
 
   //////////////////////////////////////////////////////////////////////////////
+  // Steps of prepare_element()
+  //////////////////////////////////////////////////////////////////////////////
+  void prepare_coefficients(const mfem::Array<const mfem::FiniteElement*>& el,
+                            mfem::ElementTransformation& Tr,
+                            const mfem::Array<const mfem::Vector*>& elfun,
+                            const mfem::IntegrationRule& ir, const bool jacobian);
+
+  void prepare_auxiliaries(const mfem::Array<const mfem::FiniteElement*>& el,
+                           mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+                           const bool jacobian);
+
+  void prepare_energies(const mfem::Array<const mfem::FiniteElement*>& el,
+                        mfem::ElementTransformation& Tr,
+                        const mfem::Array<const mfem::Vector*>& elfun,
+                        const mfem::IntegrationRule& ir, const bool jacobian);
+
+  void prepare_fields(mfem::ElementTransformation& Tr,
+                      const mfem::Array<const mfem::Vector*>& elfun);
+
+  void prepare_point_data(const int dim, const bool jacobian);
+
+  //////////////////////////////////////////////////////////////////////////////
   // Coefficients on the element
   //////////////////////////////////////////////////////////////////////////////
   /// A coefficient is evaluated with the values of the fields at the points of the element
@@ -262,8 +284,8 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
 
   void state_dofs(const std::vector<mfem::ParGridFunction>& state, const int elem);
 
-  void previous_state_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
-                                mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir);
+  void prepare_previous_state(const mfem::Array<const mfem::FiniteElement*>& el,
+                              mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir);
 
   //////////////////////////////////////////////////////////////////////////////
   // Fields: one slot per block and instant
@@ -303,9 +325,9 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   template <class F>
   void for_each_velocity_coefficient(VelocityField& velocity, F&& f);
 
-  void velocity_at_points(const mfem::Array<const mfem::FiniteElement*>& el,
-                          mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
-                          const mfem::Array<const mfem::Vector*>& elfun);
+  void prepare_velocity(const mfem::Array<const mfem::FiniteElement*>& el,
+                        mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+                        const mfem::Array<const mfem::Vector*>& elfun);
 
   //////////////////////////////////////////////////////////////////////////////
   // Shape functions of the blocks and contribution of a point

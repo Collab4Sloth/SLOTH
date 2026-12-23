@@ -580,7 +580,7 @@ void PointIntegratorBase<VARS>::init_coefficients() {
   for (EquationsData& data : this->equations_data_) {
     const auto nc = static_cast<std::size_t>(data.nb_coefficients);
     for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
-      // BDF2: the previous state is computed with the history (previous_state_at_points)
+      // BDF2: the previous state is computed with the history (prepare_previous_state)
       if (bdf2 && data.previous_state[i % nc]) continue;
       this->prepare_on_mesh(data.coefficients[i], data.var_blk[i], data.residual_outputs[i % nc],
                             data.jacobian_outputs[i % nc], this->coefficient_aux(data, i % nc),
@@ -619,8 +619,7 @@ const mfem::IntegrationRule& PointIntegratorBase<VARS>::shared_integration_rule(
 }
 
 /**
- * @brief Data of the element read by the integrands: coefficients, velocity, auxiliary variables
- * and energies at the points, element dofs of the fields.
+ * @brief Data of the element read by the integrands through Point.
  *
  * @tparam VARS Variables of the problem
  * @param el Finite element of each block
@@ -638,7 +637,7 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
   // BDF2: coefficients at the previous state, before prepare_element_values (their evaluation
   // with the dofs of u^n and u^{n-1} invalidates its tables)
   if (!jacobian && this->multistep_history_.has_value()) {
-    this->previous_state_at_points(el, Tr, ir);
+    this->prepare_previous_state(el, Tr, ir);
   }
   // {u, u_old} and auxiliary variables at the points: not needed if the coefficients are constant,
   // from a file or prepared on the mesh
@@ -647,6 +646,31 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
   if (needs_element_values && !this->values_prepared_on_mesh(Tr.ElementNo, ir)) {
     this->prepare_element_values(el, Tr, elfun, this->aux_gf_, ir);
   }
+
+  this->prepare_coefficients(el, Tr, elfun, ir, jacobian);
+  this->prepare_velocity(el, Tr, ir, elfun);
+  this->prepare_auxiliaries(el, Tr, ir, jacobian);
+  this->prepare_energies(el, Tr, elfun, ir, jacobian);
+  this->prepare_fields(Tr, elfun);
+  this->prepare_point_data(Tr.GetSpaceDim(), jacobian);
+}
+
+/**
+ * @brief Coefficients of the equations at the points, for the outputs read by the residual or by
+ * the Jacobian.
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param elfun Element dofs of each block
+ * @param ir Integration rule of the element
+ * @param jacobian True for the Jacobian, false for the residual
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::prepare_coefficients(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::Array<const mfem::Vector*>& elfun, const mfem::IntegrationRule& ir,
+    const bool jacobian) {
   this->set_theta_time();
   for (EquationsData& data : this->equations_data_) {
     const auto nc = static_cast<std::size_t>(data.nb_coefficients);
@@ -661,37 +685,65 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
         continue;
       }
       if (!data.previous_state_values.empty() && data.previous_state[i % nc]) {
-        // BDF2: previous state of the element (previous_state_at_points)
+        // BDF2: previous state of the element (prepare_previous_state)
         const StateValues& state =
             data.previous_state_values[i][static_cast<std::size_t>(Tr.ElementNo)];
         out.nb = state.nb;
         out.is_explicit = true;
         out.F = state.F;
         out.dF = state.dF;
-        data.views[i] = CoefficientView{out.F.data(), out.dF.data(),   out.d2F.data(),
-                                        out.nb,       data.var_blk[i], out.is_explicit};
-        continue;
+      } else {
+        this->eval_coefficient_at_points(data.coefficients[i], data.var_blk[i], outputs, *el[row],
+                                         Tr, ir, elfun, this->coefficient_aux(data, i % nc), out,
+                                         data.values_at[i % nc]);
       }
-      this->eval_coefficient_at_points(data.coefficients[i], data.var_blk[i], outputs, *el[row], Tr,
-                                       ir, elfun, this->coefficient_aux(data, i % nc), out,
-                                       data.values_at[i % nc]);
       data.views[i] = CoefficientView{out.F.data(), out.dF.data(),   out.d2F.data(),
                                       out.nb,       data.var_blk[i], out.is_explicit};
     }
   }
   this->restore_time();
-  this->velocity_at_points(el, Tr, ir, elfun);
-  // Auxiliary variables at the points, current and at the beginning of the step
+}
+
+/**
+ * @brief Auxiliary variables at the points: current values, with their gradients if the physics
+ * uses gradients, and values at the beginning of the step.
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param ir Integration rule of the element
+ * @param jacobian True for the Jacobian, false for the residual
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::prepare_auxiliaries(
+    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
+    const mfem::IntegrationRule& ir, const bool jacobian) {
   const bool needs_aux = jacobian ? this->jacobian_needs_aux_ : this->needs_aux_;
-  if (needs_aux) {
-    // Gradients of the current values if the physics uses gradients
-    mfem::Vector* aux_gradients = this->point_gradients_ ? &this->aux_gradients_ : nullptr;
-    this->auxiliary_fields_at_points(*el[0], Tr, ir, this->aux_gf_, this->aux_values_,
-                                     aux_gradients);
-    this->auxiliary_fields_at_points(*el[0], Tr, ir, this->aux_old_gf_, this->aux_old_values_,
-                                     nullptr);
-  }
-  // Variational free energies (all the blocks on the same finite element)
+  if (!needs_aux) return;
+
+  // Gradients of the current values if the physics uses gradients
+  mfem::Vector* aux_gradients = this->point_gradients_ ? &this->aux_gradients_ : nullptr;
+  this->auxiliary_fields_at_points(*el[0], Tr, ir, this->aux_gf_, this->aux_values_, aux_gradients);
+  this->auxiliary_fields_at_points(*el[0], Tr, ir, this->aux_old_gf_, this->aux_old_values_,
+                                   nullptr);
+}
+
+/**
+ * @brief Variational free energies of the equations at the points.
+ *
+ * @tparam VARS Variables of the problem
+ * @param el Finite element of each block
+ * @param Tr Transformation of the element
+ * @param elfun Element dofs of each block
+ * @param ir Integration rule of the element
+ * @param jacobian True for the Jacobian, false for the residual
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::prepare_energies(const mfem::Array<const mfem::FiniteElement*>& el,
+                                                 mfem::ElementTransformation& Tr,
+                                                 const mfem::Array<const mfem::Vector*>& elfun,
+                                                 const mfem::IntegrationRule& ir,
+                                                 const bool jacobian) {
   for (EquationsData& data : this->equations_data_) {
     if (!data.energy.has_value()) continue;
     MFEM_VERIFY(this->same_finite_elements(el),
@@ -713,16 +765,38 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
     e.isotropic = v.isotropic;
     e.with_second_derivatives = v.with_second_derivatives;
   }
+}
+
+/**
+ * @brief Element dofs of the fields and storage of their values at the current point.
+ *
+ * @tparam VARS Variables of the problem
+ * @param Tr Transformation of the element
+ * @param elfun Element dofs of each block
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::prepare_fields(mfem::ElementTransformation& Tr,
+                                               const mfem::Array<const mfem::Vector*>& elfun) {
   for (std::size_t s = 0; s < this->slots_.size(); ++s) {
     this->slot_ptr_[s] = &this->slot_dofs(static_cast<int>(s), Tr, elfun);
   }
 
-  // Data of the points, the same for all the points of the element (values and gradients of the
-  // slots sized here: their addresses do not change during the loop over the points)
-  const int dim = Tr.GetSpaceDim();
+  // Sized here: the addresses do not change during the loop over the points
   const int ns = static_cast<int>(this->slots_.size());
   this->values_.SetSize(ns);
-  this->gradients_.SetSize(ns * dim);
+  this->gradients_.SetSize(ns * Tr.GetSpaceDim());
+}
+
+/**
+ * @brief Data given to Point for each replica: addresses of the values prepared for the element.
+ *
+ * @tparam VARS Variables of the problem
+ * @param dim Dimension of the space
+ * @param jacobian True for the Jacobian, false for the residual
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::prepare_point_data(const int dim, const bool jacobian) {
+  const bool needs_aux = jacobian ? this->jacobian_needs_aux_ : this->needs_aux_;
   const double dt = this->get_physical_time_step();
   for (EquationsData& data : this->equations_data_) {
     for (int r = 0; r < data.rows.size(); ++r) {
@@ -796,7 +870,7 @@ void PointIntegratorBase<VARS>::state_dofs(const std::vector<mfem::ParGridFuncti
  * @param ir Integration rule of the element
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::previous_state_at_points(
+void PointIntegratorBase<VARS>::prepare_previous_state(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::IntegrationRule& ir) {
   const auto& history = *this->multistep_history_;
@@ -984,9 +1058,10 @@ void PointIntegratorBase<VARS>::restore_time() {
  * @param elfun Element dofs of each block
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::velocity_at_points(
-    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
-    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun) {
+void PointIntegratorBase<VARS>::prepare_velocity(const mfem::Array<const mfem::FiniteElement*>& el,
+                                                 mfem::ElementTransformation& Tr,
+                                                 const mfem::IntegrationRule& ir,
+                                                 const mfem::Array<const mfem::Vector*>& elfun) {
   const int nip = ir.GetNPoints();
   const int dim = this->velocity_dim_;
   bool has_velocity = false;
