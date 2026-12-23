@@ -346,8 +346,8 @@ inline VelocityDecl Velocity() { return VelocityDecl{}; }
 /**
  * @brief Auxiliary variable of an integrand (enum Aux of the integrand), designated by its entry
  * of the glossary: values at the points, current and at the beginning of the step (Point::aux,
- * Point::aux_old). Its index among the auxiliary variables of the integrator is resolved once,
- * at init(), by resolve_aux.
+ * Point::aux_old). Its index among the auxiliary variables of the integrator is found once,
+ * at init(), by find_aux.
  */
 class AuxDecl {
  public:
@@ -359,7 +359,7 @@ class AuxDecl {
     return a;
   }
   /// Family of auxiliary variables: one member per qualifier (Point::aux(a, k)), sorted by
-  /// qualifier in upper case (see resolve_aux_family)
+  /// qualifier in upper case (see find_aux_family)
   AuxDecl each() const {
     AuxDecl a = *this;
     a.each_ = true;
@@ -399,15 +399,15 @@ inline AuxDecl AuxWithSymbol(const std::string& symbol) {
  */
 std::string aux_symbol(const AuxDecl& decl, const std::string& integrator_name);
 
-int resolve_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
-                const std::string& integrator_name);
+int find_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
+             const std::string& integrator_name);
 
 /**
  * @brief Family of auxiliary variables (AuxDecl::each): the variables of the symbol of decl with
  * at least two additional information, the qualifier being the one before the symbol. Pairs
  * (qualifier in upper case, index) sorted by qualifier; error if there is none.
  */
-std::vector<std::pair<std::string, int>> resolve_aux_family(
+std::vector<std::pair<std::string, int>> find_aux_family(
     const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
     const std::string& integrator_name);
 

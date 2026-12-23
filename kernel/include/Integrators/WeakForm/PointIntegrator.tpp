@@ -128,7 +128,7 @@ std::vector<std::pair<int, int>> PointIntegrator<VARS, Physics>::time_derivative
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Builds the system of the physics, resolves its equations and declares the coefficients
+ * @brief Builds the system of the physics, sets up its equations and declares the coefficients
  * evaluated at all the integration points of the local mesh.
  *
  * @tparam VARS Variables of the problem
@@ -144,14 +144,14 @@ void PointIntegrator<VARS, Physics>::init() {
   if constexpr (requires { Physics::check(this->coefficients_); }) {
     Physics::check(this->coefficients_);
   }
-  this->for_each_equations([this](const auto& equations, ResolvedEquations& resolved) {
-    this->resolve(declarations(equations), resolved);
+  this->for_each_equations([this](const auto& equations, EquationsData& data) {
+    this->setup_equations(declarations(equations), data);
   });
   this->init_coefficients();
 }
 
 /**
- * @brief Calls f(equations, resolved) for each Equations of the system.
+ * @brief Calls f(equations, data) for each Equations of the system.
  *
  * @tparam VARS Variables of the problem
  * @tparam Physics Physics of the integrator
@@ -165,7 +165,7 @@ void PointIntegrator<VARS, Physics>::for_each_equations(F&& f) {
 }
 
 /**
- * @brief Calls f(equations, resolved) for the Equations I of the system.
+ * @brief Calls f(equations, data) for the Equations I of the system.
  *
  * @tparam VARS Variables of the problem
  * @tparam Physics Physics of the integrator
@@ -176,7 +176,7 @@ void PointIntegrator<VARS, Physics>::for_each_equations(F&& f) {
 template <class VARS, PhysicsSystem Physics>
 template <class F, std::size_t... I>
 void PointIntegrator<VARS, Physics>::for_each_equations(F&& f, std::index_sequence<I...>) {
-  (f(std::get<I>(this->system_->equations), this->resolved_[I]), ...);
+  (f(std::get<I>(this->system_->equations), this->equations_data_[I]), ...);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -214,13 +214,13 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
     this->calc_block_shapes(el, Tr, ip);
     this->interpolate_fields(dim);
     const double w = this->point_weight(Tr, ip);
-    this->for_each_equations([&](const auto& equations, const ResolvedEquations& resolved) {
+    this->for_each_equations([&](const auto& equations, const EquationsData& data) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
-      for (int r = 0; r < resolved.rows.size(); ++r) {
-        const int row = resolved.rows.block(r);
-        const Point<Integrand> p(resolved.point_data[static_cast<std::size_t>(r)], q);
-        if (resolved.lumped) {
-          this->add_lumped_mass(p, resolved, r, w);
+      for (int r = 0; r < data.rows.size(); ++r) {
+        const int row = data.rows.block(r);
+        const Point<Integrand> p(data.point_data[static_cast<std::size_t>(r)], q);
+        if (data.lumped) {
+          this->add_lumped_mass(p, data, r, w);
           continue;
         }
         WeakForm R;
@@ -271,21 +271,21 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
     this->calc_block_shapes(el, Tr, ip);
     this->interpolate_fields(dim);
     const double w = this->point_weight(Tr, ip);
-    this->for_each_equations([&](const auto& equations, const ResolvedEquations& resolved) {
+    this->for_each_equations([&](const auto& equations, const EquationsData& data) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
       if constexpr (has_jacobian<Integrand>()) {
-        for (int r = 0; r < resolved.rows.size(); ++r) {
-          const int row = resolved.rows.block(r);
-          const Point<Integrand> p(resolved.point_data[static_cast<std::size_t>(r)], q);
-          if (resolved.lumped) {
-            this->add_lumped_mass(p, resolved, r, w);
+        for (int r = 0; r < data.rows.size(); ++r) {
+          const int row = data.rows.block(r);
+          const Point<Integrand> p(data.point_data[static_cast<std::size_t>(r)], q);
+          if (data.lumped) {
+            this->add_lumped_mass(p, data, r, w);
             continue;
           }
-          const int* field_blocks = resolved.field_blocks.data() + r * resolved.nb_members;
-          const int* field_offsets = resolved.field_offsets.data();
+          const int* field_blocks = data.field_blocks.data() + r * data.nb_members;
+          const int* field_offsets = data.field_offsets.data();
           for (int j = 0; j < nb; ++j) {
             WeakFormDerivative dR;
-            const Column<Integrand> col(j, field_blocks, field_offsets, resolved.nb_fields);
+            const Column<Integrand> col(j, field_blocks, field_offsets, data.nb_fields);
             if (!Integrand::jacobian(p, col, dR)) continue;
             mfem::DenseMatrix& elmat = *elmats(row, j);
             if (elmat.Height() == 0) {
@@ -310,23 +310,23 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
  * @tparam Physics Physics of the integrator
  * @tparam Integrand Integrand of the equations
  * @param p Point
- * @param resolved Resolved equations
+ * @param data Data of the equations
  * @param r Replica
  * @param w Weight of the point
  */
 template <class VARS, PhysicsSystem Physics>
 template <class Integrand>
 void PointIntegrator<VARS, Physics>::add_lumped_mass(const Point<Integrand>& p,
-                                                     const ResolvedEquations& resolved, const int r,
+                                                     const EquationsData& data, const int r,
                                                      const double w) {
   if constexpr (has_jacobian<Integrand>()) {
-    const int* field_blocks = resolved.field_blocks.data() + r * resolved.nb_members;
-    const Column<Integrand> col(field_blocks[0], field_blocks, resolved.field_offsets.data(),
-                                resolved.nb_fields);
+    const int* field_blocks = data.field_blocks.data() + r * data.nb_members;
+    const Column<Integrand> col(field_blocks[0], field_blocks, data.field_offsets.data(),
+                                data.nb_fields);
     WeakFormDerivative dR;
     if (!Integrand::jacobian(p, col, dR)) return;
-    resolved.lumped_mass[static_cast<std::size_t>(r)].Add(
-        w * dR.psi.du, this->block_shape(resolved.rows.block(r)));
+    data.lumped_mass[static_cast<std::size_t>(r)].Add(w * dR.psi.du,
+                                                      this->block_shape(data.rows.block(r)));
   }
 }
 

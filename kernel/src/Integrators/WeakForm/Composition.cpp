@@ -51,7 +51,7 @@ std::string aux_symbol(const AuxDecl& decl, const std::string& integrator_name) 
       return "MU";
     default:
       MFEM_ABORT("Error in " + integrator_name +
-                 ": no symbol known for this auxiliary variable (see weak_form::resolve_aux).");
+                 ": no symbol known for this auxiliary variable (see weak_form::find_aux).");
   }
   return "";
 }
@@ -64,8 +64,8 @@ std::string aux_symbol(const AuxDecl& decl, const std::string& integrator_name) 
  * @param integrator_name Name of the integrator (messages)
  * @return Index among the auxiliary variables of the integrator
  */
-int resolve_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
-                const std::string& integrator_name) {
+int find_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
+             const std::string& integrator_name) {
   const std::string symbol = aux_symbol(decl, integrator_name);
   const std::optional<std::string>& qualifier = decl.qualifier();
   for (std::size_t i = 0; i < aux_infos.size(); ++i) {
@@ -90,7 +90,7 @@ int resolve_aux(const AuxDecl& decl, const std::vector<std::vector<std::string>>
  * @param integrator_name Name of the integrator (messages)
  * @return Pairs (qualifier in upper case, index), sorted by qualifier
  */
-std::vector<std::pair<std::string, int>> resolve_aux_family(
+std::vector<std::pair<std::string, int>> find_aux_family(
     const AuxDecl& decl, const std::vector<std::vector<std::string>>& aux_infos,
     const std::string& integrator_name) {
   const std::string symbol = aux_symbol(decl, integrator_name);

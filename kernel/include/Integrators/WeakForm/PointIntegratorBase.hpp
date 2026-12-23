@@ -2,7 +2,7 @@
  * @file PointIntegratorBase.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Part of the integrator of a physics (PointIntegrator) which does not depend on the
- * physics: resolution of the equations, coefficients and data at the points of an element
+ * physics: data of the equations, coefficients and data at the points of an element
  * @version 0.1
  * @date 2026-12-23
  *
@@ -45,10 +45,10 @@ namespace weak_form {
 
 /**
  * @brief Part of PointIntegrator<VARS, Physics> which does not depend on the physics, compiled
- * once for all the physics: the equations of the system resolved at init() (fields, coefficients,
- * auxiliary variables, velocity, energy) and the data of the points of an element, read by the
- * integrands through Point. PointIntegrator adds the system of the physics and the loops which
- * call its integrands.
+ * once for all the physics: the data of the equations of the system, set up at init() (fields,
+ * coefficients, auxiliary variables, velocity, energy) and the data of the points of an element,
+ * read by the integrands through Point. PointIntegrator adds the system of the physics and the
+ * loops which call its integrands.
  */
 template <class VARS>
 class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
@@ -77,7 +77,7 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                       const std::string& name, const std::size_t nb_equations,
                       const bool with_gradients, const bool on_boundary);
 
-  /// Coefficients resolved from the composition at init()
+  /// Coefficients found from the composition at init()
   void get_coefficients() override {}
 
   //////////////////////////////////////////////////////////////////////////////
@@ -97,8 +97,8 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
     std::vector<double> dF;  ///< [q nb + b]
   };
 
-  /// Composition of one Equations<Integrand> resolved at init(), for all its replicas
-  struct ResolvedEquations {
+  /// Data of one Equations<Integrand>, set up at init(), for all its replicas
+  struct EquationsData {
     Family rows;
 
     // Fields
@@ -163,11 +163,11 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   std::optional<int> bdr_id_;  ///< boundary of a boundary integrator: its coefficients
 
   //////////////////////////////////////////////////////////////////////////////
-  // Equations of the system: resolved once, at init()
+  // Equations of the system: set up once, at init()
   //////////////////////////////////////////////////////////////////////////////
-  std::vector<ResolvedEquations> resolved_;  ///< one per Equations of the system
+  std::vector<EquationsData> equations_data_;  ///< one per Equations of the system
 
-  void resolve(const Declarations& equations, ResolvedEquations& resolved);
+  void setup_equations(const Declarations& equations, EquationsData& data);
   void init_coefficients();
 
   //////////////////////////////////////////////////////////////////////////////
@@ -206,15 +206,23 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
 
  private:
   //////////////////////////////////////////////////////////////////////////////
-  // Steps of resolve() and init_coefficients()
+  // Steps of setup_equations() and init_coefficients()
   //////////////////////////////////////////////////////////////////////////////
   /// Types of the coefficients required in the data of each block (not optional)
   std::list<GlossaryType> expected_types_;
 
+  void setup_fields(const Declarations& equations, EquationsData& data);
+  void setup_lumped(const Declarations& equations, EquationsData& data);
+  void setup_coefficients(const Declarations& equations, EquationsData& data);
+  void setup_velocity(const VelocityDecl& decl, EquationsData& data);
+  void setup_auxiliaries(const Declarations& equations, EquationsData& data);
+  void setup_energy(const EnergyDecl& decl, EquationsData& data);
+
+  void setup_coefficient_use(const Coefficient& decl, const bool has_jacobian, EquationsData& data);
+  ::Coefficient sloth_coefficient(const Coefficient& decl, const int r, const int row);
+  typename Base::ValuesAt coefficient_values_at(const CoefficientValues values) const;
   void expect_type(const GlossaryType type);
   int slot_of(const int block, const Instant instant);
-  typename Base::ValuesAt coefficient_values_at(const CoefficientValues values) const;
-  void resolve_velocity(const VelocityDecl& decl, ResolvedEquations& resolved);
 
   /// Block (row, column) of the Jacobian which may receive a contribution, whatever the values:
   /// [row nb + column] (see structural_coupling)
@@ -229,12 +237,12 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   bool jacobian_needs_element_values_ = false;  ///< same, for the assembly of the Jacobian
 
   /// Auxiliary variables given to the coefficient c of the equations (with_previous_auxiliaries)
-  const std::vector<mfem::ParGridFunction>& coefficient_aux(const ResolvedEquations& resolved,
+  const std::vector<mfem::ParGridFunction>& coefficient_aux(const EquationsData& data,
                                                             const std::size_t c) const {
-    return resolved.previous_auxiliaries[c] ? this->aux_old_gf_ : this->aux_gf_;
+    return data.previous_auxiliaries[c] ? this->aux_old_gf_ : this->aux_gf_;
   }
 
-  void variational_coefficient_view(ResolvedEquations& resolved, const std::size_t i,
+  void variational_coefficient_view(EquationsData& data, const std::size_t i,
                                     const mfem::Array<const mfem::FiniteElement*>& el,
                                     mfem::ElementTransformation& Tr,
                                     const mfem::IntegrationRule& ir,

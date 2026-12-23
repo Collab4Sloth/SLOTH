@@ -81,7 +81,7 @@ class PointIntegrator : public PointIntegratorBase<VARS> {
 
  private:
   using Base = PointIntegratorBase<VARS>;
-  using typename Base::ResolvedEquations;
+  using typename Base::EquationsData;
   static_assert(!on_boundary<Physics>() || !uses_gradients<Physics>(),
                 "PointIntegrator: a boundary physics must declare uses_gradients = false");
   using SystemType = decltype(make_system<Physics>(std::declval<const Blocks&>(),
@@ -92,7 +92,7 @@ class PointIntegrator : public PointIntegratorBase<VARS> {
   std::optional<SystemType> system_;
 
   template <class Integrand>
-  void add_lumped_mass(const Point<Integrand>& p, const ResolvedEquations& resolved, const int r,
+  void add_lumped_mass(const Point<Integrand>& p, const EquationsData& data, const int r,
                        const double w);
 
   template <class F>

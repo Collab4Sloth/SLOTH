@@ -2,7 +2,7 @@
  * @file PointIntegratorBase.tpp
  * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Part of the integrator of a physics (PointIntegrator) which does not depend on the
- * physics: resolution of the equations, coefficients and data at the points of an element
+ * physics: data of the equations, coefficients and data at the points of an element
  * @version 0.1
  * @date 2026-12-23
  *
@@ -66,7 +66,7 @@ PointIntegratorBase<VARS>::PointIntegratorBase(Geometry geometry, const double t
     : Base(geometry, time_step, u_old, aux_old, params, auxvars, coefficients),
       on_boundary_(on_boundary),
       point_gradients_(with_gradients),
-      resolved_(nb_equations) {
+      equations_data_(nb_equations) {
   this->integrator_name_ = name;
 }
 
@@ -95,29 +95,29 @@ void PointIntegratorBase<VARS>::structural_coupling() {
     }
   };
   const unsigned int derivatives = Base::CoefFirstDerivative | Base::CoefSecondDerivative;
-  for (const ResolvedEquations& resolved : this->resolved_) {
-    const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
-    for (int r = 0; r < resolved.rows.size(); ++r) {
-      const int row = resolved.rows.block(r);
-      if (resolved.lumped) {
+  for (const EquationsData& data : this->equations_data_) {
+    const auto nc = static_cast<std::size_t>(data.nb_coefficients);
+    for (int r = 0; r < data.rows.size(); ++r) {
+      const int row = data.rows.block(r);
+      if (data.lumped) {
         couple(row, row);
         continue;
       }
-      for (int m = 0; m < resolved.nb_members; ++m) {
-        couple(row, resolved.field_blocks[static_cast<std::size_t>(r * resolved.nb_members + m)]);
+      for (int m = 0; m < data.nb_members; ++m) {
+        couple(row, data.field_blocks[static_cast<std::size_t>(r * data.nb_members + m)]);
       }
-      if (resolved.energy.has_value()) {
-        for (int v = resolved.energy_variables.begin; v < resolved.energy_variables.end; ++v) {
+      if (data.energy.has_value()) {
+        for (int v = data.energy_variables.begin; v < data.energy_variables.end; ++v) {
           couple(row, v);
         }
       }
       for (std::size_t c = 0; c < nc; ++c) {
         const std::size_t i = static_cast<std::size_t>(r) * nc + c;
-        const ::Coefficient& coef = resolved.coefficients[i];
-        if ((resolved.jacobian_outputs[c] & derivatives) == 0u) continue;
+        const ::Coefficient& coef = data.coefficients[i];
+        if ((data.jacobian_outputs[c] & derivatives) == 0u) continue;
         if (coef.is_scalar() || coef.is_file() || coef.is_explicit()) continue;
         if (coef.is_single_variable()) {
-          couple(row, resolved.var_blk[i]);
+          couple(row, data.var_blk[i]);
           continue;
         }
         // Several variables: the first blocks (all of them if their number is not known); none
@@ -130,93 +130,46 @@ void PointIntegratorBase<VARS>::structural_coupling() {
 }
 
 /**
- * @brief Resolves one Equations of the system for each of its replicas: blocks and slots of the
- * fields, coefficients, velocity, auxiliary variables and energy.
+ * @brief Sets up the data of one Equations of the system, for each of its replicas.
  *
  * @tparam VARS Variables of the problem
  * @param equations Declarations of the equations
- * @param resolved Resolved equations
+ * @param data Data of the equations
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::resolve(const Declarations& equations,
-                                        ResolvedEquations& resolved) {
+void PointIntegratorBase<VARS>::setup_equations(const Declarations& equations,
+                                                EquationsData& data) {
+  data.rows = equations.rows;
+  data.point_data.resize(static_cast<std::size_t>(equations.rows.size()));
+  this->setup_fields(equations, data);
+  if (equations.lumped) this->setup_lumped(equations, data);
+  this->setup_coefficients(equations, data);
+  if (equations.velocity.has_value()) this->setup_velocity(*equations.velocity, data);
+  this->setup_auxiliaries(equations, data);
+  if (equations.energy.has_value()) this->setup_energy(*equations.energy, data);
+}
+
+/**
+ * @brief Fields: block and slot of each member, for each replica.
+ *
+ * @tparam VARS Variables of the problem
+ * @param equations Declarations of the equations
+ * @param data Data of the equations
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::setup_fields(const Declarations& equations, EquationsData& data) {
   const int n = equations.rows.size();
-  const int nf = static_cast<int>(equations.fields.size());
-  const int nc = static_cast<int>(equations.coefficients.size());
-  resolved.rows = equations.rows;
-  resolved.nb_fields = nf;
-  resolved.nb_coefficients = nc;
+  data.nb_fields = static_cast<int>(equations.fields.size());
 
   // Members of the fields: the family for All, the member of the replica otherwise
   for (const FieldDecl& field : equations.fields) {
     MFEM_VERIFY(field.all || field.family.size() == n,
                 "Error in " + this->integrator_name_ +
                     ": a family of fields must have the size of the rows of its equations.");
-    resolved.field_offsets.push_back(resolved.nb_members);
-    resolved.nb_members += field.all ? field.family.size() : 1;
+    data.field_offsets.push_back(data.nb_members);
+    data.nb_members += field.all ? field.family.size() : 1;
   }
-  resolved.field_offsets.push_back(resolved.nb_members);
-  resolved.lumped = equations.lumped;
-  if (equations.lumped) {
-    MFEM_VERIFY(equations.has_jacobian,
-                "Error in " + this->integrator_name_ +
-                    ": the integrand of a lumped mass term must have a Jacobian.");
-    const bool one_field = nf == 1 && !equations.fields[0].all &&
-                           equations.fields[0].family.begin == equations.rows.begin &&
-                           equations.fields[0].family.end == equations.rows.end;
-    MFEM_VERIFY(one_field, "Error in " + this->integrator_name_ +
-                               ": a lumped mass term has one field, the family of its rows.");
-    resolved.lumped_mass.resize(static_cast<std::size_t>(n));
-  }
-  for (const Coefficient& decl : equations.coefficients) {
-    MFEM_VERIFY(!decl.block().has_value() || decl.block()->size() == n || decl.block()->size() == 1,
-                "Error in " + this->integrator_name_ +
-                    ": the family of from_block must have the size of the rows or the size 1.");
-  }
-  const unsigned int value = Base::CoefValue;
-  const unsigned int first = Base::CoefFirstDerivative;
-  const unsigned int second = Base::CoefSecondDerivative;
-  for (const Coefficient& decl : equations.coefficients) {
-    resolved.values_at.push_back(this->coefficient_values_at(decl.values()));
-    resolved.theta_time.push_back(decl.theta_time());
-    resolved.previous_auxiliaries.push_back(decl.previous_auxiliaries());
-    resolved.previous_state.push_back(decl.previous_state());
-    MFEM_VERIFY(!decl.previous_state() || !decl.accepts_variational(),
-                "Error in " + this->integrator_name_ +
-                    ": a variational coefficient is not evaluated at the previous state.");
-    MFEM_VERIFY(!decl.previous_auxiliaries() || !decl.accepts_variational(),
-                "Error in " + this->integrator_name_ +
-                    ": a variational coefficient is evaluated with the current auxiliary "
-                    "variables.");
-    MFEM_VERIFY(!decl.previous_auxiliaries() || this->aux_old_gf_.size() == this->aux_gf_.size(),
-                "Error in " + this->integrator_name_ +
-                    ": the auxiliary variables at the beginning of the step are missing.");
-    // Required in every block, except a coefficient of one block (from_block), whose absence is
-    // reported with this block
-    const bool one_block = decl.block().has_value() && decl.block()->size() == 1;
-    if (decl.looked_up() && !decl.constant().has_value() && !one_block) {
-      this->expect_type(decl.type());
-    }
-    switch (decl.use()) {
-      case CoefficientUse::Energy:
-        resolved.residual_outputs.push_back(first);
-        resolved.jacobian_outputs.push_back(first | second);
-        break;
-      case CoefficientUse::ValueOnly:
-        resolved.residual_outputs.push_back(value);
-        resolved.jacobian_outputs.push_back(value);
-        break;
-      case CoefficientUse::ResidualOnly:
-        resolved.residual_outputs.push_back(value);
-        resolved.jacobian_outputs.push_back(0u);
-        break;
-      default:
-        resolved.residual_outputs.push_back(value);
-        resolved.jacobian_outputs.push_back(value | first);
-    }
-    // At the previous state, or integrand without Jacobian: read by the residual only
-    if (decl.previous_state() || !equations.has_jacobian) resolved.jacobian_outputs.back() = 0u;
-  }
+  data.field_offsets.push_back(data.nb_members);
 
   for (int r = 0; r < n; ++r) {
     for (const FieldDecl& field : equations.fields) {
@@ -224,114 +177,249 @@ void PointIntegratorBase<VARS>::resolve(const Declarations& equations,
       const int last = field.all ? field.family.size() : r + 1;
       for (int m = first; m < last; ++m) {
         const int block = field.family.block(m);
-        resolved.field_blocks.push_back(block);
-        resolved.field_slots.push_back(this->slot_of(block, field.instant));
+        data.field_blocks.push_back(block);
+        data.field_slots.push_back(this->slot_of(block, field.instant));
       }
-    }
-    const int row = equations.rows.block(r);
-    for (const Coefficient& decl : equations.coefficients) {
-      std::optional<::Coefficient> coef;
-      if (decl.looked_up()) {
-        const int block = !decl.block().has_value()   ? row
-                          : decl.block()->size() == 1 ? decl.block()->begin
-                                                      : decl.block()->block(r);
-        coef = decl.custom_name().empty()
-                   ? this->get_coefficient(block, decl.type(), decl.id(), this->bdr_id_)
-                   : this->get_coefficient(block, decl.custom_name(), decl.id(), this->bdr_id_);
-      }
-      if (!coef.has_value() && decl.constant().has_value()) {
-        coef = ::Coefficient(Glossary::Default, *decl.constant());
-      }
-      const std::string boundary =
-          this->bdr_id_.has_value() ? " on the boundary " + std::to_string(*this->bdr_id_) : "";
-      const std::string what = decl.custom_name().empty()
-                                   ? "a coefficient"
-                                   : "the custom quantity '" + decl.custom_name() + "'";
-      MFEM_VERIFY(coef.has_value(), "Error in " + this->integrator_name_ + ": " + what +
-                                        " of the equation of block " + std::to_string(row) +
-                                        boundary + " is missing.");
-      MFEM_VERIFY(!coef->is_variational() || decl.accepts_variational(),
-                  "Error in " + this->integrator_name_ +
-                      ": variational coefficient not accepted by the equation of block " +
-                      std::to_string(row) + ".");
-      // The Jacobian of a variational coefficient reads the gradients of the columns
-      MFEM_VERIFY(!coef->is_variational() || coef->is_explicit() || this->point_gradients_,
-                  "Error in " + this->integrator_name_ +
-                      ": a variational coefficient requires a physics with uses_gradients.");
-      // At the previous state: explicit copy, evaluated at u_old (values {., u_old})
-      if (decl.previous_state() && (coef->is_implicit() || coef->is_semi_implicit())) {
-        coef->set_scheme(Scheme::Explicit);
-      }
-      const std::size_t c = resolved.coefficients.size() % static_cast<std::size_t>(nc);
-      resolved.coefficients.push_back(*coef);
-      const bool with_values = !coef->is_scalar() && !coef->is_file() && !coef->is_variational();
-      this->needs_element_values_ = this->needs_element_values_ || with_values;
-      const bool in_jacobian = resolved.jacobian_outputs[c] != 0u;
-      this->jacobian_needs_element_values_ =
-          this->jacobian_needs_element_values_ || (with_values && in_jacobian);
-      resolved.var_blk.push_back(decl.variable().has_value() ? decl.variable()->block(r) : row);
     }
   }
-  resolved.at_points.resize(resolved.coefficients.size());
-  resolved.views.resize(resolved.coefficients.size());
-  resolved.variational.resize(resolved.coefficients.size());
-  resolved.point_data.resize(static_cast<std::size_t>(n));
-  if (equations.velocity.has_value()) this->resolve_velocity(*equations.velocity, resolved);
-  // Auxiliary variables: index among the auxiliary variables of the integrator, of each member
-  // of a family; the families of the equations have the same qualifiers
+}
+
+/**
+ * @brief Lumped mass term: checks that it has one field, the family of its rows.
+ *
+ * @tparam VARS Variables of the problem
+ * @param equations Declarations of the equations
+ * @param data Data of the equations
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::setup_lumped(const Declarations& equations, EquationsData& data) {
+  MFEM_VERIFY(equations.has_jacobian,
+              "Error in " + this->integrator_name_ +
+                  ": the integrand of a lumped mass term must have a Jacobian.");
+  const bool one_field = data.nb_fields == 1 && !equations.fields[0].all &&
+                         equations.fields[0].family.begin == equations.rows.begin &&
+                         equations.fields[0].family.end == equations.rows.end;
+  MFEM_VERIFY(one_field, "Error in " + this->integrator_name_ +
+                             ": a lumped mass term has one field, the family of its rows.");
+  data.lumped = true;
+  data.lumped_mass.resize(static_cast<std::size_t>(equations.rows.size()));
+}
+
+/**
+ * @brief Coefficients: use of each one, then SLOTH coefficient for each replica.
+ *
+ * @tparam VARS Variables of the problem
+ * @param equations Declarations of the equations
+ * @param data Data of the equations
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::setup_coefficients(const Declarations& equations,
+                                                   EquationsData& data) {
+  const int n = equations.rows.size();
+  data.nb_coefficients = static_cast<int>(equations.coefficients.size());
+  for (const Coefficient& decl : equations.coefficients) {
+    MFEM_VERIFY(!decl.block().has_value() || decl.block()->size() == n || decl.block()->size() == 1,
+                "Error in " + this->integrator_name_ +
+                    ": the family of from_block must have the size of the rows or the size 1.");
+    this->setup_coefficient_use(decl, equations.has_jacobian, data);
+  }
+
+  for (int r = 0; r < n; ++r) {
+    const int row = equations.rows.block(r);
+    for (std::size_t c = 0; c < equations.coefficients.size(); ++c) {
+      const Coefficient& decl = equations.coefficients[c];
+      const ::Coefficient coef = this->sloth_coefficient(decl, r, row);
+      data.coefficients.push_back(coef);
+      data.var_blk.push_back(decl.variable().has_value() ? decl.variable()->block(r) : row);
+
+      const bool with_values = !coef.is_scalar() && !coef.is_file() && !coef.is_variational();
+      this->needs_element_values_ = this->needs_element_values_ || with_values;
+      const bool in_jacobian = data.jacobian_outputs[c] != 0u;
+      this->jacobian_needs_element_values_ =
+          this->jacobian_needs_element_values_ || (with_values && in_jacobian);
+    }
+  }
+  data.at_points.resize(data.coefficients.size());
+  data.views.resize(data.coefficients.size());
+  data.variational.resize(data.coefficients.size());
+}
+
+/**
+ * @brief Use of a coefficient by its integrand: values given to it, time, and outputs read by the
+ * residual and by the Jacobian.
+ *
+ * @tparam VARS Variables of the problem
+ * @param decl Declaration of the coefficient
+ * @param has_jacobian The integrand has a Jacobian
+ * @param data Data of the equations
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::setup_coefficient_use(const Coefficient& decl,
+                                                      const bool has_jacobian,
+                                                      EquationsData& data) {
+  data.values_at.push_back(this->coefficient_values_at(decl.values()));
+  data.theta_time.push_back(decl.theta_time());
+  data.previous_auxiliaries.push_back(decl.previous_auxiliaries());
+  data.previous_state.push_back(decl.previous_state());
+  MFEM_VERIFY(!decl.previous_state() || !decl.accepts_variational(),
+              "Error in " + this->integrator_name_ +
+                  ": a variational coefficient is not evaluated at the previous state.");
+  MFEM_VERIFY(!decl.previous_auxiliaries() || !decl.accepts_variational(),
+              "Error in " + this->integrator_name_ +
+                  ": a variational coefficient is evaluated with the current auxiliary "
+                  "variables.");
+  MFEM_VERIFY(!decl.previous_auxiliaries() || this->aux_old_gf_.size() == this->aux_gf_.size(),
+              "Error in " + this->integrator_name_ +
+                  ": the auxiliary variables at the beginning of the step are missing.");
+  // Required in every block, except a coefficient of one block (from_block), whose absence is
+  // reported with this block
+  const bool one_block = decl.block().has_value() && decl.block()->size() == 1;
+  if (decl.looked_up() && !decl.constant().has_value() && !one_block) {
+    this->expect_type(decl.type());
+  }
+
+  const unsigned int value = Base::CoefValue;
+  const unsigned int first = Base::CoefFirstDerivative;
+  const unsigned int second = Base::CoefSecondDerivative;
+  switch (decl.use()) {
+    case CoefficientUse::Energy:
+      data.residual_outputs.push_back(first);
+      data.jacobian_outputs.push_back(first | second);
+      break;
+    case CoefficientUse::ValueOnly:
+      data.residual_outputs.push_back(value);
+      data.jacobian_outputs.push_back(value);
+      break;
+    case CoefficientUse::ResidualOnly:
+      data.residual_outputs.push_back(value);
+      data.jacobian_outputs.push_back(0u);
+      break;
+    default:
+      data.residual_outputs.push_back(value);
+      data.jacobian_outputs.push_back(value | first);
+  }
+  // At the previous state, or integrand without Jacobian: read by the residual only
+  if (decl.previous_state() || !has_jacobian) data.jacobian_outputs.back() = 0u;
+}
+
+/**
+ * @brief SLOTH coefficient of a replica: given in the data, or else the constant of its
+ * declaration. Error if it is missing or not accepted by the equation.
+ *
+ * @tparam VARS Variables of the problem
+ * @param decl Declaration of the coefficient
+ * @param r Replica
+ * @param row Row block of the replica
+ * @return SLOTH coefficient
+ */
+template <class VARS>
+::Coefficient PointIntegratorBase<VARS>::sloth_coefficient(const Coefficient& decl, const int r,
+                                                           const int row) {
+  std::optional<::Coefficient> coef;
+  if (decl.looked_up()) {
+    const int block = !decl.block().has_value()   ? row
+                      : decl.block()->size() == 1 ? decl.block()->begin
+                                                  : decl.block()->block(r);
+    coef = decl.custom_name().empty()
+               ? this->get_coefficient(block, decl.type(), decl.id(), this->bdr_id_)
+               : this->get_coefficient(block, decl.custom_name(), decl.id(), this->bdr_id_);
+  }
+  if (!coef.has_value() && decl.constant().has_value()) {
+    coef = ::Coefficient(Glossary::Default, *decl.constant());
+  }
+  const std::string boundary =
+      this->bdr_id_.has_value() ? " on the boundary " + std::to_string(*this->bdr_id_) : "";
+  const std::string what = decl.custom_name().empty()
+                               ? "a coefficient"
+                               : "the custom quantity '" + decl.custom_name() + "'";
+  MFEM_VERIFY(coef.has_value(), "Error in " + this->integrator_name_ + ": " + what +
+                                    " of the equation of block " + std::to_string(row) + boundary +
+                                    " is missing.");
+  MFEM_VERIFY(!coef->is_variational() || decl.accepts_variational(),
+              "Error in " + this->integrator_name_ +
+                  ": variational coefficient not accepted by the equation of block " +
+                  std::to_string(row) + ".");
+  // The Jacobian of a variational coefficient reads the gradients of the columns
+  MFEM_VERIFY(!coef->is_variational() || coef->is_explicit() || this->point_gradients_,
+              "Error in " + this->integrator_name_ +
+                  ": a variational coefficient requires a physics with uses_gradients.");
+  // At the previous state: explicit copy, evaluated at u_old (values {., u_old})
+  if (decl.previous_state() && (coef->is_implicit() || coef->is_semi_implicit())) {
+    coef->set_scheme(Scheme::Explicit);
+  }
+  return *coef;
+}
+
+/**
+ * @brief Auxiliary variables: index of each one, or of each member of a family.
+ *
+ * @tparam VARS Variables of the problem
+ * @param equations Declarations of the equations
+ * @param data Data of the equations
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::setup_auxiliaries(const Declarations& equations,
+                                                  EquationsData& data) {
+  // The families of the equations have the same qualifiers
   std::optional<std::vector<std::string>> qualifiers;
   for (const AuxDecl& aux : equations.aux) {
-    resolved.aux_offsets.push_back(static_cast<int>(resolved.aux_indices.size()));
+    data.aux_offsets.push_back(static_cast<int>(data.aux_indices.size()));
     if (!aux.is_family()) {
-      resolved.aux_indices.push_back(resolve_aux(aux, this->aux_infos_, this->integrator_name_));
+      data.aux_indices.push_back(find_aux(aux, this->aux_infos_, this->integrator_name_));
       continue;
     }
     std::vector<std::string> names;
     for (const auto& [name, index] :
-         resolve_aux_family(aux, this->aux_infos_, this->integrator_name_)) {
+         find_aux_family(aux, this->aux_infos_, this->integrator_name_)) {
       names.push_back(name);
-      resolved.aux_indices.push_back(index);
+      data.aux_indices.push_back(index);
     }
     MFEM_VERIFY(!qualifiers.has_value() || *qualifiers == names,
                 "Error in " + this->integrator_name_ +
                     ": the families of auxiliary variables must have the same qualifiers.");
     qualifiers = std::move(names);
   }
-  resolved.aux_offsets.push_back(static_cast<int>(resolved.aux_indices.size()));
-  if (!equations.aux.empty()) {
-    MFEM_VERIFY(!this->on_boundary_, "Error in " + this->integrator_name_ +
-                                         ": auxiliary variables are not available on a "
-                                         "boundary.");
-    MFEM_VERIFY(this->aux_old_gf_.size() == this->aux_gf_.size(),
-                "Error in " + this->integrator_name_ +
-                    ": the auxiliary variables at the beginning of the step are required.");
-    this->needs_aux_ = true;
-    this->jacobian_needs_aux_ = this->jacobian_needs_aux_ || equations.has_jacobian;
-  }
+  data.aux_offsets.push_back(static_cast<int>(data.aux_indices.size()));
+  if (equations.aux.empty()) return;
 
-  // Variational free energy: variables = the first blocks of the integrator (see
-  // variational_at_points), coefficient of the first block of the family
-  if (equations.energy.has_value()) {
-    const EnergyDecl& decl = *equations.energy;
-    MFEM_VERIFY(decl.variables.begin == 0,
-                "Error in " + this->integrator_name_ +
-                    ": the variables of a variational free energy must be the first blocks.");
-    resolved.energy = this->get_coefficient(decl.variables.begin, decl.type, decl.id);
-    MFEM_VERIFY(resolved.energy.has_value() && resolved.energy->is_variational(),
-                "Error in " + this->integrator_name_ +
-                    ": a variational free energy is expected on block " +
-                    std::to_string(decl.variables.begin) + ".");
-    resolved.energy_variables = decl.variables;
-    this->expect_type(decl.type);
-    this->needs_element_values_ = true;
-    this->jacobian_needs_element_values_ = true;
-    resolved.energy_isotropic = resolved.energy->is_isotropic() && !resolved.energy->is_explicit();
-    // The theta-scheme acts on the interpolated fields: an energy which is not isotropic is
-    // evaluated with u and cannot follow it
-    MFEM_VERIFY(this->theta_ == 1. || resolved.energy_isotropic,
-                "Error in " + this->integrator_name_ +
-                    ": the theta-scheme requires an isotropic gradient energy.");
-  }
+  MFEM_VERIFY(!this->on_boundary_, "Error in " + this->integrator_name_ +
+                                       ": auxiliary variables are not available on a "
+                                       "boundary.");
+  MFEM_VERIFY(this->aux_old_gf_.size() == this->aux_gf_.size(),
+              "Error in " + this->integrator_name_ +
+                  ": the auxiliary variables at the beginning of the step are required.");
+  this->needs_aux_ = true;
+  this->jacobian_needs_aux_ = this->jacobian_needs_aux_ || equations.has_jacobian;
+}
+
+/**
+ * @brief Variational free energy: coefficient of the first block, whose variables are the first
+ * blocks of the integrator (see variational_at_points).
+ *
+ * @tparam VARS Variables of the problem
+ * @param decl Declaration of the variational energy
+ * @param data Data of the equations
+ */
+template <class VARS>
+void PointIntegratorBase<VARS>::setup_energy(const EnergyDecl& decl, EquationsData& data) {
+  MFEM_VERIFY(decl.variables.begin == 0,
+              "Error in " + this->integrator_name_ +
+                  ": the variables of a variational free energy must be the first blocks.");
+  data.energy = this->get_coefficient(decl.variables.begin, decl.type, decl.id);
+  MFEM_VERIFY(data.energy.has_value() && data.energy->is_variational(),
+              "Error in " + this->integrator_name_ +
+                  ": a variational free energy is expected on block " +
+                  std::to_string(decl.variables.begin) + ".");
+  data.energy_variables = decl.variables;
+  this->expect_type(decl.type);
+  this->needs_element_values_ = true;
+  this->jacobian_needs_element_values_ = true;
+  data.energy_isotropic = data.energy->is_isotropic() && !data.energy->is_explicit();
+  // The theta-scheme acts on the interpolated fields: an energy which is not isotropic is
+  // evaluated with u and cannot follow it
+  MFEM_VERIFY(this->theta_ == 1. || data.energy_isotropic,
+              "Error in " + this->integrator_name_ +
+                  ": the theta-scheme requires an isotropic gradient energy.");
 }
 
 /**
@@ -392,28 +480,27 @@ typename SlothNLFormIntegrator<VARS>::ValuesAt PointIntegratorBase<VARS>::coeffi
  *
  * @tparam VARS Variables of the problem
  * @param decl Declaration of the velocity
- * @param resolved Resolved equations
+ * @param data Data of the equations
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::resolve_velocity(const VelocityDecl& decl,
-                                                 ResolvedEquations& resolved) {
-  const int n = resolved.rows.size();
+void PointIntegratorBase<VARS>::setup_velocity(const VelocityDecl& decl, EquationsData& data) {
+  const int n = data.rows.size();
   this->velocity_dim_ = this->u_old_[0].ParFESpace()->GetParMesh()->SpaceDimension();
   std::string grad_symbol;
   if (this->params_.has_parameter("velocity_gradient")) {
     grad_symbol = this->params_.template get_param_value<std::string>("velocity_gradient");
   }
   // Sized once: prepare_on_mesh keeps the address of the coefficients
-  resolved.velocity.assign(static_cast<std::size_t>(n), VelocityField());
-  resolved.velocity_values.resize(static_cast<std::size_t>(n));
+  data.velocity.assign(static_cast<std::size_t>(n), VelocityField());
+  data.velocity_values.resize(static_cast<std::size_t>(n));
   bool advected = false;
   for (int r = 0; r < n; ++r) {
-    const int block = decl.block().has_value() ? decl.block()->block(r) : resolved.rows.block(r);
+    const int block = decl.block().has_value() ? decl.block()->block(r) : data.rows.block(r);
     // Domain coefficients, also on a boundary (no bdr_id)
     const auto get_coef = [this, block](GlossaryType type, int id) {
       return this->get_coefficient(block, type, static_cast<unsigned int>(id));
     };
-    VelocityField& velocity = resolved.velocity[static_cast<std::size_t>(r)];
+    VelocityField& velocity = data.velocity[static_cast<std::size_t>(r)];
     if (!velocity.configure(this->integrator_name_, block, this->velocity_dim_, get_coef,
                             grad_symbol, this->aux_infos_)) {
       continue;
@@ -465,8 +552,8 @@ void PointIntegratorBase<VARS>::init_coefficients() {
   // With SDIRK, u_old is not the previous state. |time_step|: the integrator is also built at
   // the initialization, with the time step of TimeDiscretization (-1 if given by a function)
   const bool bdf2 = this->multistep_history_.has_value();
-  const bool previous_state = std::ranges::any_of(this->resolved_, [](const auto& resolved) {
-    return std::ranges::any_of(resolved.previous_state, [](const bool b) { return b; });
+  const bool previous_state = std::ranges::any_of(this->equations_data_, [](const auto& data) {
+    return std::ranges::any_of(data.previous_state, [](const bool b) { return b; });
   });
   if (previous_state) {
     const double dt = this->time_step_;
@@ -479,28 +566,28 @@ void PointIntegratorBase<VARS>::init_coefficients() {
         history.u_n.size() == this->nb_blk_ && history.u_nm1.size() == this->nb_blk_,
         "Error in " + this->integrator_name_ + ": multistep history inconsistent with the blocks.");
     const auto ne = static_cast<std::size_t>(history.u_n[0].ParFESpace()->GetNE());
-    for (ResolvedEquations& resolved : this->resolved_) {
-      const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
-      resolved.previous_state_values.assign(resolved.coefficients.size(), {});
-      for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
-        if (resolved.previous_state[i % nc]) resolved.previous_state_values[i].resize(ne);
+    for (EquationsData& data : this->equations_data_) {
+      const auto nc = static_cast<std::size_t>(data.nb_coefficients);
+      data.previous_state_values.assign(data.coefficients.size(), {});
+      for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
+        if (data.previous_state[i % nc]) data.previous_state_values[i].resize(ne);
       }
     }
   }
 
   this->structural_coupling();
 
-  for (ResolvedEquations& resolved : this->resolved_) {
-    const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
-    for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
+  for (EquationsData& data : this->equations_data_) {
+    const auto nc = static_cast<std::size_t>(data.nb_coefficients);
+    for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
       // BDF2: the previous state is computed with the history (previous_state_at_points)
-      if (bdf2 && resolved.previous_state[i % nc]) continue;
-      this->prepare_on_mesh(resolved.coefficients[i], resolved.var_blk[i],
-                            resolved.residual_outputs[i % nc], resolved.jacobian_outputs[i % nc],
-                            this->coefficient_aux(resolved, i % nc), resolved.values_at[i % nc]);
+      if (bdf2 && data.previous_state[i % nc]) continue;
+      this->prepare_on_mesh(data.coefficients[i], data.var_blk[i], data.residual_outputs[i % nc],
+                            data.jacobian_outputs[i % nc], this->coefficient_aux(data, i % nc),
+                            data.values_at[i % nc]);
     }
     // Advection velocity: components or prefactor, value only (residual and Jacobian)
-    for (VelocityField& velocity : resolved.velocity) {
+    for (VelocityField& velocity : data.velocity) {
       this->for_each_velocity_coefficient(velocity, [&](::Coefficient& c) {
         this->prepare_on_mesh(c, 0, Base::CoefValue, Base::CoefValue, this->aux_gf_);
       });
@@ -561,35 +648,35 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
     this->prepare_element_values(el, Tr, elfun, this->aux_gf_, ir);
   }
   this->set_theta_time();
-  for (ResolvedEquations& resolved : this->resolved_) {
-    const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
-    for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
-      const int row = resolved.rows.block(static_cast<int>(i / nc));
-      CoefficientAtPoints& out = resolved.at_points[i];
+  for (EquationsData& data : this->equations_data_) {
+    const auto nc = static_cast<std::size_t>(data.nb_coefficients);
+    for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
+      const int row = data.rows.block(static_cast<int>(i / nc));
+      CoefficientAtPoints& out = data.at_points[i];
       const unsigned int outputs =
-          jacobian ? resolved.jacobian_outputs[i % nc] : resolved.residual_outputs[i % nc];
+          jacobian ? data.jacobian_outputs[i % nc] : data.residual_outputs[i % nc];
       if (outputs == 0u) continue;  // residual_only: not read by the Jacobian
-      if (resolved.coefficients[i].is_variational()) {
-        this->variational_coefficient_view(resolved, i, el, Tr, ir, elfun, outputs);
+      if (data.coefficients[i].is_variational()) {
+        this->variational_coefficient_view(data, i, el, Tr, ir, elfun, outputs);
         continue;
       }
-      if (!resolved.previous_state_values.empty() && resolved.previous_state[i % nc]) {
+      if (!data.previous_state_values.empty() && data.previous_state[i % nc]) {
         // BDF2: previous state of the element (previous_state_at_points)
         const StateValues& state =
-            resolved.previous_state_values[i][static_cast<std::size_t>(Tr.ElementNo)];
+            data.previous_state_values[i][static_cast<std::size_t>(Tr.ElementNo)];
         out.nb = state.nb;
         out.is_explicit = true;
         out.F = state.F;
         out.dF = state.dF;
-        resolved.views[i] = CoefficientView{out.F.data(), out.dF.data(),       out.d2F.data(),
-                                            out.nb,       resolved.var_blk[i], out.is_explicit};
+        data.views[i] = CoefficientView{out.F.data(), out.dF.data(),   out.d2F.data(),
+                                        out.nb,       data.var_blk[i], out.is_explicit};
         continue;
       }
-      this->eval_coefficient_at_points(
-          resolved.coefficients[i], resolved.var_blk[i], outputs, *el[row], Tr, ir, elfun,
-          this->coefficient_aux(resolved, i % nc), out, resolved.values_at[i % nc]);
-      resolved.views[i] = CoefficientView{out.F.data(), out.dF.data(),       out.d2F.data(),
-                                          out.nb,       resolved.var_blk[i], out.is_explicit};
+      this->eval_coefficient_at_points(data.coefficients[i], data.var_blk[i], outputs, *el[row], Tr,
+                                       ir, elfun, this->coefficient_aux(data, i % nc), out,
+                                       data.values_at[i % nc]);
+      data.views[i] = CoefficientView{out.F.data(), out.dF.data(),   out.d2F.data(),
+                                      out.nb,       data.var_blk[i], out.is_explicit};
     }
   }
   this->restore_time();
@@ -605,16 +692,15 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
                                      nullptr);
   }
   // Variational free energies (all the blocks on the same finite element)
-  for (ResolvedEquations& resolved : this->resolved_) {
-    if (!resolved.energy.has_value()) continue;
+  for (EquationsData& data : this->equations_data_) {
+    if (!data.energy.has_value()) continue;
     MFEM_VERIFY(this->same_finite_elements(el),
                 "Error in " + this->integrator_name_ +
                     ": all the blocks must be on the same finite element space.");
-    VariationalAtPoints& v = resolved.energy_at_points;
-    this->variational_at_points(*resolved.energy, resolved.energy_variables.size(),
-                                resolved.energy_isotropic, *el[0], Tr, ir, elfun, this->aux_gf_,
-                                jacobian, v);
-    EnergyView& e = resolved.energy_view;
+    VariationalAtPoints& v = data.energy_at_points;
+    this->variational_at_points(*data.energy, data.energy_variables.size(), data.energy_isotropic,
+                                *el[0], Tr, ir, elfun, this->aux_gf_, jacobian, v);
+    EnergyView& e = data.energy_view;
     e.df_dvar = v.df_dvar.HostRead();
     e.df_dgrad = v.df_dgrad.HostRead();
     e.d2f_dvar2 = v.d2f_dvar2.HostRead();
@@ -623,7 +709,7 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
     e.kappa = v.kappa.HostRead();
     e.nb = v.nb;
     e.dim = v.dim;
-    e.first_block = resolved.energy_variables.begin;
+    e.first_block = data.energy_variables.begin;
     e.isotropic = v.isotropic;
     e.with_second_derivatives = v.with_second_derivatives;
   }
@@ -638,31 +724,31 @@ void PointIntegratorBase<VARS>::prepare_element(const mfem::Array<const mfem::Fi
   this->values_.SetSize(ns);
   this->gradients_.SetSize(ns * dim);
   const double dt = this->get_physical_time_step();
-  for (ResolvedEquations& resolved : this->resolved_) {
-    for (int r = 0; r < resolved.rows.size(); ++r) {
-      PointData& d = resolved.point_data[static_cast<std::size_t>(r)];
+  for (EquationsData& data : this->equations_data_) {
+    for (int r = 0; r < data.rows.size(); ++r) {
+      PointData& d = data.point_data[static_cast<std::size_t>(r)];
       d.dim = dim;
       d.values = this->values_.GetData();
       d.gradients = this->point_gradients_ ? this->gradients_.GetData() : nullptr;
-      d.field_slots = resolved.field_slots.data() + r * resolved.nb_members;
-      d.field_blocks = resolved.field_blocks.data() + r * resolved.nb_members;
-      d.field_offsets = resolved.field_offsets.data();
-      d.nb_fields = resolved.nb_fields;
-      d.coefficients = resolved.views.data() + r * resolved.nb_coefficients;
-      d.nb_coefficients = resolved.nb_coefficients;
-      d.energy = resolved.energy.has_value() ? &resolved.energy_view : nullptr;
+      d.field_slots = data.field_slots.data() + r * data.nb_members;
+      d.field_blocks = data.field_blocks.data() + r * data.nb_members;
+      d.field_offsets = data.field_offsets.data();
+      d.nb_fields = data.nb_fields;
+      d.coefficients = data.views.data() + r * data.nb_coefficients;
+      d.nb_coefficients = data.nb_coefficients;
+      d.energy = data.energy.has_value() ? &data.energy_view : nullptr;
       const auto ur = static_cast<std::size_t>(r);
-      const bool advected = ur < resolved.velocity.size() && resolved.velocity[ur].active();
-      d.velocity = advected ? resolved.velocity_values[ur].data() : nullptr;
+      const bool advected = ur < data.velocity.size() && data.velocity[ur].active();
+      d.velocity = advected ? data.velocity_values[ur].data() : nullptr;
       d.normals = this->normals_.empty() ? nullptr : this->normals_.data();
       d.aux_values = needs_aux ? this->aux_values_.HostRead() : nullptr;
       d.aux_old_values = needs_aux ? this->aux_old_values_.HostRead() : nullptr;
       d.nb_aux_fields = static_cast<int>(this->aux_gf_.size());
       d.aux_gradients =
           needs_aux && this->point_gradients_ ? this->aux_gradients_.HostRead() : nullptr;
-      d.aux_indices = resolved.aux_indices.data();
-      d.aux_offsets = resolved.aux_offsets.data();
-      d.nb_aux = static_cast<int>(resolved.aux_offsets.size()) - 1;
+      d.aux_indices = data.aux_indices.data();
+      d.aux_offsets = data.aux_offsets.data();
+      d.nb_aux = static_cast<int>(data.aux_offsets.size()) - 1;
       d.theta = this->theta_;
       d.dt = dt;
       d.time_step = this->time_step_;
@@ -715,24 +801,24 @@ void PointIntegratorBase<VARS>::previous_state_at_points(
     const mfem::IntegrationRule& ir) {
   const auto& history = *this->multistep_history_;
   const auto elem = static_cast<std::size_t>(Tr.ElementNo);
-  for (ResolvedEquations& resolved : this->resolved_) {
-    if (resolved.previous_state_values.empty()) continue;
-    const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
-    for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
-      if (!resolved.previous_state[i % nc]) continue;
-      MFEM_VERIFY(elem < resolved.previous_state_values[i].size(),
+  for (EquationsData& data : this->equations_data_) {
+    if (data.previous_state_values.empty()) continue;
+    const auto nc = static_cast<std::size_t>(data.nb_coefficients);
+    for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
+      if (!data.previous_state[i % nc]) continue;
+      MFEM_VERIFY(elem < data.previous_state_values[i].size(),
                   "Error in " + this->integrator_name_ + ": element out of the mesh.");
-      StateValues& state = resolved.previous_state_values[i][elem];
+      StateValues& state = data.previous_state_values[i][elem];
       if (!state.F.empty() || !state.dF.empty()) continue;  // computed for this step
-      const int row = resolved.rows.block(static_cast<int>(i / nc));
-      const unsigned int outputs = resolved.residual_outputs[i % nc];
+      const int row = data.rows.block(static_cast<int>(i / nc));
+      const unsigned int outputs = data.residual_outputs[i % nc];
       const std::pair<const std::vector<mfem::ParGridFunction>*, double> states[] = {
           {&history.u_n, history.a}, {&history.u_nm1, -history.b}};
       for (const auto& [u, factor] : states) {
         this->state_dofs(*u, Tr.ElementNo);
         this->eval_coefficient_with_dofs(
-            resolved.coefficients[i], resolved.var_blk[i], outputs, *el[row], Tr, ir,
-            this->state_ptr_, this->coefficient_aux(resolved, i % nc), this->state_at_points_);
+            data.coefficients[i], data.var_blk[i], outputs, *el[row], Tr, ir, this->state_ptr_,
+            this->coefficient_aux(data, i % nc), this->state_at_points_);
         const CoefficientAtPoints& at = this->state_at_points_;
         state.nb = at.nb;
         state.F.resize(at.F.size(), 0.);
@@ -751,7 +837,7 @@ void PointIntegratorBase<VARS>::previous_state_at_points(
  * the blocks (zero for a block which is not a variable) and to their gradients.
  *
  * @tparam VARS Variables of the problem
- * @param resolved Resolved equations
+ * @param data Data of the equations
  * @param i Index of the coefficient
  * @param el Finite element of each block
  * @param Tr Transformation of the element
@@ -761,19 +847,18 @@ void PointIntegratorBase<VARS>::previous_state_at_points(
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::variational_coefficient_view(
-    ResolvedEquations& resolved, const std::size_t i,
-    const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
-    const mfem::IntegrationRule& ir, const mfem::Array<const mfem::Vector*>& elfun,
-    const unsigned int outputs) {
-  const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
-  const ::Coefficient& coef = resolved.coefficients[i];
-  VariationalAtPoints& v = resolved.variational[i];
+    EquationsData& data, const std::size_t i, const mfem::Array<const mfem::FiniteElement*>& el,
+    mfem::ElementTransformation& Tr, const mfem::IntegrationRule& ir,
+    const mfem::Array<const mfem::Vector*>& elfun, const unsigned int outputs) {
+  const auto nc = static_cast<std::size_t>(data.nb_coefficients);
+  const ::Coefficient& coef = data.coefficients[i];
+  VariationalAtPoints& v = data.variational[i];
   const bool derivatives = (outputs & Base::CoefFirstDerivative) != 0u;
   this->variational_coefficient_at_points(coef, *el[0], Tr, ir, elfun, this->aux_gf_,
-                                          resolved.values_at[i % nc], derivatives, v);
+                                          data.values_at[i % nc], derivatives, v);
 
   // Outputs with the layout of eval_coefficient_at_points: F [q], dF [q nb + b]
-  CoefficientAtPoints& out = resolved.at_points[i];
+  CoefficientAtPoints& out = data.at_points[i];
   const auto np = static_cast<std::size_t>(ir.GetNPoints());
   const auto nb = static_cast<std::size_t>(elfun.Size());
   const auto nv = static_cast<std::size_t>(v.nb);
@@ -791,14 +876,14 @@ void PointIntegratorBase<VARS>::variational_coefficient_view(
       for (std::size_t b = 0; b < nv; ++b) out.dF[q * nb + b] = df[q * nv + b];
     }
   }
-  CoefficientView view{out.F.data(), out.dF.data(),       out.d2F.data(),
-                       out.nb,       resolved.var_blk[i], out.is_explicit};
+  CoefficientView view{out.F.data(), out.dF.data(),   out.d2F.data(),
+                       out.nb,       data.var_blk[i], out.is_explicit};
   if (with_derivatives) {
     view.dF_dgrad = v.df_dgrad.HostRead();
     view.grad_nb = v.nb;
     view.dim = v.dim;
   }
-  resolved.views[i] = view;
+  data.views[i] = view;
 }
 
 /**
@@ -855,11 +940,11 @@ void PointIntegratorBase<VARS>::set_theta_time() {
   this->saved_times_.clear();
   if (this->theta_ == 1.) return;
   const double shift = (1. - this->theta_) * this->get_physical_time_step();
-  for (ResolvedEquations& resolved : this->resolved_) {
-    const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
-    for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
-      if (!resolved.theta_time[i % nc]) continue;
-      ::Coefficient& coef = resolved.coefficients[i];
+  for (EquationsData& data : this->equations_data_) {
+    const auto nc = static_cast<std::size_t>(data.nb_coefficients);
+    for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
+      if (!data.theta_time[i % nc]) continue;
+      ::Coefficient& coef = data.coefficients[i];
       const double t = coef.get_time();
       this->saved_times_.push_back(t);
       coef.set_time(t - shift);
@@ -876,11 +961,11 @@ template <class VARS>
 void PointIntegratorBase<VARS>::restore_time() {
   if (this->saved_times_.empty()) return;
   std::size_t k = 0;
-  for (ResolvedEquations& resolved : this->resolved_) {
-    const auto nc = static_cast<std::size_t>(resolved.nb_coefficients);
-    for (std::size_t i = 0; i < resolved.coefficients.size(); ++i) {
-      if (!resolved.theta_time[i % nc]) continue;
-      resolved.coefficients[i].set_time(this->saved_times_[k++]);
+  for (EquationsData& data : this->equations_data_) {
+    const auto nc = static_cast<std::size_t>(data.nb_coefficients);
+    for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
+      if (!data.theta_time[i % nc]) continue;
+      data.coefficients[i].set_time(this->saved_times_[k++]);
     }
   }
   this->saved_times_.clear();
@@ -905,12 +990,12 @@ void PointIntegratorBase<VARS>::velocity_at_points(
   const int nip = ir.GetNPoints();
   const int dim = this->velocity_dim_;
   bool has_velocity = false;
-  for (ResolvedEquations& resolved : this->resolved_) {
-    for (std::size_t r = 0; r < resolved.velocity.size(); ++r) {
-      VelocityField& velocity = resolved.velocity[r];
+  for (EquationsData& data : this->equations_data_) {
+    for (std::size_t r = 0; r < data.velocity.size(); ++r) {
+      VelocityField& velocity = data.velocity[r];
       if (!velocity.active()) continue;
       has_velocity = true;
-      std::vector<double>& v = resolved.velocity_values[r];
+      std::vector<double>& v = data.velocity_values[r];
       v.assign(static_cast<std::size_t>(nip * dim), 0.);
       if (velocity.mode() == VelocityField::Mode::Components) {
         for (int d = 0; d < dim; ++d) {
@@ -1006,11 +1091,11 @@ void PointIntegratorBase<VARS>::interpolate_fields(const int dim) {
 template <class VARS>
 void PointIntegratorBase<VARS>::start_lumped_masses(
     const mfem::Array<const mfem::FiniteElement*>& el) {
-  for (const ResolvedEquations& resolved : this->resolved_) {
-    if (!resolved.lumped) continue;
-    for (int r = 0; r < resolved.rows.size(); ++r) {
-      mfem::Vector& m = resolved.lumped_mass[static_cast<std::size_t>(r)];
-      m.SetSize(el[resolved.rows.block(r)]->GetDof());
+  for (const EquationsData& data : this->equations_data_) {
+    if (!data.lumped) continue;
+    for (int r = 0; r < data.rows.size(); ++r) {
+      mfem::Vector& m = data.lumped_mass[static_cast<std::size_t>(r)];
+      m.SetSize(el[data.rows.block(r)]->GetDof());
       m = 0.;
     }
   }
@@ -1025,14 +1110,14 @@ void PointIntegratorBase<VARS>::start_lumped_masses(
 template <class VARS>
 void PointIntegratorBase<VARS>::add_lumped_residual(
     const mfem::Array<mfem::Vector*>& elvect) const {
-  for (const ResolvedEquations& resolved : this->resolved_) {
-    if (!resolved.lumped) continue;
-    for (int r = 0; r < resolved.rows.size(); ++r) {
+  for (const EquationsData& data : this->equations_data_) {
+    if (!data.lumped) continue;
+    for (int r = 0; r < data.rows.size(); ++r) {
       const auto ur = static_cast<std::size_t>(r);
-      const int slot = resolved.field_slots[ur * static_cast<std::size_t>(resolved.nb_members)];
+      const int slot = data.field_slots[ur * static_cast<std::size_t>(data.nb_members)];
       const mfem::Vector& u = *this->slot_ptr_[static_cast<std::size_t>(slot)];
-      const mfem::Vector& m = resolved.lumped_mass[ur];
-      mfem::Vector& y = *elvect[resolved.rows.block(r)];
+      const mfem::Vector& m = data.lumped_mass[ur];
+      mfem::Vector& y = *elvect[data.rows.block(r)];
       for (int a = 0; a < m.Size(); ++a) y(a) += m(a) * u(a);
     }
   }
@@ -1052,11 +1137,11 @@ void PointIntegratorBase<VARS>::complete_element_matrices(
     const mfem::Array2D<mfem::DenseMatrix*>& elmats) const {
   const int nb = el.Size();
   // Lumped mass terms: diagonal m_a in the block (row, row)
-  for (const ResolvedEquations& resolved : this->resolved_) {
-    if (!resolved.lumped) continue;
-    for (int r = 0; r < resolved.rows.size(); ++r) {
-      const int row = resolved.rows.block(r);
-      const mfem::Vector& m = resolved.lumped_mass[static_cast<std::size_t>(r)];
+  for (const EquationsData& data : this->equations_data_) {
+    if (!data.lumped) continue;
+    for (int r = 0; r < data.rows.size(); ++r) {
+      const int row = data.rows.block(r);
+      const mfem::Vector& m = data.lumped_mass[static_cast<std::size_t>(r)];
       mfem::DenseMatrix& elmat = *elmats(row, row);
       if (elmat.Height() == 0) {
         elmat.SetSize(el[row]->GetDof(), el[row]->GetDof());
