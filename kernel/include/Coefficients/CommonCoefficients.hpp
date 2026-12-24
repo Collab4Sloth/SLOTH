@@ -106,6 +106,7 @@ class W : public FunctionCoefficient {
                    F, gradient, hessian);
     return true;
   }
+  bool has_batch() const final { return true; }
   int batch_nb_variables() const final { return WEval::nb_variables; }
 };
 
@@ -180,6 +181,7 @@ class Fw : public FunctionCoefficient {
                    F, gradient, hessian);
     return true;
   }
+  bool has_batch() const final { return true; }
   int batch_nb_variables() const final { return FwEval::nb_variables; }
 };
 
@@ -255,6 +257,7 @@ class H : public FunctionCoefficient {
                    F, gradient, hessian);
     return true;
   }
+  bool has_batch() const final { return true; }
   int batch_nb_variables() const final { return HEval::nb_variables; }
 };
 
@@ -333,6 +336,7 @@ class Log : public FunctionCoefficient {
                    F, gradient, hessian);
     return true;
   }
+  bool has_batch() const final { return true; }
   int batch_nb_variables() const final { return LogEval::nb_variables; }
 };
 

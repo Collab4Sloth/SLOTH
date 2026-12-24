@@ -29,6 +29,7 @@
 #include <tuple>
 #include <vector>
 
+#include "Integrators/Physics/ListPhysics.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 #include "sloth_unit.hpp"
@@ -37,31 +38,24 @@ namespace {
 using namespace Sloth2D;
 
 /**
- * @brief Custom diffusion integrator whose diffusion coefficient is the custom quantity
- *        "MyConductivity".
+ * @brief Custom physics: diffusion of each block whose conductivity is the custom quantity
+ *        "MyConductivity" (term DiffusionFlux of the kernel, coefficient read by its name).
  */
-template <class VARS>
-class NamedConductivityIntegrator : public DiffusionNLFormIntegrator<VARS> {
- public:
-  NamedConductivityIntegrator(Geometry geometry, const double time_step,
-                              const std::vector<mfem::ParGridFunction>& u_old,
-                              const std::vector<mfem::ParGridFunction>& aux_old,
-                              const Parameters& params, std::vector<VARS*> auxvars,
-                              const std::vector<Coefficients>& coefficients)
-      : DiffusionNLFormIntegrator<VARS>(geometry, time_step, u_old, aux_old, params, auxvars,
-                                        coefficients) {
-    this->integrator_name_ = "NamedConductivity";
-    this->expected_list_.push_back(GlossaryType::Custom);
-  }
+struct NamedConductivity {
+  static constexpr const char* name = "NamedConductivity";
+  static constexpr bool supports_theta = true;
 
- protected:
-  void get_coefficients() override {
-    this->check_custom_coefficient_names({"MyConductivity"});
-    for (unsigned int i = 0; i < this->nb_blk_; i++) {
-      this->diffusion.add(*(this->get_coefficient(i, "MyConductivity", 0)));
-    }
+  static auto system(const weak_form::Blocks& blocks) {
+    const weak_form::Family u = blocks.all();
+    return weak_form::System{weak_form::Equations<physics::DiffusionFlux>{
+        .rows = u,
+        .fields = {weak_form::Theta(u)},
+        .coefficients = {weak_form::Custom("MyConductivity").of_variable(u)}}};
   }
 };
+
+template <class VARS>
+using NamedConductivityIntegrator = weak_form::PointIntegrator<VARS, NamedConductivity>;
 
 /**
  * @brief Steady heat conduction on the unit square (4 x 4 quadrangles, Q1), T = 1 on x = 0 and

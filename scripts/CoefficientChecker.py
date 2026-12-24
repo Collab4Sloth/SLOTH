@@ -261,8 +261,9 @@ def _check_names(item, out: _Collector) -> Dict[str, List[str]]:
     categories["time"] = [k for k, v in constants.items() if v == TIME_VALUE]
     categories["constant"] = [k for k, v in constants.items() if v != TIME_VALUE]
 
-    if not categories["variable"]:
-        out.error("at least one variable must be declared in 'variables'")
+    # No variable: function of the auxiliary variables, coordinates or time only
+    if not categories["variable"] and item.get("variational", False):
+        out.error("a variational coefficient needs at least one variable in 'variables'")
 
     variational = item.get("variational", False)
     counts = Counter(n for names in categories.values() for n in names)

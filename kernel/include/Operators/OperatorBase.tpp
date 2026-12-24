@@ -37,7 +37,8 @@
 #include "AnalyticalFunctions/AnalyticalFunctions.hpp"
 #include "BCs/BoundaryConditions.hpp"
 #include "Coefficients/Coefficients.hpp"
-#include "Integrators/ListIntegrators.hpp"
+#include "Integrators/Physics/ListPhysics.hpp"
+#include "Integrators/SystemEnergyNLFormIntegrator.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Options/Options.hpp"
 #include "Parameters/Parameter.hpp"
@@ -751,9 +752,9 @@ void OperatorBase<T, DIM>::ComputeIntegral(const int& it, const double& t, const
  * coefficients of the operator (FreeEnergy and, if given, GradientEnergy of block 0):
  *   Density = int (f + g),  Sigma = 2 int g             (FreeEnergy f(u), GradientEnergy g)
  *   Density = int f,        Sigma = 2 int (f - f(u, 0))  (variational FreeEnergy f(u, grad u))
- * Computed element by element by SlothNLFormIntegrator::system_energies (evaluation by batch at
- * the integration points). Sigma is saved if the energies
- * have an interface part (GradientEnergy given or variational FreeEnergy).
+ * Computed element by element by SystemEnergyNLFormIntegrator::system_energies (evaluation by
+ * batch at the integration points). Sigma is saved if the energies have an interface part
+ * (GradientEnergy given or variational FreeEnergy).
  *
  * @tparam T Finite Element collection (mfem object)
  * @tparam DIM Spatial dimension
@@ -839,7 +840,7 @@ void OperatorBase<T, DIM>::ComputeDofs(const int& it, const double& t, const dou
  * @brief Compute the integrals of coefficients on the domain (column "<name>_integral[-]" of the
  * time-specialized outputs)
  *
- * Computed element by element by SlothNLFormIntegrator::coefficient_integrals, at the
+ * Computed element by element by SystemEnergyNLFormIntegrator::coefficient_integrals, at the
  * integration points of the assembly, with the current values of the variables and of the
  * auxiliary variables.
  *
@@ -1093,69 +1094,75 @@ template <class T, int DIM>
 SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::get_rhs_integrator(
     const double dt, const std::string integrator, const std::vector<mfem::ParGridFunction>& vun,
     const std::vector<mfem::ParGridFunction>& vauxn, const Parameters& all_params) {
+  using VARS = Variables<T, DIM>;
   switch (Integrators::from(integrator)) {
     case Integrators::MassFlux: {
-      return new MassDiffusionFluxNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::MassDiffusionFluxIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::Fick: {
-      return new FickNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      return new physics::FickIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                               this->auxvariables_, this->coefficients_);
     }
     case Integrators::Fourier: {
-      return new FourierNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      return new physics::FourierIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                  this->auxvariables_, this->coefficients_);
     }
     case Integrators::CahnHilliard: {
-      return new CahnHilliardNLFormIntegrator<Variables<T, DIM>>(
+      // Variational FreeEnergy of block 0 -> CahnHilliardVariational
+      return weak_form::make_integrator<VARS, physics::CahnHilliardVariational,
+                                        physics::CahnHilliard>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::AllenCahn: {
-      return new AllenCahnNLFormIntegrator<Variables<T, DIM>>(
+      // Variational FreeEnergy of block 0 -> AllenCahnVariational
+      return weak_form::make_integrator<VARS, physics::AllenCahnVariational, physics::AllenCahn>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::SplitAllenCahn: {
-      return new BlockAllenCahnNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::SplitAllenCahnIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::MeltingTemperature: {
-      return new MeltingTemperatureNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::MeltingTemperatureIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::MeltingCalphad: {
-      return new MeltingCalphadNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::MeltingCalphadIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::MeltingConstant: {
-      return new MeltingConstantNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::MeltingConstantIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::LatentHeat: {
-      return new LatentHeatNLFormIntegrator<Variables<T, DIM>>(
+      // LatentHeat coefficient in a block -> linear variant, else dissipative variant
+      return weak_form::make_integrator<VARS, physics::LatentHeatLinear,
+                                        physics::LatentHeatDissipative>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::SourceTerm: {
-      return new SourceTermNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      return new physics::SourceTermIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                     this->auxvariables_, this->coefficients_);
     }
     case Integrators::Advection: {
-      return new AdvectionNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
+      return new physics::AdvectionIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                    this->auxvariables_, this->coefficients_);
     }
     case Integrators::SplitAdvection: {
-      return new SplitAdvectionNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::SplitAdvectionIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::LinearElasticity: {
-      return new LinearElasticityNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::LinearElasticityIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::ElasticEnergy: {
-      return new ElasticEnergyNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::ElasticEnergyIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     case Integrators::PhaseChangeSource: {
-      return new PhaseChangeSourceNLFormIntegrator<Variables<T, DIM>>(
+      return new physics::PhaseChangeSourceIntegrator<VARS>(
           this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_);
     }
     default:
@@ -1181,30 +1188,29 @@ SlothNLFormIntegrator<Variables<T, DIM>>* OperatorBase<T, DIM>::get_bdr_integrat
     const double dt, const std::string integrator, const std::vector<mfem::ParGridFunction>& vun,
     const std::vector<mfem::ParGridFunction>& vauxn, const Parameters& all_params,
     const unsigned int block, const unsigned int bdr_id) {
+  using VARS = Variables<T, DIM>;
   switch (Integrators::from(integrator)) {
     case Integrators::Neumann: {
-      return new NeumannNLFormIntegrator<Variables<T, DIM>>(this->geometry_, dt, vun, vauxn,
-                                                            all_params, this->auxvariables_,
-                                                            this->coefficients_, block, bdr_id);
-      break;
+      return new physics::NeumannIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                  this->auxvariables_, this->coefficients_, block,
+                                                  bdr_id);
     }
     case Integrators::Robin: {
-      return new RobinNLFormIntegrator<Variables<T, DIM>>(this->geometry_, dt, vun, vauxn,
-                                                          all_params, this->auxvariables_,
-                                                          this->coefficients_, block, bdr_id);
-      break;
+      return new physics::RobinIntegrator<VARS>(this->geometry_, dt, vun, vauxn, all_params,
+                                                this->auxvariables_, this->coefficients_, block,
+                                                bdr_id);
     }
     case Integrators::AdvectionBoundary: {
       // AdvectionBoundary added on boundaries holding an Inflow coefficient.
-      return new AdvectionBoundaryNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_,
-          block, bdr_id);
+      return new physics::AdvectionBoundaryIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                            all_params, this->auxvariables_,
+                                                            this->coefficients_, block, bdr_id);
     }
     case Integrators::AdvectionBoundaryCH: {
       // AdvectionBoundaryCH added on boundaries holding an Inflow coefficient.
-      return new AdvectionBoundaryCHNLFormIntegrator<Variables<T, DIM>>(
-          this->geometry_, dt, vun, vauxn, all_params, this->auxvariables_, this->coefficients_,
-          block, bdr_id);
+      return new physics::AdvectionBoundaryCHIntegrator<VARS>(this->geometry_, dt, vun, vauxn,
+                                                              all_params, this->auxvariables_,
+                                                              this->coefficients_, block, bdr_id);
     }
     default:
       mfem::mfem_error("Boundary Integrators not found. Please check your data.");

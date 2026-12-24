@@ -81,7 +81,7 @@ class UserIntegrator {
 
 /**
  * @brief User integrator whose class follows the constructor convention of the SLOTH
- *        integrators (geometry, time step, previous unknowns, previous auxiliary fields,
+ *        integrators (geometry, time step, previous unknowns, previous auxiliary variables,
  *        parameters, auxiliary variables, coefficients).
  *
  * @details In a data set, use the CustomIntegrator alias of the Sloth1D/2D/3D namespaces, which

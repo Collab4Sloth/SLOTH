@@ -32,7 +32,7 @@
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 /**
- * @brief mfem::ParBlockNonlinearForm whose integrators can prepare the values at the quadrature
+ * @brief mfem::ParBlockNonlinearForm whose integrators can prepare the values at the integration
  * points of the mesh before each assembly.
  *
  * Before the assembly of the residual (Mult) and of the Jacobian (GetGradient), the integrators
@@ -43,7 +43,7 @@
  *
  * GetLocalGradient (not virtual in MFEM, not used in SLOTH) does not prepare the integrators.
  *
- * Without integrator using the quadrature points, nothing is done before the assembly.
+ * Without integrator using the integration points, nothing is done before the assembly.
  *
  * @tparam VARS Template parameter defining the variables
  */

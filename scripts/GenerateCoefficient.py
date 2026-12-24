@@ -601,6 +601,7 @@ def write_class_using_eval(cpp_file, class_name, list_expr, n, coord_vars,
         f.write("                   coordinates, F, gradient, hessian);\n")
         f.write("    return true;\n")
         f.write("  }\n")
+        f.write("  bool has_batch() const final { return true; }\n")
         f.write(f"  int batch_nb_variables() const final {{ return {class_name}Eval::nb_variables; }}\n")
         if coord_vars:
             f.write("  bool uses_coordinates() const final { return true; }\n")
@@ -1049,9 +1050,13 @@ def generate_class_with_functions(list_expr_str1, var_names, explicit_var_names,
     
     # Expand variables with a range if needed
     nb_var_expanded = 0
-    var_names, nb_var_expanded = expand_ranges(var_names, nb_var_expanded)
-    var_names+=","
-    spvars = sp.symbols(var_names)
+    # No variable: function of the auxiliary variables, coordinates or time only (no derivative)
+    if var_names.strip():
+        var_names, nb_var_expanded = expand_ranges(var_names, nb_var_expanded)
+        var_names+=","
+        spvars = sp.symbols(var_names)
+    else:
+        spvars = ()
     n = len(spvars)
     has_auxiliary_variables = False
     if(len(auxiliary_var_names)>0):
@@ -1129,7 +1134,7 @@ def generate_class_with_functions(list_expr_str1, var_names, explicit_var_names,
         # Gradient
         gradient = [sp.diff(expr, v) for v in spvars]
         # Hessian (n x n)
-        hessian = sp.hessian(expr, spvars)
+        hessian = sp.hessian(expr, spvars) if spvars else sp.zeros(0, 0)
 
         list_expr.append([expr]+ list(expr_str1[1:]))
         list_gradient.append([gradient]+ list(expr_str1[1:]))

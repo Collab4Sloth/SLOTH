@@ -1,7 +1,7 @@
 /**
  * @file SystemEnergyNLFormIntegrator.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Integrator computing the energies of the system (no residual, no Jacobian)
+ * @brief Energies of the system and integrals of coefficients (no residual, no Jacobian)
  * @version 0.1
  * @date 2026-11-23
  *
@@ -24,17 +24,20 @@
  *
  */
 #pragma once
+#include <optional>
 #include <vector>
 
+#include "Coefficients/Coefficient.hpp"
+#include "Coefficients/CoefficientAtPoints.hpp"
 #include "Coefficients/Coefficients.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "Parameters/Parameters.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 /**
- * @brief Integrator of the energies of the system: SlothNLFormIntegrator::system_energies with
- * the coefficients of the operator (FreeEnergy and GradientEnergy of block 0). It is not added to
- * the nonlinear forms: it has no residual and no Jacobian.
+ * @brief Quantities integrated on the elements for the outputs: energies of the system (FreeEnergy
+ * and GradientEnergy of block 0) and integrals of coefficients. It is not added to the nonlinear
+ * forms: it has no residual and no Jacobian.
  *
  * @tparam VARS Variables
  */
@@ -57,7 +60,24 @@ class SystemEnergyNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
 
   void init() override {}
 
+  /// Energies of the system on an element (see system_energies)
+  struct SystemEnergies {
+    double density = 0.;    ///< integral of the free energy density
+    double interface = 0.;  ///< twice the integral of the gradient terms
+  };
+  bool prepare_system_energies();
+  bool has_interface_energy() const;
+  SystemEnergies system_energies(const mfem::Array<const mfem::FiniteElement*>& el,
+                                 mfem::ElementTransformation& Tr,
+                                 const mfem::Array<const mfem::Vector*>& elfun);
+  std::vector<double> coefficient_integrals(std::vector<Coefficient>& coefficients,
+                                            const mfem::Array<const mfem::FiniteElement*>& el,
+                                            mfem::ElementTransformation& Tr,
+                                            const mfem::Array<const mfem::Vector*>& elfun);
+
  protected:
+  using Base = SlothNLFormIntegrator<VARS>;
+
   void get_coefficients() override {}
 
   void AssembleElementVector(const mfem::Array<const mfem::FiniteElement*>& /*el*/,
@@ -73,4 +93,25 @@ class SystemEnergyNLFormIntegrator : public SlothNLFormIntegrator<VARS> {
                            const mfem::Array2D<mfem::DenseMatrix*>& /*elmat*/) override {
     MFEM_ABORT("SystemEnergyNLFormIntegrator: no Jacobian, energies of the system only.");
   }
+
+ private:
+  // Energies of the system (see system_energies)
+  std::optional<Coefficient> system_free_energy_;      ///< FreeEnergy of block 0
+  std::optional<Coefficient> system_gradient_energy_;  ///< GradientEnergy of block 0, if given
+  CoefficientAtPoints se_free_energy_;                 ///< free energy at the points
+  CoefficientAtPoints ci_values_;      ///< coefficient at the points (see coefficient_integrals)
+  std::vector<mfem::Vector> se_dofs_;  ///< element dofs of the blocks
+  mfem::Vector se_values_, se_gradients_, se_aux_values_, se_aux_gradients_, se_coordinates_;
+  mfem::Vector se_zero_gradients_, se_zero_aux_gradients_, se_F_, se_F0_;
+  mfem::DenseMatrix se_points_;  ///< physical coordinates of the points (dim x nip)
+
+  void classic_system_energies(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+                               const mfem::IntegrationRule& ir,
+                               const mfem::Array<const mfem::Vector*>& elfun, double& density,
+                               double& interface);
+  void variational_system_energies(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
+                                   const mfem::IntegrationRule& ir, double& density,
+                                   double& interface);
 };
+
+#include "Integrators/SystemEnergyNLFormIntegrator.tpp"

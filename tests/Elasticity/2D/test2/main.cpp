@@ -75,14 +75,15 @@ int main(int argc, char* argv[]) {
   //   f(c, grad c; sigma_h) = c ln c + (1 - c) ln(1 - c) - chi sigma_h c + kappa / 2 |grad c|^2,
   // chi = Omega / (k T) = 1, kappa = 1e-3, mobility M = 1, mean concentration c0 = 0.1.
   // All the values are in coefficients.json.
-  Coefficient lambda_s(Glossary::LameFirstParameter, Scheme::Implicit, SolidLambda());
-  Coefficient mu_s(Glossary::ShearModulus, Scheme::Implicit, SolidMu());
+  Coefficient lambda_s(Glossary::LameFirstParameter, Scheme::Implicit, DegradedLambda());
+  Coefficient mu_s(Glossary::ShearModulus, Scheme::Implicit, DegradedMu());
   Coefficient traction(Glossary::Neumann, Scheme::Implicit, Traction());
   traction.set_bdr_index_coef(std::vector<int>{1});
   Coefficients coefs_ux(lambda_s, mu_s, traction);
   Coefficients coefs_uy(lambda_s, mu_s);
 
-  // Hydrostatic stress sigma_h = (lambda + 2 mu / 3) tr(eps), degraded stiffness g(s) C
+  // Hydrostatic stress sigma_h = (lambda + 2 mu / 3) tr(eps), degraded stiffness g(s) C: same
+  // lambda(s), mu(s), functions of the auxiliary variable s only (no variable)
   Coefficients coefs_sh(lambda_s, mu_s);
 
   // Solute: Cahn-Hilliard with the variational energy density f(c, grad c; sigma_h)
@@ -130,7 +131,9 @@ int main(int argc, char* argv[]) {
   const std::string main_folder_path = "Saves";
   const int frequency = 10;
   const int level_of_detail = 1;
-  std::map<std::string, std::tuple<double, double>> c_integral = {{"c", {-1.e30, 1.e30}}};
+  // Solute enriched by the tension around the pore: integral of c where c > 0.12 (c = 0.1 at the
+  // beginning; at equilibrium, c from 0.05 to 0.17 in the matrix)
+  std::map<std::string, std::tuple<double, double>> c_integral = {{"c", {0.12, 1.}}};
   auto pst_params = [&](const std::string& path) {
     return Parameters(Parameter("main_folder_path", main_folder_path),
                       Parameter("calculation_path", path), Parameter("frequency", frequency),

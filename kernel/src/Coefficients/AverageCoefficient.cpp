@@ -314,6 +314,11 @@ int AverageCoefficient::batch_nb_variables() const {
 }
 
 /**
+ * @brief Evaluation by batch: the one of g
+ */
+bool AverageCoefficient::has_batch() const { return this->coefficient_->has_batch(); }
+
+/**
  * @brief Evaluation by batch (see FunctionCoefficient::eval_batch): g evaluated by batch at each
  * point of the rule, on the host or on the device, and the outputs accumulated with the weights
  * of Average
@@ -325,7 +330,7 @@ bool AverageCoefficient::eval_batch(const int npts, const mfem::Vector& values,
                                     const mfem::Vector& auxiliary_values,
                                     const mfem::Vector& coordinates, mfem::Vector* F,
                                     mfem::Vector* gradient, mfem::Vector* hessian) const {
-  if (this->batch_nb_variables() <= 0) return false;
+  if (!this->has_batch()) return false;
   reset(F);
   reset(gradient);
   reset(hessian);

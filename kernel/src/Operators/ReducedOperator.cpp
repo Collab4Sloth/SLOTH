@@ -116,13 +116,12 @@ mfem::Operator& PhaseFieldReducedOperator::GetGradient(const mfem::Vector& k) co
       if (!LHS_sparse_block || !RHS_sparse_block)
         MFEM_ABORT("Failed to cast operator blocks to mfem::HypreParMatrix");
 
-      if (blocks_to_delete_[i * fes_size_ + j]) {
-        blocks_to_delete_[i * fes_size_ + j].reset();
-      }
-      blocks_to_delete_[i * fes_size_ + j] =
-          std::make_unique<mfem::HypreParMatrix>(*LHS_sparse_block);
-
-      blocks_to_delete_[i * fes_size_ + j]->Add(dt_, *RHS_sparse_block);
+      // LHS + dt RHS with the union of the sparsity patterns. The in-place
+      // HypreParMatrix::Add requires the pattern of the RHS block to be contained in the one of
+      // the LHS block, which fails when a block of the time derivative is empty (the
+      // PointIntegrator assembles only the blocks with a contribution).
+      blocks_to_delete_[i * fes_size_ + j].reset(
+          mfem::Add(1., *LHS_sparse_block, dt_, *RHS_sparse_block));
 
       // Dirichlet conditions (rows of variable i, columns of variable j):
       //  - diagonal block: zero rows and columns, 1 on the diagonal;

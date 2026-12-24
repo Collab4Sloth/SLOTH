@@ -42,7 +42,7 @@
  * This is the layout of an mfem::QuadratureFunction whose vdim is the number of components.
  *
  * An input may have more components per point than the evaluation structure reads (e.g. all the
- * blocks or all the auxiliary fields of an integrator): the first ones are used, as in the point
+ * blocks or all the auxiliary variables of an integrator): the first ones are used, as in the point
  * by point evaluation. The outputs have the size of the structure: n derivatives per point.
  *
  * Each output is computed only if its pointer is not null.

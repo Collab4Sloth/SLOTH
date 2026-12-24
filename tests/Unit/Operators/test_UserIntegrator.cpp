@@ -31,6 +31,7 @@
 #include <tuple>
 #include <vector>
 
+#include "Integrators/Physics/ListPhysics.hpp"
 #include "Sloth/sloth.hpp"
 #include "Sloth/tests.hpp"
 #include "sloth_unit.hpp"
@@ -63,12 +64,13 @@ struct HeatSquare {
 TEST_CASE("UserIntegrator: name of an integrator entry", "[Operators][Extensions]") {
   using namespace Sloth2D;
   const IntegratorEntry<VARS> built_in = "Fourier";
-  const IntegratorEntry<VARS> user = user_integrator<FourierNLFormIntegrator, VARS>("UserFourier");
+  const IntegratorEntry<VARS> user =
+      user_integrator<physics::FourierIntegrator, VARS>("UserFourier");
   CHECK(integrator_name<VARS>(built_in) == "Fourier");
   CHECK(integrator_name<VARS>(user) == "UserFourier");
 
   // Aliases of the Sloth2D namespace
-  const IntegratorList list{"AllenCahn", CustomIntegrator<FourierNLFormIntegrator>("Custom")};
+  const IntegratorList list{"AllenCahn", CustomIntegrator<physics::FourierIntegrator>("Custom")};
   REQUIRE(list.size() == 2);
   CHECK(integrator_name<VARS>(list[0]) == "AllenCahn");
   CHECK(integrator_name<VARS>(list[1]) == "Custom");
@@ -82,7 +84,7 @@ TEST_CASE_METHOD(HeatSquare, "UserIntegrator: right-hand side integrator of a st
           Boundary("upper", 2, "Neumann"), Boundary("left", 3, "Dirichlet", 1.));
   auto vars = VARS(VAR(&spatial, bcs, "T", Glossary::Temperature, 2, 1.5));
 
-  SteadyOPE oper(spatials, {CustomIntegrator<FourierNLFormIntegrator>("UserFourier")});
+  SteadyOPE oper(spatials, {CustomIntegrator<physics::FourierIntegrator>("UserFourier")});
   oper.overload_nl_solver(NLSolverType::NEWTON, newton);
   SteadyPB problem("Heat", oper, vars, {coefs});
   auto coupling = Coupling("Heat", problem);
@@ -121,7 +123,8 @@ TEST_CASE_METHOD(HeatSquare, "UserIntegrator: time derivative integrator of a tr
   };
 
   const mfem::Vector built_in = run("TimeDerivative");
-  const mfem::Vector user = run(user_integrator<TimeNLFormIntegrator, VARS>("UserTimeDerivative"));
+  const mfem::Vector user =
+      run(user_integrator<physics::TimeDerivativeIntegrator, VARS>("UserTimeDerivative"));
   CHECK(max_difference(built_in, user) < 1.e-12);
 }
 
