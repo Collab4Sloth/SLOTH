@@ -221,8 +221,7 @@ Coefficients velocity_with_inflow(double vx, double vy, double inflow, int bdr) 
 std::function<mfem::BlockNonlinearFormIntegrator*(const Context&)> grand_potential_time_maker() {
   const Coefficients none;
   const std::vector<Coefficients> coefficients{
-      Coefficients(Coefficient(Glossary::GrandPotential, Scheme::Implicit,
-                               GrandPotentialTest())),
+      Coefficients(Coefficient(Glossary::GrandPotential, Scheme::Implicit, GrandPotentialTest())),
       none, none, none};
   return [coefficients](const Context& c) {
     const Parameters params(Parameter("species_number", 1));
@@ -537,8 +536,8 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "SplitTimeDerivative: time derivative m
   SECTION("TimeDerivative: no pair") {
     const Context c = context(1);
     const std::vector<Coefficients> none(1);
-    const physics::TimeDerivativeIntegrator<VARS2D> integ(
-        Geometry::Cartesian, c.dt, c.u_old, c.aux_old, c.params, c.auxvars, none);
+    const physics::TimeDerivativeIntegrator<VARS2D> integ(Geometry::Cartesian, c.dt, c.u_old,
+                                                          c.aux_old, c.params, c.auxvars, none);
     CHECK(integ.time_derivative_map().empty());
   }
 }
@@ -551,16 +550,15 @@ double global_sum(const mfem::Vector& v) {
 }
 
 // BDF2 (history u^n, u^{n-1}, a, b): rho* = a rho(u^n) - b rho(u^{n-1}) replaces rho(u_old).
-// With a - b = 1 and u^n = u_old, u^{n-1} = u_old, or with b = 0 and u^n = u_old, rho* = rho(u_old):
-// the residual is the one of implicit Euler, also at a second evaluation point (rho* is kept for
-// the step, the tables of the element are those of the assembly).
+// With a - b = 1 and u^n = u_old, u^{n-1} = u_old, or with b = 0 and u^n = u_old, rho* =
+// rho(u_old): the residual is the one of implicit Euler, also at a second evaluation point (rho* is
+// kept for the step, the tables of the element are those of the assembly).
 TEST_CASE_METHOD(sloth_unit::UnitSquare, "GrandPotentialTime: previous state of BDF2",
                  "[Integrators]") {
   constexpr int nb = 4;
   const Coefficients none;
   const std::vector<Coefficients> coefficients{
-      Coefficients(
-          Coefficient(Glossary::GrandPotential, Scheme::Implicit, GrandPotentialTest())),
+      Coefficients(Coefficient(Glossary::GrandPotential, Scheme::Implicit, GrandPotentialTest())),
       none, none, none};
   const Parameters params(Parameter("species_number", 1));
   const double dt = 0.1;
@@ -576,8 +574,8 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "GrandPotentialTime: previous state of 
   const auto make_form = [&](const std::vector<mfem::ParGridFunction>* u_n,
                              const std::vector<mfem::ParGridFunction>* u_nm1, const double a,
                              const double b) {
-    auto* integ = new physics::GrandPotentialTimeIntegrator<VARS2D>(
-        Geometry::Cartesian, dt, u_old, {}, params, {}, coefficients);
+    auto* integ = new physics::GrandPotentialTimeIntegrator<VARS2D>(Geometry::Cartesian, dt, u_old,
+                                                                    {}, params, {}, coefficients);
     if (u_n != nullptr) integ->set_multistep_history(*u_n, *u_nm1, a, b);
     integ->init();
     auto form = std::make_unique<mfem::ParBlockNonlinearForm>(spaces);
@@ -768,26 +766,23 @@ TEST_CASE_METHOD(SlothSquare, "MeltingCalphad: Jacobian", "[Integrators][derivat
     return aux_variable(phase + "_" + symbol, std::vector<std::string>{phase, symbol},
                         Glossary::Default, f);
   };
-  auto nucleus_fcc = phase_variable("FCC_A1", "nucleus", [](const mfem::Vector& p, double) {
-    return 0.02 * (1. - p[0]);
-  });
+  auto nucleus_fcc = phase_variable(
+      "FCC_A1", "nucleus", [](const mfem::Vector& p, double) { return 0.02 * (1. - p[0]); });
   auto dgm_liquid = phase_variable("LIQUID", "dgm", [](const mfem::Vector& p, double) {
     return p[0] > 0.5 ? 300. * (p[0] - 0.5) : 0.;
   });
-  auto nucleus_liquid = phase_variable("LIQUID", "nucleus", [](const mfem::Vector& p, double) {
-    return 0.01 * p[0] * p[1];
-  });
-  auto dgm_fcc = phase_variable("FCC_A1", "dgm", [](const mfem::Vector& p, double) {
-    return -100. + 50. * p[1];
-  });
+  auto nucleus_liquid = phase_variable(
+      "LIQUID", "nucleus", [](const mfem::Vector& p, double) { return 0.01 * p[0] * p[1]; });
+  auto dgm_fcc = phase_variable("FCC_A1", "dgm",
+                                [](const mfem::Vector& p, double) { return -100. + 50. * p[1]; });
   Context ctx;
   ctx.u_old.push_back(project(phi_old));
   ctx.auxvars = {&nucleus_fcc, &dgm_liquid, &nucleus_liquid, &dgm_fcc};
   ctx.aux_old = {nucleus_fcc.getVariables()[0].get_gf(), dgm_liquid.getVariables()[0].get_gf(),
                  nucleus_liquid.getVariables()[0].get_gf(), dgm_fcc.getVariables()[0].get_gf()};
-  ctx.params = Parameters(Parameter("melting_factor", 2.),
-                          Parameter("primary_phase", std::string("LIQUID")),
-                          Parameter("secondary_phase", std::string("FCC_A1")));
+  ctx.params =
+      Parameters(Parameter("melting_factor", 2.), Parameter("primary_phase", std::string("LIQUID")),
+                 Parameter("secondary_phase", std::string("FCC_A1")));
   SECTION("constant M") {
     auto form = one_block_form(
         fes(), maker<physics::MeltingCalphadIntegrator>(
@@ -840,27 +835,27 @@ TEST_CASE_METHOD(SlothSquare, "PhaseChangeSource: residual and Jacobian",
   ctx.aux_old = {project([c](const mfem::Vector& p) { return 0.4 + 0.1 * p[0] - c; })};
   const mfem::Vector x = random_point();
   SECTION("rho = eta: sum of the residual = c / dt over the unit square") {
-    auto form = one_block_form(
-        fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(
-                   Coefficient(Glossary::Density, Scheme::Implicit, FirstAuxiliary()))})(ctx));
+    auto form =
+        one_block_form(fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(Coefficient(
+                                  Glossary::Density, Scheme::Implicit, FirstAuxiliary()))})(ctx));
     mfem::Vector y(x.Size());
     form->Mult(x, y);
     CHECK_THAT(global_sum(y), Catch::Matchers::WithinRel(c / dt, 1.e-10));
     check_gradient(*form, x);
   }
   SECTION("rho = eta without variable: same residual, zero Jacobian") {
-    auto form = one_block_form(
-        fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(
-                   Coefficient(Glossary::Density, Scheme::Implicit, AuxiliaryOnly()))})(ctx));
+    auto form =
+        one_block_form(fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(Coefficient(
+                                  Glossary::Density, Scheme::Implicit, AuxiliaryOnly()))})(ctx));
     mfem::Vector y(x.Size());
     form->Mult(x, y);
     CHECK_THAT(global_sum(y), Catch::Matchers::WithinRel(c / dt, 1.e-10));
     check_gradient(*form, x);
   }
   SECTION("implicit rho(u, eta) = eta u^2: Jacobian (eta^{n+1} - eta^n) 2 u / dt") {
-    auto form = one_block_form(
-        fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(
-                   Coefficient(Glossary::Density, Scheme::Implicit, AuxiliaryDensity()))})(ctx));
+    auto form =
+        one_block_form(fes(), maker<physics::PhaseChangeSourceIntegrator>({Coefficients(Coefficient(
+                                  Glossary::Density, Scheme::Implicit, AuxiliaryDensity()))})(ctx));
     check_gradient(*form, x);
   }
 }
@@ -1023,7 +1018,8 @@ TEST_CASE_METHOD(SlothSquare, "MassDiffusionFlux: scaling by the temperature", "
   }
   SECTION("the temperature is required to scale") {
     const std::vector<VARS2D*> no_temperature{&dmu_x, &mob};
-    SLOTH_CHECK_MFEM_ERROR_WITH(moment(no_temperature, scale_variables), "No temperature found");
+    SLOTH_CHECK_MFEM_ERROR_WITH(moment(no_temperature, scale_variables),
+                                "the auxiliary variable with the symbol \"T\" is missing");
   }
 }
 
@@ -1464,7 +1460,7 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "AllenCahn, variational free energy: in
   SECTION("classic free energy without capillary coefficient") {
     SLOTH_CHECK_MFEM_ERROR_WITH(allen_cahn({variational_coefficients(Coefficient(
                                     Glossary::FreeEnergy, Scheme::Implicit, W(kOmega)))})(ctx),
-                                "does not match with the expected list");
+                                "a coefficient of the equation of block 0 is missing");
   }
   SECTION("variational free energy with a capillary coefficient") {
     SLOTH_CHECK_MFEM_ERROR_WITH(
@@ -1657,8 +1653,8 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "Fick: integration rule of the highest 
       ctx.u_old.push_back(old);
     }
     auto form = std::make_unique<mfem::ParBlockNonlinearForm>(spaces);
-    form->AddDomainIntegrator(maker<physics::FickIntegrator>(
-        std::vector<Coefficients>(blocks.size(), diffusivity))(ctx));
+    form->AddDomainIntegrator(
+        maker<physics::FickIntegrator>(std::vector<Coefficients>(blocks.size(), diffusivity))(ctx));
     return form;
   };
   auto q1_q2 = make_form({fes.get(), &fes2});
