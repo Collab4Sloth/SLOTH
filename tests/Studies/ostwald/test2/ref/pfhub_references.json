@@ -1,0 +1,12 @@
+{
+  "benchmark": "PFHub benchmark 2a (Ostwald ripening, square domain, periodic boundary conditions)",
+  "source": "NIST PFHub, https://pages.nist.gov/pfhub (https://github.com/usnistgov/pfhub). Files downloaded by tests/tools/fetch_references.py, not stored in the SLOTH repository.",
+  "references": [
+    {"name": "moose_2a_ia", "url": "https://gist.githubusercontent.com/wd15/41e21ea1090057c42a59380d90367763/raw/eba1e44ec25a2d9a906b2c802596778892b2f676/hackathon_p2_PBC_IA_dfdt.csv",
+     "time": "time", "energy": "TotalEnergy",
+     "description": "MOOSE, A. M. Jokisaari, BDF2 + IterationAdaptive time-step, AMR (Jokisaari et al., Comput. Mater. Sci. 126, 2017)"},
+    {"name": "moose_2a_sta", "url": "https://gist.githubusercontent.com/wd15/41e21ea1090057c42a59380d90367763/raw/eba1e44ec25a2d9a906b2c802596778892b2f676/hackathon_p2_PBC_STA_dfdt.csv",
+     "time": "time", "energy": "TotalEnergy",
+     "description": "MOOSE, A. M. Jokisaari, BDF2 + SolutionTimeAdaptive time-step, AMR (Jokisaari et al., Comput. Mater. Sci. 126, 2017)"}
+  ]
+}

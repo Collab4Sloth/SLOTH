@@ -15,7 +15,7 @@ echo "Your destination directory on Topaze: $DEST_DIR"
 # Only what SLOTH uses (MUMPS: optional direct solver). For more than ~2 billion
 # unknowns, add "^hypre+mixedint" (64-bit global indices) in both parts.
 MFEM_SPEC="mfem@4.9.0+mpi+mumps"
-SLOTH_TAG=v2.2.0
+SLOTH_TAG=v2.3.0
 
 cd $WORK_DIR
 

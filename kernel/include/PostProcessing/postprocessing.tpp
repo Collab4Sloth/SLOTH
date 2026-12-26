@@ -93,6 +93,8 @@ template <class T, class DC, int DIM>
 void PostProcessing<T, DC, DIM>::get_specialized_parameters() {
   this->enable_compute_energies_ =
       this->params_.template get_param_value_or_default<bool>("enable_compute_energies", true);
+  this->enable_compute_dofs_ =
+      this->params_.template get_param_value_or_default<bool>("enable_compute_dofs", false);
 
   // Frequency (in iterations) of the specialized values (CSV): errors, isovalues, integrals and
   // energies are computed when iteration % specialized_frequency == 0 (1: each iteration)
@@ -488,6 +490,19 @@ bool PostProcessing<T, DC, DIM>::get_enable_save_specialized_at_iter() {
 template <class T, class DC, int DIM>
 bool PostProcessing<T, DC, DIM>::get_enable_compute_energies() {
   return this->enable_compute_energies_;
+}
+
+/**
+ * @brief Get the flag enabling the computation of the number of degrees of freedom
+ *
+ * @tparam T mfem FECollection
+ * @tparam DC mfem DataCollection
+ * @tparam DIM Spatial dimension
+ * @return true if the column "DOFs[-]" is written in the CSV files
+ */
+template <class T, class DC, int DIM>
+bool PostProcessing<T, DC, DIM>::get_enable_compute_dofs() {
+  return this->enable_compute_dofs_;
 }
 
 /**

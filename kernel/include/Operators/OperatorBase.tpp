@@ -813,6 +813,29 @@ void OperatorBase<T, DIM>::ComputeEnergies(const int& it, const double& t, const
 }
 
 /**
+ * @brief Compute the number of degrees of freedom of the operator (column "DOFs[-]" of the
+ * time-specialized outputs)
+ *
+ * Sum over all the variables of the operator of the global number of true degrees of freedom of
+ * their finite element spaces (so, with AMR, the number of degrees of freedom of the current mesh).
+ *
+ * @tparam T Finite Element collection (mfem object)
+ * @tparam DIM Spatial dimension
+ * @param it Current iteration
+ * @param t Current time
+ * @param dt Current time step
+ */
+template <class T, int DIM>
+void OperatorBase<T, DIM>::ComputeDofs(const int& it, const double& t, const double& dt) {
+  HYPRE_BigInt ndofs = 0;
+  for (int i = 0; i < this->fes_.Size(); ++i) {
+    ndofs += this->fes_[i]->GlobalTrueVSize();
+  }
+  this->time_specialized_.emplace(IterationKey(it, dt, t),
+                                  SpecializedValue("DOFs[-]", static_cast<double>(ndofs)));
+}
+
+/**
  * @brief Compute the integrals of coefficients on the domain (column "<name>_integral[-]" of the
  * time-specialized outputs)
  *

@@ -70,6 +70,9 @@ class PostProcessing {
   int level_of_detail_;
   int specialized_frequency_;
   bool enable_compute_energies_;
+  /// Number of degrees of freedom of the problem in the CSV files (parameter "enable_compute_dofs",
+  /// false by default): column "DOFs[-]", sum over all the variables of the problem
+  bool enable_compute_dofs_{false};
   bool enable_save_specialized_at_iter_;
   /// Significant digits of the values written in the *_time_specialized.csv files (parameter
   /// "csv_precision", 6 by default: precision of the standard streams)
@@ -121,6 +124,7 @@ class PostProcessing {
   std::string get_post_processing_directory();
   bool get_enable_save_specialized_at_iter();
   bool get_enable_compute_energies();
+  bool get_enable_compute_dofs();
   std::map<std::string, double> get_iso_val_to_compute();
   std::map<std::string, std::tuple<double, double>> get_integral_to_compute();
 
