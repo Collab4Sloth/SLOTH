@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "Coefficients/Coefficients.hpp"
+#include "Integrators/ReferenceShapes.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "Integrators/WeakForm/Composition.hpp"
 #include "Integrators/WeakForm/Point.hpp"
@@ -183,10 +184,10 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                        const mfem::IntegrationRule& ir, const bool jacobian);
 
   // Shape functions and fields at the current point
-  void prepare_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el, const int dim);
+  void prepare_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
+                            const mfem::IntegrationRule& ir, const int dim);
 
-  void calc_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
-                         mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
+  void calc_block_shapes(mfem::ElementTransformation& Tr, const int q);
 
   const mfem::Vector& block_shape(const int b) const;
   const mfem::DenseMatrix& block_dshape(const int b) const;
@@ -332,9 +333,15 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   //////////////////////////////////////////////////////////////////////////////
   // Shape functions of the blocks and contribution of a point
   //////////////////////////////////////////////////////////////////////////////
+  /// Shape functions on the reference element, for each finite element and rule already met
+  std::list<ReferenceShapes> reference_shapes_;
+  const ReferenceShapes& find_reference_shapes(const mfem::FiniteElement& fe,
+                                               const mfem::IntegrationRule& ir);
+
   // Shape functions of each distinct finite element of the blocks: block of reference pt_group_[b],
   // group 0 in pt_shape_ and pt_dshape_
   std::vector<int> pt_group_;
+  std::vector<const ReferenceShapes*> pt_reference_;  ///< on the reference element: [b]
   mfem::Vector pt_shape_;
   mfem::DenseMatrix pt_dshape_;
   std::vector<mfem::Vector> pt_shapes_;

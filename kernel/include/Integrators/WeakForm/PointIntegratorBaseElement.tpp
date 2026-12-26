@@ -584,18 +584,39 @@ void PointIntegratorBase<VARS>::prepare_point_data(const int dim, const bool jac
 //////////////////////////////////////////////////////////////////////////////
 
 /**
+ * @brief Shape functions of a finite element on the reference element, at the points of a rule:
+ * computed the first time, then read.
+ *
+ * @tparam VARS Variables of the problem
+ * @param fe Finite element
+ * @param ir Integration rule
+ * @return Shape functions (address kept during the life of the integrator)
+ */
+template <class VARS>
+const ReferenceShapes& PointIntegratorBase<VARS>::find_reference_shapes(
+    const mfem::FiniteElement& fe, const mfem::IntegrationRule& ir) {
+  for (const ReferenceShapes& shapes : this->reference_shapes_) {
+    if (shapes.is_for(fe, ir)) return shapes;
+  }
+  return this->reference_shapes_.emplace_back(fe, ir, this->point_gradients_);
+}
+
+/**
  * @brief Prepares the shape functions of the blocks: the blocks with the same finite element (same
  * object) share those of the first of them (pt_group_).
  *
  * @tparam VARS Variables of the problem
  * @param el Finite element of each block
+ * @param ir Integration rule of the element
  * @param dim Dimension of the space
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::prepare_block_shapes(
-    const mfem::Array<const mfem::FiniteElement*>& el, const int dim) {
+    const mfem::Array<const mfem::FiniteElement*>& el, const mfem::IntegrationRule& ir,
+    const int dim) {
   const int nb = el.Size();
   this->pt_group_.assign(static_cast<std::size_t>(nb), 0);
+  this->pt_reference_.assign(static_cast<std::size_t>(nb), nullptr);
   this->pt_shapes_.resize(static_cast<std::size_t>(nb));
   this->pt_dshapes_.resize(static_cast<std::size_t>(nb));
   for (int b = 0; b < nb; ++b) {
@@ -608,6 +629,7 @@ void PointIntegratorBase<VARS>::prepare_block_shapes(
     }
     this->pt_group_[static_cast<std::size_t>(b)] = g;
     if (g != b) continue;
+    this->pt_reference_[static_cast<std::size_t>(b)] = &this->find_reference_shapes(*el[b], ir);
     const int nd = el[b]->GetDof();
     if (b == 0) {
       this->pt_shape_.SetSize(nd);
@@ -620,25 +642,25 @@ void PointIntegratorBase<VARS>::prepare_block_shapes(
 }
 
 /**
- * @brief Shape functions and their physical gradients at ip of each distinct finite element of
- * the blocks (see prepare_block_shapes). The integration point of Tr must be ip.
+ * @brief Shape functions and their physical gradients at the point q of each distinct finite
+ * element of the blocks (see prepare_block_shapes): read on the reference element, the gradients
+ * multiplied by the inverse Jacobian. The integration point of Tr must be the point q.
  *
  * @tparam VARS Variables of the problem
- * @param el Finite element of each block
  * @param Tr Transformation of the element
- * @param ip Integration point
+ * @param q Index of the point in the integration rule
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::calc_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
-                                                  mfem::ElementTransformation& Tr,
-                                                  const mfem::IntegrationPoint& ip) {
-  for (int b = 0; b < el.Size(); ++b) {
+void PointIntegratorBase<VARS>::calc_block_shapes(mfem::ElementTransformation& Tr, const int q) {
+  const int nb = static_cast<int>(this->pt_group_.size());
+  for (int b = 0; b < nb; ++b) {
     if (this->pt_group_[static_cast<std::size_t>(b)] != b) continue;
+    const ReferenceShapes& reference = *this->pt_reference_[static_cast<std::size_t>(b)];
     mfem::Vector& shape = b == 0 ? this->pt_shape_ : this->pt_shapes_[static_cast<std::size_t>(b)];
     mfem::DenseMatrix& dshape =
         b == 0 ? this->pt_dshape_ : this->pt_dshapes_[static_cast<std::size_t>(b)];
-    el[b]->CalcShape(ip, shape);
-    if (this->point_gradients_) el[b]->CalcPhysDShape(Tr, dshape);
+    shape = reference.shape(q);
+    if (this->point_gradients_) mfem::Mult(reference.dshape(q), Tr.InverseJacobian(), dshape);
   }
 }
 
