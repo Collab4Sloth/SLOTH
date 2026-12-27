@@ -368,6 +368,9 @@ bool ProductCoefficient::eval_batch(const int npts, const mfem::Vector& values,
   const bool need_gradient = gradient != nullptr || want_hessian;
   // Gradient with the explicit factors held constant: only for the second derivatives
   const bool separate_implicit_gradient = want_hessian && this->has_explicit_term();
+  // Loops where the factors are evaluated (see eval_at_points)
+  const bool use_device = values.UseDevice() || explicit_values.UseDevice() ||
+                          auxiliary_values.UseDevice() || coordinates.UseDevice();
 
   // Product of the first factors and its gradient: in the outputs if requested
   mfem::Vector& P = F != nullptr ? *F : this->product_F_;
@@ -410,35 +413,35 @@ bool ProductCoefficient::eval_batch(const int npts, const mfem::Vector& values,
     }
 
     // Data read and written where the loop runs (host or device)
-    P.UseDevice(true);
-    this->term_F_.UseDevice(true);
-    double* p = P.ReadWrite();
-    const double* f = this->term_F_.Read();
+    P.UseDevice(use_device);
+    this->term_F_.UseDevice(use_device);
+    double* p = P.ReadWrite(use_device);
+    const double* f = this->term_F_.Read(use_device);
     double* dp = nullptr;
     const double* df = nullptr;
     if (need_gradient) {
-      dP.UseDevice(true);
-      this->term_gradient_.UseDevice(true);
-      dp = dP.ReadWrite();
-      df = this->term_gradient_.Read();
+      dP.UseDevice(use_device);
+      this->term_gradient_.UseDevice(use_device);
+      dp = dP.ReadWrite(use_device);
+      df = this->term_gradient_.Read(use_device);
     }
     double* dpi = nullptr;
     if (separate_implicit_gradient) {
-      dPi.UseDevice(true);
-      dpi = dPi.ReadWrite();
+      dPi.UseDevice(use_device);
+      dpi = dPi.ReadWrite(use_device);
     }
     const double* dpi_read = separate_implicit_gradient ? dpi : dp;
     double* d2p = nullptr;
     const double* d2f = nullptr;
     if (want_hessian) {
-      hessian->UseDevice(true);
-      d2p = hessian->ReadWrite();
+      hessian->UseDevice(use_device);
+      d2p = hessian->ReadWrite(use_device);
     }
     if (term_hessian) {
-      this->term_hessian_.UseDevice(true);
-      d2f = this->term_hessian_.Read();
+      this->term_hessian_.UseDevice(use_device);
+      d2f = this->term_hessian_.Read(use_device);
     }
-    mfem::forall(npts, [=] MFEM_HOST_DEVICE(int q) {
+    mfem::forall_switch(use_device, npts, [=] MFEM_HOST_DEVICE(int q) {
       const double pq = p[q];
       const double fq = f[q];
       // Second derivatives first: they use the gradients and the value of the previous product
@@ -550,6 +553,11 @@ bool ProductCoefficient::eval_variational_batch(
   }
   const bool second = outputs.d2f_dvar2 != nullptr || outputs.d2f_dvar_dgrad != nullptr ||
                       outputs.d2f_dgrad2 != nullptr;
+  // Loops where the factors are evaluated (see eval_variational_at_points)
+  const bool use_device = values.UseDevice() || explicit_values.UseDevice() ||
+                          auxiliary_values.UseDevice() || gradients.UseDevice() ||
+                          explicit_gradients.UseDevice() || auxiliary_gradients.UseDevice() ||
+                          coordinates.UseDevice();
 
   // Product of the first factors and its derivatives (work arrays)
   mfem::Vector& P = this->product_F_;
@@ -604,14 +612,14 @@ bool ProductCoefficient::eval_variational_batch(
     }
 
     // Data read and written where the loop runs (host or device)
-    auto rw = [](mfem::Vector& v) {
-      v.UseDevice(true);
-      return v.ReadWrite();
+    auto rw = [use_device](mfem::Vector& v) {
+      v.UseDevice(use_device);
+      return v.ReadWrite(use_device);
     };
-    auto rd = [](const mfem::Vector* v) -> const double* {
+    auto rd = [use_device](const mfem::Vector* v) -> const double* {
       if (v == nullptr) return nullptr;
-      v->UseDevice(true);
-      return v->Read();
+      v->UseDevice(use_device);
+      return v->Read(use_device);
     };
     double* p = rw(P);
     double* pv = rw(Pv);
@@ -625,7 +633,7 @@ bool ProductCoefficient::eval_variational_batch(
     const double* fvv = rd(term.d2f_dvar2);
     const double* fvg = rd(term.d2f_dvar_dgrad);
     const double* fgg = rd(term.d2f_dgrad2);
-    mfem::forall(npts, [=] MFEM_HOST_DEVICE(int q) {
+    mfem::forall_switch(use_device, npts, [=] MFEM_HOST_DEVICE(int q) {
       const double pq = p[q];
       const double fq = f[q];
       const double* Gv = pv + q * n;

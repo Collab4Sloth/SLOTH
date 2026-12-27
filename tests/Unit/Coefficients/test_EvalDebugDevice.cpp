@@ -65,6 +65,11 @@ void use_debug_device() {
   REQUIRE(mfem::Device::Allows(mfem::Backend::DEBUG_DEVICE));
 }
 
+/// @brief Inputs evaluated on the device, as the values at all the points of a mesh
+void use_device(const std::vector<const mfem::Vector*>& inputs) {
+  for (const mfem::Vector* v : inputs) v->UseDevice(true);
+}
+
 /// @brief Values of the structure eval at one point (host)
 template <class EVAL>
 void eval_on_host(const EVAL& eval, const std::vector<double>& values,
@@ -96,7 +101,9 @@ TEST_CASE("eval_at_points on the debug device: auxiliary variables and time (Fun
   }
   mfem::Vector F(npts), gradient(npts), hessian(npts);
   const FunctionCEval eval;
+  use_device({&values, &auxiliary});
   eval_at_points(eval, npts, time, values, none, auxiliary, none, &F, &gradient, &hessian);
+  REQUIRE(F.UseDevice());
 
   // Results written on the device: copied back to the host before being read
   F.HostRead();
@@ -127,6 +134,7 @@ TEST_CASE("eval_at_points on the debug device: two variables and explicit variab
     u_exp(n * q) = -1. + 0.3 * q;
     u_exp(n * q + 1) = 2.;
   }
+  use_device({&u, &u_exp});
 
   SECTION("gradient and Hessian only") {
     mfem::Vector gradient(n * npts), hessian(n * n * npts);
@@ -156,7 +164,6 @@ TEST_CASE("eval_at_points on the debug device: two variables and explicit variab
     // u is scaled by 2 on the device: the second evaluation must read the device copy
     mfem::Vector F1(npts), F2(npts);
     eval_at_points(FunctionDEval{}, npts, 0., u, u_exp, none, none, &F1);
-    u.UseDevice(true);
     double* d_u = u.ReadWrite();
     mfem::forall(n * npts, [=] MFEM_HOST_DEVICE(int k) { d_u[k] *= 2.; });
     eval_at_points(FunctionDEval{}, npts, 0., u, u_exp, none, none, &F2);
@@ -175,6 +182,38 @@ TEST_CASE("eval_at_points on the debug device: two variables and explicit variab
   }
 }
 
+TEST_CASE("Inputs on the host: evaluated on the host, device available (FunctionD)",
+          "[Coefficients][eval][device]") {
+  // As the values at the points of one element: without any HostRead, reading an output or an
+  // input left on the device would stop the program
+  use_debug_device();
+  constexpr int n = FunctionDEval::nb_variables;
+  mfem::Vector u(n * npts), u_exp(n * npts), none;
+  for (int q = 0; q < npts; ++q) {
+    u(n * q) = 1. + q;
+    u(n * q + 1) = 0.5 * q;
+    u_exp(n * q) = -1. + 0.3 * q;
+    u_exp(n * q + 1) = 2.;
+  }
+  FunctionD fd;
+  ProductCoefficient product({&fd, &fd});
+  mfem::Vector F(npts), gradient(n * npts), F_prod(npts);
+  eval_at_points(FunctionDEval{}, npts, 0., u, u_exp, none, none, &F, &gradient);
+  REQUIRE(product.eval_batch(npts, u, u_exp, none, none, &F_prod, nullptr, nullptr));
+  CHECK(!F.UseDevice());
+  CHECK(!F_prod.UseDevice());
+  for (int q = 0; q < npts; ++q) {
+    CAPTURE(q);
+    double f = 0.;
+    std::vector<double> g, h;
+    eval_on_host(FunctionDEval{}, {u(n * q), u(n * q + 1)}, {u_exp(n * q), u_exp(n * q + 1)}, {},
+                 {}, 0., f, g, h);
+    check_close(F(q), f);
+    check_close(F_prod(q), f * f);
+    for (int i = 0; i < n; ++i) check_close(gradient(n * q + i), g[static_cast<std::size_t>(i)]);
+  }
+}
+
 TEST_CASE("eval_at_points on the debug device: coordinates (FunctionE)",
           "[Coefficients][eval][device]") {
   use_debug_device();
@@ -185,6 +224,7 @@ TEST_CASE("eval_at_points on the debug device: coordinates (FunctionE)",
     coordinates(dim * q) = 0.2 * q;
     coordinates(dim * q + 1) = 1.;
   }
+  use_device({&values, &coordinates});
   eval_at_points(FunctionEEval{}, npts, 0., values, none, none, coordinates, &F);
   F.HostRead();
   values.HostRead();
@@ -208,6 +248,7 @@ TEST_CASE("Sum and product on the debug device: D + D and D * D (FunctionD)",
     u_exp(n * q) = -1. + 0.3 * q;
     u_exp(n * q + 1) = 2.;
   }
+  use_device({&u, &u_exp});
   FunctionD fd;
   SumCoefficient sum({&fd, &fd});
   ProductCoefficient product({&fd, &fd});
@@ -274,6 +315,8 @@ TEST_CASE("eval_variational_at_points on the debug device: gradients (EnergySemi
   outputs.d2f_dvar2 = &d2f_dvar2;
   outputs.d2f_dvar_dgrad = &d2f_dvar_dgrad;
   outputs.d2f_dgrad2 = &d2f_dgrad2;
+  use_device({&values, &explicit_values, &auxiliary, &gradients, &explicit_gradients,
+              &auxiliary_gradients, &coordinates});
   eval_variational_at_points(EVAL{}, npts, time, values, explicit_values, auxiliary, gradients,
                              explicit_gradients, auxiliary_gradients, coordinates, outputs);
 

@@ -148,17 +148,21 @@ void eval_variational_at_points(const EVAL& eval, const int npts, const double t
               "eval_variational_at_points: d2f_dgrad2_isotropic requested for a coefficient "
               "which is not isotropic");
 
+  // The loop runs on the device if an input is there (UseDevice), as the operations of mfem::Vector
+  const bool use_device = values.UseDevice() || explicit_values.UseDevice() ||
+                          auxiliary_values.UseDevice() || gradients.UseDevice() ||
+                          explicit_gradients.UseDevice() || auxiliary_gradients.UseDevice() ||
+                          coordinates.UseDevice();
+
   // Data are read and written where the loop runs (host or device). An empty vector (no
   // explicit variable, no point...) is not accessed: nullptr.
-  auto read = [](const mfem::Vector& v) -> const double* {
-    if (v.Size() == 0) return nullptr;
-    v.UseDevice(true);
-    return v.Read();
+  auto read = [use_device](const mfem::Vector& v) -> const double* {
+    return v.Size() == 0 ? nullptr : v.Read(use_device);
   };
-  auto write = [](mfem::Vector* v) -> double* {
+  auto write = [use_device](mfem::Vector* v) -> double* {
     if (v == nullptr || v->Size() == 0) return nullptr;
-    v->UseDevice(true);
-    return v->Write();
+    v->UseDevice(use_device);
+    return v->Write(use_device);
   };
   const double* d_values = read(values);
   const double* d_explicit = read(explicit_values);
@@ -177,7 +181,7 @@ void eval_variational_at_points(const EVAL& eval, const int npts, const double t
 
   // Copied by value in the loop (host or device)
   const EVAL e = eval;
-  mfem::forall(npts, [=] MFEM_HOST_DEVICE(int q) {
+  mfem::forall_switch(use_device, npts, [=] MFEM_HOST_DEVICE(int q) {
     VariationalOutputs out;
     out.F = d_F ? d_F + q : nullptr;
     out.df_dvar = d_df_dvar ? d_df_dvar + q * n : nullptr;
