@@ -138,13 +138,13 @@ std::vector<std::pair<int, int>> PointIntegrator<VARS, Physics>::time_derivative
  */
 template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::init() {
-  const int dim =
-      this->u_old_.empty() ? 0 : this->u_old_[0].ParFESpace()->GetParMesh()->Dimension();
+  int dim = 0;
   if (!this->u_old_.empty()) {
-    const int space_dim = this->u_old_[0].ParFESpace()->GetParMesh()->SpaceDimension();
-    MFEM_VERIFY(space_dim == VARS::dimension,
+    const mfem::ParMesh& mesh = *this->u_old_[0].ParFESpace()->GetParMesh();
+    dim = mesh.Dimension();
+    MFEM_VERIFY(mesh.SpaceDimension() == VARS::dimension,
                 "Error in " + this->integrator_name_ + ": dimension of the mesh (" +
-                    std::to_string(space_dim) +
+                    std::to_string(mesh.SpaceDimension()) +
                     ") different from the dimension of the variables (" +
                     std::to_string(VARS::dimension) + ").");
   }

@@ -31,7 +31,7 @@
 #include <string>
 #include <vector>
 
-#include "Coefficients/FieldsAtPoints.hpp"
+#include "Integrators/FieldsAtPoints.hpp"
 #include "Integrators/SystemEnergyNLFormIntegrator.hpp"
 
 /**

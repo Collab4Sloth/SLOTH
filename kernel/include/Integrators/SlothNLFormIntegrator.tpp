@@ -41,7 +41,7 @@
 #include "Coefficients/AxiCylindricalCoefficient.hpp"
 #include "Coefficients/Coefficient.hpp"
 #include "Coefficients/Coefficients.hpp"
-#include "Coefficients/FieldsAtPoints.hpp"
+#include "Integrators/FieldsAtPoints.hpp"
 #include "Integrators/QuadraturePointsKernels.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Options/ProblemsOptions.hpp"
@@ -1493,7 +1493,7 @@ void SlothNLFormIntegrator<VARS>::clear_quadrature_points() {
 
 /**
  * @brief Values and physical gradients of the auxiliary variables at the integration points of an
- * element, with the layout of fields_at_points (Coefficients/FieldsAtPoints.hpp)
+ * element, with the layout of fields_at_points (Integrators/FieldsAtPoints.hpp)
  *
  * From their element dofs if all of them share the finite element fe, point by point otherwise.
  *

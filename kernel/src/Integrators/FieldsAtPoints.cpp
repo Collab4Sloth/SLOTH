@@ -23,7 +23,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#include "Coefficients/FieldsAtPoints.hpp"
+#include "Integrators/FieldsAtPoints.hpp"
 
 #include <cstddef>
 #include <vector>

@@ -27,8 +27,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <vector>
 
-#include "Coefficients/FieldsAtPoints.hpp"
 #include "Integrators/ElementGeometry.hpp"
+#include "Integrators/FieldsAtPoints.hpp"
 #include "Integrators/ReferenceShapes.hpp"
 #include "mfem.hpp"
 
