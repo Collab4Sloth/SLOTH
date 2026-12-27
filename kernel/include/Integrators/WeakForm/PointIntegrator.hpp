@@ -88,6 +88,8 @@ class PointIntegrator : public PointIntegratorBase<VARS> {
                                                    std::declval<const Parameters&>()));
   using EquationsTuple = decltype(std::declval<SystemType>().equations);
   static constexpr std::size_t kNbEquations = std::tuple_size_v<EquationsTuple>;
+  /// Dimension of the gradients in the contributions of a point (0: physics without gradients)
+  static constexpr int kGradientDim = uses_gradients<Physics>() ? VARS::dimension : 0;
 
   std::optional<SystemType> system_;
 

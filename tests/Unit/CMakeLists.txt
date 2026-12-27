@@ -155,6 +155,7 @@ sloth_add_unit_test(NAME Glossary
 sloth_add_unit_test(NAME Integrators
                     SOURCES Integrators/test_SlothGridFunction.cpp
                             Integrators/test_NLFormIntegrators.cpp
+                            Integrators/test_PointContributions.cpp
                             Integrators/test_ReferenceShapes.cpp
                     COEFFICIENTS_JSON Integrators/MobilityCoefficients.json)
 

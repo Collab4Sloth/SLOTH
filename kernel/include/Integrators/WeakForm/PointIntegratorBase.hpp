@@ -194,10 +194,6 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   void interpolate_fields(const int dim);
 
   // Contributions to the element vectors and matrices
-  void add_point_jacobian(const WeakFormDerivative& dR, const double w, const mfem::Vector& shape,
-                          const mfem::DenseMatrix& dshape, const mfem::Vector& shape_col,
-                          const mfem::DenseMatrix& dshape_col, mfem::DenseMatrix& elmat);
-
   void start_lumped_masses(const mfem::Array<const mfem::FiniteElement*>& el);
   void add_lumped_residual(const mfem::Array<mfem::Vector*>& elvect) const;
 
@@ -330,7 +326,7 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                         const mfem::Array<const mfem::Vector*>& elfun);
 
   //////////////////////////////////////////////////////////////////////////////
-  // Shape functions of the blocks and contribution of a point
+  // Shape functions of the blocks
   //////////////////////////////////////////////////////////////////////////////
   // Shape functions of each distinct finite element of the blocks: block of reference pt_group_[b],
   // group 0 in pt_shape_ and pt_dshape_
@@ -340,10 +336,6 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   mfem::DenseMatrix pt_dshape_;
   std::vector<mfem::Vector> pt_shapes_;
   std::vector<mfem::DenseMatrix> pt_dshapes_;
-
-  // Work data of add_point_jacobian()
-  mfem::Vector pt_row_;       ///< ds[psi_j] for each column dof j
-  mfem::DenseMatrix pt_col_;  ///< df[psi_j] for each column dof j (nd_col x dim)
 };
 
 const ::Coefficient* find_coefficient(const std::vector<Coefficients>& coefficients,

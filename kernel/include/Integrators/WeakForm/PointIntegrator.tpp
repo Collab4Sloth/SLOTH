@@ -27,10 +27,12 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "Integrators/WeakForm/PointContributions.hpp"
 #include "Integrators/WeakForm/PointIntegrator.hpp"
 
 namespace weak_form {
@@ -138,6 +140,14 @@ template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::init() {
   const int dim =
       this->u_old_.empty() ? 0 : this->u_old_[0].ParFESpace()->GetParMesh()->Dimension();
+  if (!this->u_old_.empty()) {
+    const int space_dim = this->u_old_[0].ParFESpace()->GetParMesh()->SpaceDimension();
+    MFEM_VERIFY(space_dim == VARS::dimension,
+                "Error in " + this->integrator_name_ + ": dimension of the mesh (" +
+                    std::to_string(space_dim) +
+                    ") different from the dimension of the variables (" +
+                    std::to_string(VARS::dimension) + ").");
+  }
   this->system_.emplace(make_system<Physics>(
       Blocks(static_cast<int>(this->nb_blk_), this->boundary_block_, dim, this->geometry_),
       this->params_));
@@ -292,8 +302,10 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
               elmat.SetSize(el[row]->GetDof(), el[j]->GetDof());
               elmat = 0.;
             }
-            this->add_point_jacobian(dR, w, this->block_shape(row), this->block_dshape(row),
-                                     this->block_shape(j), this->block_dshape(j), elmat);
+            add_point_jacobian<kGradientDim>(
+                dR, w, elmat.Height(), this->block_shape(row).GetData(),
+                this->block_dshape(row).GetData(), elmat.Width(), this->block_shape(j).GetData(),
+                this->block_dshape(j).GetData(), elmat.GetData());
           }
         }
       }

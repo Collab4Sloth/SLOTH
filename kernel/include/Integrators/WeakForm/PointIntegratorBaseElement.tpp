@@ -700,53 +700,6 @@ void PointIntegratorBase<VARS>::interpolate_fields(const int dim) {
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Add to an element matrix the contribution of one integration point:
- * elmat(i, j) += w (psi_i dR_psi[phi_j] + grad(psi_i) . dR_grad_psi[phi_j]), with
- * dR_psi[du] = dR.psi.du du + dR.psi.grad_du . grad(du) and
- * dR_grad_psi[du] = dR.grad_psi.du du + dR.grad_psi.grad_du grad(du).
- *
- * @tparam VARS Variables of the problem
- * @param dR Derivative of the weak form at the point
- * @param w Weight of the point
- * @param shape Shape functions psi of the row element at the point
- * @param dshape Physical gradients of psi
- * @param shape_col Shape functions phi of the column element at the point
- * @param dshape_col Physical gradients of phi
- * @param elmat Element matrix
- */
-template <class VARS>
-void PointIntegratorBase<VARS>::add_point_jacobian(const WeakFormDerivative& dR, const double w,
-                                                   const mfem::Vector& shape,
-                                                   const mfem::DenseMatrix& dshape,
-                                                   const mfem::Vector& shape_col,
-                                                   const mfem::DenseMatrix& dshape_col,
-                                                   mfem::DenseMatrix& elmat) {
-  const int nd_col = shape_col.Size();
-  this->pt_row_.SetSize(nd_col);
-  if (!this->point_gradients_) {
-    // Values only: dR_psi[du] = dR.psi.du du
-    this->pt_row_.Set(dR.psi.du, shape_col);
-    mfem::AddMult_a_VWt(w, shape, this->pt_row_, elmat);
-    return;
-  }
-  const int dim = dshape.Width();
-  this->pt_col_.SetSize(nd_col, dim);
-  // dR_psi[phi_j] and dR_grad_psi[phi_j] for each column dof j
-  for (int j = 0; j < nd_col; ++j) {
-    double ds = dR.psi.du * shape_col(j);
-    for (int e = 0; e < dim; ++e) ds += dR.psi.grad_du[e] * dshape_col(j, e);
-    this->pt_row_(j) = ds;
-    for (int d = 0; d < dim; ++d) {
-      double df = dR.grad_psi.du[d] * shape_col(j);
-      for (int e = 0; e < dim; ++e) df += dR.grad_psi.grad_du(d, e) * dshape_col(j, e);
-      this->pt_col_(j, d) = df;
-    }
-  }
-  mfem::AddMult_a_VWt(w, shape, this->pt_row_, elmat);
-  mfem::AddMult_a_ABt(w, dshape, this->pt_col_, elmat);
-}
-
-/**
  * @brief Sets the lumped masses m_a of each replica to zero on the element.
  *
  * @tparam VARS Variables of the problem
