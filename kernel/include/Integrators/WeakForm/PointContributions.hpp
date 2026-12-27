@@ -1,7 +1,7 @@
 /**
  * @file PointContributions.hpp
  * @author Clément Introïni (clement.introini@cea.fr)
- * @brief Contributions of an integration point to the element matrices
+ * @brief Contributions of an integration point to the element vectors and matrices
  * @version 0.1
  * @date 2026-12-27
  *
@@ -29,6 +29,39 @@
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 namespace weak_form {
+
+/**
+ * @brief Add to an element vector the contribution of one integration point:
+ * elvect(i) += w (R.psi psi_i + R.grad_psi . grad(psi_i)).
+ *
+ * The matrix dshape is stored by columns: dshape[i + nd d].
+ *
+ * @remark Why not Vector::Add and DenseMatrix::AddMult_a of MFEM: they read the element vector
+ * 1 + DIM times for each point and cannot be called in a device kernel. Here the vector is read
+ * once.
+ *
+ * @tparam DIM Dimension of the gradients, 0 for a physics without gradients (only R.psi is used)
+ * @param R Weak form at the point
+ * @param w Weight of the point
+ * @param nd Number of dofs of the element
+ * @param shape Shape functions psi of the element at the point
+ * @param dshape Physical gradients of psi (not read if DIM = 0)
+ * @param elvect Element vector (nd values)
+ */
+template <int DIM>
+MFEM_HOST_DEVICE inline void add_point_residual(const WeakForm& R, const double w, const int nd,
+                                                const double* shape, const double* dshape,
+                                                double* elvect) {
+  const double w_psi = w * R.psi;
+  double w_grad_psi[DIM > 0 ? DIM : 1] = {};
+  for (int d = 0; d < DIM; ++d) w_grad_psi[d] = w * R.grad_psi[d];
+  for (int i = 0; i < nd; ++i) {
+    double value = elvect[i];
+    value += shape[i] * w_psi;
+    for (int d = 0; d < DIM; ++d) value += dshape[i + nd * d] * w_grad_psi[d];
+    elvect[i] = value;
+  }
+}
 
 /**
  * @brief Add to an element matrix the contribution of one integration point:

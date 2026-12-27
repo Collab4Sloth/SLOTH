@@ -234,11 +234,9 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
         }
         WeakForm R;
         Integrand::residual(p, R);
-        elvect[row]->Add(w * R.psi, this->block_shape(row));
-        if constexpr (uses_gradients<Physics>()) {
-          mfem::Vector f(R.grad_psi.c, dim);
-          this->block_dshape(row).AddMult_a(w, f, *elvect[row]);
-        }
+        add_point_residual<kGradientDim>(R, w, elvect[row]->Size(),
+                                         this->block_shape(row).GetData(),
+                                         this->block_dshape(row).GetData(), elvect[row]->GetData());
       }
     });
   }

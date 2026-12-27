@@ -45,6 +45,32 @@ WeakFormDerivative full_derivative() {
   return dR;
 }
 
+/// @brief add_point_residual<DIM> = definition, term by term, added to a vector which is not zero
+template <int DIM>
+void check_point_residual() {
+  CAPTURE(DIM);
+  const int nd = 5;
+  const double w = 0.37;
+  WeakForm R;
+  R.psi = 1.3;
+  for (int d = 0; d < 3; ++d) R.grad_psi[d] = -0.2 + 0.5 * d;
+
+  mfem::Vector shape(nd), dshape(nd * 3), elvect(nd);
+  shape.Randomize(1);
+  dshape.Randomize(2);
+  elvect.Randomize(3);
+  const mfem::Vector initial(elvect);
+
+  weak_form::add_point_residual<DIM>(R, w, nd, shape.GetData(), dshape.GetData(), elvect.GetData());
+
+  for (int i = 0; i < nd; ++i) {
+    CAPTURE(i);
+    double expected = shape(i) * R.psi;
+    for (int d = 0; d < DIM; ++d) expected += dshape(i + nd * d) * R.grad_psi[d];
+    CHECK_THAT(elvect(i), WithinAbs(initial(i) + w * expected, 1.e-13));
+  }
+}
+
 /// @brief add_point_jacobian<DIM> = definition, term by term, added to a matrix which is not zero
 template <int DIM>
 void check_point_jacobian() {
@@ -83,6 +109,13 @@ void check_point_jacobian() {
   }
 }
 }  // namespace
+
+TEST_CASE("add_point_residual: contribution of a point to an element vector", "[Integrators]") {
+  check_point_residual<0>();  // values only
+  check_point_residual<1>();
+  check_point_residual<2>();
+  check_point_residual<3>();
+}
 
 TEST_CASE("add_point_jacobian: contribution of a point to an element matrix", "[Integrators]") {
   check_point_jacobian<0>();  // values only

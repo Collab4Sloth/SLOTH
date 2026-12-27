@@ -55,8 +55,8 @@ namespace weak_form {
  * therefore uses the parts of MFEM which fit this purpose (meshes, spaces, memory, block forms,
  * QuadratureInterpolator, small kernels of mfem::kernels) and writes the others itself. The reason
  * is given with each class or function: ReferenceShapes (instead of GetDofToQuad), ElementGeometry
- * (instead of ElementTransformation and GeometricFactors), add_point_jacobian (instead of the
- * products of DenseMatrix).
+ * (instead of ElementTransformation and GeometricFactors), add_point_residual and
+ * add_point_jacobian (instead of the products of Vector and DenseMatrix).
  */
 template <class VARS>
 class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
