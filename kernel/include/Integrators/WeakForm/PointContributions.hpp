@@ -38,6 +38,10 @@ namespace weak_form {
  *
  * The matrices are stored by columns: dshape[i + nd_row d], elmat[i + nd_row j].
  *
+ * @remark Why not AddMult_a_VWt and AddMult_a_ABt of MFEM: they need work matrices, read the
+ * element matrix 1 + DIM times for each point and are host only. Here the matrix is read once,
+ * without work matrix, and the function can be called in a device kernel.
+ *
  * @tparam DIM Dimension of the gradients, 0 for a physics without gradients (only dR.psi.du is
  *         used)
  * @param dR Derivative of the weak form at the point

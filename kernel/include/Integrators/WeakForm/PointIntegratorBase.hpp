@@ -49,6 +49,14 @@ namespace weak_form {
  * coefficients, auxiliary variables, velocity, energy) and the data of the points of an element,
  * read by the integrands through Point. PointIntegrator adds the system of the physics and the
  * loops which call its integrands.
+ *
+ * @remark Use of MFEM. The same code is to be used on CPU and on GPU, for all the cases of SLOTH
+ * (1D to 3D, domain and boundary, triangles to hexahedra), without slowing down the CPU. SLOTH
+ * therefore uses the parts of MFEM which fit this purpose (meshes, spaces, memory, block forms,
+ * QuadratureInterpolator, small kernels of mfem::kernels) and writes the others itself. The reason
+ * is given with each class or function: ReferenceShapes (instead of GetDofToQuad), ElementGeometry
+ * (instead of ElementTransformation and GeometricFactors), add_point_jacobian (instead of the
+ * products of DenseMatrix).
  */
 template <class VARS>
 class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {

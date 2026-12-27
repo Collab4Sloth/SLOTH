@@ -35,6 +35,10 @@
  *
  * They do not depend on the element of the mesh: computed once, then read for all the elements with
  * this finite element and this rule. The values are contiguous for each point.
+ *
+ * @remark Why not only mfem::FiniteElement::GetDofToQuad: read in the sources of MFEM 4.9 and 4.10,
+ * it does not handle the point element (boundary of a 1D mesh), which SLOTH assembles with the same
+ * code as the others, and its derivatives are not contiguous for each point.
  */
 class ReferenceShapes {
  public:

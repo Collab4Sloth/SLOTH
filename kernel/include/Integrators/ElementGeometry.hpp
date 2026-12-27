@@ -35,6 +35,19 @@
  * Computed once for each element (compute), then read by all the calculations on this element. The
  * derivatives of the shape functions of the mesh are read on the reference element. Same
  * calculation for all the elements, straight or curved.
+ *
+ * @remark MFEM has two tools for the geometry of the elements. Neither fits a code shared by CPU
+ * and GPU:
+ * - mfem::ElementTransformation works point by point, on the host only. At each point, it computes
+ *   again the shape functions of the mesh, although they are the same for all the elements of the
+ *   same type.
+ * - mfem::GeometricFactors is made for the GPU. It stores the Jacobians at all the points of the
+ *   whole mesh, which is a lot of memory to read again on CPU: for a hexahedron with 27 points, 270
+ *   values, instead of 24 for the coordinates of its 8 nodes.
+ *
+ * ElementGeometry is between the two: the shape functions of the mesh are computed once, and the
+ * Jacobians are computed for one element at a time, from the coordinates of its nodes. On GPU, the
+ * speed of this choice compared with GeometricFactors is still to be measured.
  */
 class ElementGeometry {
  public:

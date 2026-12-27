@@ -37,6 +37,9 @@
  * On a boundary (DIM = SDIM - 1), left inverse of J and measure of the surface. The formulas are
  * those of MFEM (DenseMatrix::Weight, CalcInverse). The matrices are stored by columns.
  *
+ * @remark The inverse is computed by mfem::kernels, except in 1D: CalcInverse<1> is not available.
+ * Reasons for not using ElementTransformation or GeometricFactors: see ElementGeometry.
+ *
  * @tparam SDIM Dimension of the space
  * @tparam DIM Dimension of the element: SDIM, or SDIM - 1 on a boundary
  * @param nd Number of nodes of the element
