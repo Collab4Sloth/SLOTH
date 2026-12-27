@@ -584,24 +584,6 @@ void PointIntegratorBase<VARS>::prepare_point_data(const int dim, const bool jac
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Shape functions of a finite element on the reference element, at the points of a rule:
- * computed the first time, then read.
- *
- * @tparam VARS Variables of the problem
- * @param fe Finite element
- * @param ir Integration rule
- * @return Shape functions (address kept during the life of the integrator)
- */
-template <class VARS>
-const ReferenceShapes& PointIntegratorBase<VARS>::find_reference_shapes(
-    const mfem::FiniteElement& fe, const mfem::IntegrationRule& ir) {
-  for (const ReferenceShapes& shapes : this->reference_shapes_) {
-    if (shapes.is_for(fe, ir)) return shapes;
-  }
-  return this->reference_shapes_.emplace_back(fe, ir, this->point_gradients_);
-}
-
-/**
  * @brief Prepares the shape functions of the blocks: the blocks with the same finite element (same
  * object) share those of the first of them (pt_group_).
  *
@@ -629,7 +611,8 @@ void PointIntegratorBase<VARS>::prepare_block_shapes(
     }
     this->pt_group_[static_cast<std::size_t>(b)] = g;
     if (g != b) continue;
-    this->pt_reference_[static_cast<std::size_t>(b)] = &this->find_reference_shapes(*el[b], ir);
+    this->pt_reference_[static_cast<std::size_t>(b)] =
+        &this->reference_shapes_.find(*el[b], ir, this->point_gradients_);
     const int nd = el[b]->GetDof();
     if (b == 0) {
       this->pt_shape_.SetSize(nd);

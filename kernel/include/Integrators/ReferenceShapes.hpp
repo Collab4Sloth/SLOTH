@@ -25,6 +25,8 @@
  */
 #pragma once
 
+#include <list>
+
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 /**
@@ -36,27 +38,17 @@
  */
 class ReferenceShapes {
  public:
-  /**
-   * @param fe Finite element (scalar, values not mapped)
-   * @param ir Integration rule
-   * @param with_derivatives Derivatives also computed (not for a point, boundary of a 1D mesh)
-   */
   ReferenceShapes(const mfem::FiniteElement& fe, const mfem::IntegrationRule& ir,
-                  const bool with_derivatives)
-      : fe_(&fe), ir_(&ir), shapes_(fe.GetDof(), ir.GetNPoints()) {
-    if (with_derivatives) this->dshapes_.SetSize(fe.GetDof(), fe.GetDim(), ir.GetNPoints());
-    for (int q = 0; q < ir.GetNPoints(); ++q) {
-      const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-      mfem::Vector shape(this->shapes_.GetColumn(q), fe.GetDof());
-      fe.CalcShape(ip, shape);
-      if (with_derivatives) fe.CalcDShape(ip, this->dshapes_(q));
-    }
-  }
+                  const bool with_derivatives);
 
-  /// True if these are the shape functions of fe at the points of ir
-  bool is_for(const mfem::FiniteElement& fe, const mfem::IntegrationRule& ir) const {
-    return this->fe_ == &fe && this->ir_ == &ir;
-  }
+  bool is_for(const mfem::FiniteElement& fe, const mfem::IntegrationRule& ir,
+              const bool with_derivatives) const;
+
+  /// Integration rule
+  const mfem::IntegrationRule& rule() const { return *this->ir_; }
+
+  /// Number of shape functions
+  int dof() const { return this->shapes_.Height(); }
 
   /// Shape functions at the point q: dof values
   const double* shape(const int q) const { return this->shapes_.GetColumn(q); }
@@ -70,4 +62,17 @@ class ReferenceShapes {
 
   mfem::DenseMatrix shapes_;   ///< dof x points
   mfem::DenseTensor dshapes_;  ///< dof x dim x points
+};
+
+/**
+ * @brief Shape functions on the reference element for each finite element and integration rule
+ * already met: computed the first time, then read.
+ */
+class ReferenceShapesTables {
+ public:
+  const ReferenceShapes& find(const mfem::FiniteElement& fe, const mfem::IntegrationRule& ir,
+                              const bool with_derivatives);
+
+ private:
+  std::list<ReferenceShapes> tables_;
 };

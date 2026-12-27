@@ -148,7 +148,8 @@ void SystemEnergyNLFormIntegrator<VARS>::classic_system_energies(
   const std::size_t nb = this->se_dofs_.size();
   const std::size_t naux = this->aux_gf_.size();
   if (with_gradient) {
-    fields_at_points(fe, Tr, ir, this->se_dofs_, this->se_values_, &this->se_gradients_);
+    fields_at_points(this->reference_shapes_.find(fe, ir, true), Tr, this->se_dofs_,
+                     this->se_values_, &this->se_gradients_);
     this->auxiliary_fields_at_points(fe, Tr, ir, this->aux_gf_, this->se_aux_values_,
                                      &this->se_aux_gradients_);
   }
@@ -200,7 +201,8 @@ void SystemEnergyNLFormIntegrator<VARS>::variational_system_energies(
   const bool with_exp_gradients = semi && coef.uses_explicit_gradients();
   const int nip = ir.GetNPoints();
 
-  fields_at_points(fe, Tr, ir, this->se_dofs_, this->se_values_, &this->se_gradients_);
+  fields_at_points(this->reference_shapes_.find(fe, ir, true), Tr, this->se_dofs_, this->se_values_,
+                   &this->se_gradients_);
   this->auxiliary_fields_at_points(fe, Tr, ir, this->aux_gf_, this->se_aux_values_,
                                    with_aux_gradients ? &this->se_aux_gradients_ : nullptr);
   if (!with_aux_gradients) this->se_aux_gradients_.SetSize(0);

@@ -27,59 +27,9 @@
 
 #include <vector>
 
+#include "Integrators/ReferenceShapes.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
-/**
- * @brief Values and physical gradients of scalar fields at the integration points of an element.
- *
- * The fields share the finite element fe: element_dofs[f] are the dofs of the field f on the
- * element. Layout of the outputs (inputs of eval_variational_at_points, see
- * Coefficients/VariationalEval.hpp), with nf fields, nip points and dim = Tr.GetSpaceDim():
- *   values(f, q)       = values[q * nf + f]
- *   gradients(f, k, q) = gradients[(q * nf + f) * dim + k]
- *
- * @param fe Finite element shared by the fields
- * @param Tr Transformation of the element
- * @param ir Integration rule
- * @param element_dofs Dofs of each field on the element
- * @param values Values of the fields at the points (resized to nip * nf)
- * @param gradients Physical gradients of the fields at the points (resized to nip * nf * dim),
- *        or nullptr if they are not needed
- */
-inline void fields_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
-                             const mfem::IntegrationRule& ir,
-                             const std::vector<mfem::Vector>& element_dofs, mfem::Vector& values,
-                             mfem::Vector* gradients) {
-  const int nip = ir.GetNPoints();
-  const int nf = static_cast<int>(element_dofs.size());
-  const int nd = fe.GetDof();
-  const int dim = Tr.GetSpaceDim();
-  mfem::Vector shape(nd);
-  mfem::DenseMatrix dshape(nd, dim);
-
-  values.SetSize(nip * nf);
-  double* v = values.HostWrite();
-  double* g = nullptr;
-  if (gradients != nullptr) {
-    gradients->SetSize(nip * nf * dim);
-    g = gradients->HostWrite();
-  }
-  for (int q = 0; q < nip; ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
-    fe.CalcPhysShape(Tr, shape);
-    if (g != nullptr) {
-      fe.CalcPhysDShape(Tr, dshape);
-    }
-    for (int f = 0; f < nf; ++f) {
-      const mfem::Vector& dofs = element_dofs[static_cast<std::size_t>(f)];
-      v[q * nf + f] = shape * dofs;
-      if (g == nullptr) continue;
-      for (int k = 0; k < dim; ++k) {
-        double sum = 0.;
-        for (int j = 0; j < nd; ++j) sum += dshape(j, k) * dofs(j);
-        g[(q * nf + f) * dim + k] = sum;
-      }
-    }
-  }
-}
+void fields_at_points(const ReferenceShapes& reference, mfem::ElementTransformation& Tr,
+                      const std::vector<mfem::Vector>& element_dofs, mfem::Vector& values,
+                      mfem::Vector* gradients);

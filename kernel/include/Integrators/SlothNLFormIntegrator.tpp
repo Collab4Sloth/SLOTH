@@ -1522,7 +1522,8 @@ void SlothNLFormIntegrator<VARS>::auxiliary_fields_at_points(
     if (aux_dofs) aux_gf[k].GetElementDofValues(elem, this->afp_dofs_[k]);
   }
   if (aux_dofs) {
-    fields_at_points(fe, Tr, ir, this->afp_dofs_, values, gradients);
+    fields_at_points(this->reference_shapes_.find(fe, ir, gradients != nullptr), Tr,
+                     this->afp_dofs_, values, gradients);
     return;
   }
   const int nip = ir.GetNPoints();
@@ -1896,9 +1897,10 @@ void SlothNLFormIntegrator<VARS>::variational_inputs(
   }
 
   // Variables (u or u_old) and explicit variables (u_old) with their gradients
-  fields_at_points(fe, Tr, ir, explicit_f ? v.dofs_u_old : v.dofs_u, v.values, &v.gradients);
+  const ReferenceShapes& reference = this->reference_shapes_.find(fe, ir, true);
+  fields_at_points(reference, Tr, explicit_f ? v.dofs_u_old : v.dofs_u, v.values, &v.gradients);
   if (semi_implicit) {
-    fields_at_points(fe, Tr, ir, v.dofs_u_old, v.explicit_values,
+    fields_at_points(reference, Tr, v.dofs_u_old, v.explicit_values,
                      explicit_gradients ? &v.explicit_gradients : nullptr);
   } else {
     v.explicit_values.SetSize(0);

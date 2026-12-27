@@ -43,6 +43,7 @@
 #include "Coefficients/CoefficientAtPoints.hpp"
 #include "Coefficients/Coefficients.hpp"
 #include "Coefficients/VariationalAtPoints.hpp"
+#include "Integrators/ReferenceShapes.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Options/ProblemsOptions.hpp"
 #include "Parameters/Parameters.hpp"
@@ -231,6 +232,9 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
                         const mfem::Array<const mfem::Vector*>& elfun,
                         const std::vector<mfem::ParGridFunction>& aux_gf,
                         mfem::ElementTransformation& Tr);
+
+  /// Shape functions on the reference element, for each finite element and rule already met
+  ReferenceShapesTables reference_shapes_;
 
   void auxiliary_fields_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
                                   const mfem::IntegrationRule& ir,
