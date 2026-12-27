@@ -29,13 +29,15 @@
  * @brief Computes the shape functions, and their derivatives if with_derivatives is true, at all
  * the points of the rule.
  *
- * @param fe Finite element (scalar, values not mapped)
+ * @param fe Finite element (scalar, values not mapped, the same functions for all the elements)
  * @param ir Integration rule
  * @param with_derivatives Derivatives also computed (not for a point, boundary of a 1D mesh)
  */
 ReferenceShapes::ReferenceShapes(const mfem::FiniteElement& fe, const mfem::IntegrationRule& ir,
                                  const bool with_derivatives)
     : fe_(&fe), ir_(&ir), shapes_(fe.GetDof(), ir.GetNPoints()) {
+  MFEM_VERIFY(dynamic_cast<const mfem::NURBSFiniteElement*>(&fe) == nullptr,
+              "Error in ReferenceShapes: the shape functions of a NURBS depend on the element.");
   if (with_derivatives) this->dshapes_.SetSize(fe.GetDof(), fe.GetDim(), ir.GetNPoints());
   for (int q = 0; q < ir.GetNPoints(); ++q) {
     const mfem::IntegrationPoint& ip = ir.IntPoint(q);
@@ -48,6 +50,9 @@ ReferenceShapes::ReferenceShapes(const mfem::FiniteElement& fe, const mfem::Inte
 /**
  * @brief Checks the finite element, the rule and the derivatives of the table.
  *
+ * The number of dofs is also compared: the finite elements of a mesh are replaced with its nodes,
+ * and a new one may have the address of a deleted one.
+ *
  * @param fe Finite element
  * @param ir Integration rule
  * @param with_derivatives Derivatives needed
@@ -56,7 +61,7 @@ ReferenceShapes::ReferenceShapes(const mfem::FiniteElement& fe, const mfem::Inte
  */
 bool ReferenceShapes::is_for(const mfem::FiniteElement& fe, const mfem::IntegrationRule& ir,
                              const bool with_derivatives) const {
-  return this->fe_ == &fe && this->ir_ == &ir &&
+  return this->fe_ == &fe && this->ir_ == &ir && this->dof() == fe.GetDof() &&
          (!with_derivatives || this->dshapes_.TotalSize() > 0);
 }
 

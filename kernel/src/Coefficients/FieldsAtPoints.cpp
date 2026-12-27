@@ -33,26 +33,28 @@
  *
  * The fields share the finite element of reference: element_dofs[f] are the dofs of the field f on
  * the element. Layout of the outputs (inputs of eval_variational_at_points, see
- * Coefficients/VariationalEval.hpp), with nf fields, nip points and dim = Tr.GetSpaceDim():
+ * Coefficients/VariationalEval.hpp), with nf fields, nip points and dim the dimension of the space:
  *   values(f, q)       = values[q * nf + f]
  *   gradients(f, k, q) = gradients[(q * nf + f) * dim + k]
  *
  * @param reference Shape functions of the finite element shared by the fields at the points of the
  *        integration rule, with their derivatives if the gradients are needed
- * @param Tr Transformation of the element
+ * @param geometry Geometry of the element at the points of the same integration rule, read if the
+ *        gradients are needed
  * @param element_dofs Dofs of each field on the element
  * @param values Values of the fields at the points (resized to nip * nf)
  * @param gradients Physical gradients of the fields at the points (resized to nip * nf * dim),
  *        or nullptr if they are not needed
  */
-void fields_at_points(const ReferenceShapes& reference, mfem::ElementTransformation& Tr,
+void fields_at_points(const ReferenceShapes& reference, const ElementGeometry& geometry,
                       const std::vector<mfem::Vector>& element_dofs, mfem::Vector& values,
                       mfem::Vector* gradients) {
-  const mfem::IntegrationRule& ir = reference.rule();
-  const int nip = ir.GetNPoints();
+  MFEM_VERIFY(gradients == nullptr || geometry.rule() == &reference.rule(),
+              "Error in fields_at_points: geometry not computed at the points of the rule.");
+  const int nip = reference.rule().GetNPoints();
   const int nf = static_cast<int>(element_dofs.size());
   const int nd = reference.dof();
-  const int dim = Tr.GetSpaceDim();
+  const int dim = gradients != nullptr ? geometry.space_dimension() : 0;
   mfem::Vector shape(nd);
   mfem::DenseMatrix dshape(nd, dim);
 
@@ -64,12 +66,8 @@ void fields_at_points(const ReferenceShapes& reference, mfem::ElementTransformat
     g = gradients->HostWrite();
   }
   for (int q = 0; q < nip; ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
     shape = reference.shape(q);
-    if (g != nullptr) {
-      mfem::Mult(reference.dshape(q), Tr.InverseJacobian(), dshape);
-    }
+    if (g != nullptr) mfem::Mult(reference.dshape(q), geometry.inverse_jacobian(q), dshape);
     for (int f = 0; f < nf; ++f) {
       const mfem::Vector& dofs = element_dofs[static_cast<std::size_t>(f)];
       v[q * nf + f] = shape * dofs;

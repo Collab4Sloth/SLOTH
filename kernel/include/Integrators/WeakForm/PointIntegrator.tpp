@@ -214,16 +214,15 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
     elvect[b]->SetSize(el[b]->GetDof());
     *elvect[b] = 0.;
   }
+  this->geometry_at_points_.compute(Tr, ir);
   this->prepare_element(el, Tr, elfun, ir, false);
   this->prepare_block_shapes(el, ir, dim);
   this->start_lumped_masses(el);
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    this->set_int_point(Tr, ip);
-    this->calc_block_shapes(Tr, q);
+    this->calc_block_shapes(q);
     this->interpolate_fields(dim);
-    const double w = this->point_weight(Tr, ip);
+    const double w = this->point_weight(Tr, q);
     this->for_each_equations([&](const auto& equations, const EquationsData& data) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
       for (int r = 0; r < data.rows.size(); ++r) {
@@ -271,16 +270,15 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
   for (int b = 0; b < nb; ++b) {
     for (int j = 0; j < nb; ++j) elmats(b, j)->SetSize(0, 0);
   }
+  this->geometry_at_points_.compute(Tr, ir);
   this->prepare_element(el, Tr, elfun, ir, true);
   this->prepare_block_shapes(el, ir, dim);
   this->start_lumped_masses(el);
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    this->set_int_point(Tr, ip);
-    this->calc_block_shapes(Tr, q);
+    this->calc_block_shapes(q);
     this->interpolate_fields(dim);
-    const double w = this->point_weight(Tr, ip);
+    const double w = this->point_weight(Tr, q);
     this->for_each_equations([&](const auto& equations, const EquationsData& data) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
       if constexpr (has_jacobian<Integrand>()) {

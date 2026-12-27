@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "Coefficients/FieldsAtPoints.hpp"
+#include "Integrators/ElementGeometry.hpp"
 #include "Integrators/ReferenceShapes.hpp"
 #include "mfem.hpp"
 
@@ -114,14 +115,16 @@ TEST_CASE("fields_at_points: values and gradients of the shape functions of the 
   std::vector<mfem::Vector> dofs(2, mfem::Vector(nd));
   dofs[0].Randomize(3);
   dofs[1].Randomize(4);
+  ElementGeometry geometry;
   mfem::Vector values, gradients, values_only;
   mfem::Vector shape(nd), gradient(2);
   mfem::DenseMatrix dshape(nd, 2);
   for (int e = 0; e < mesh.GetNE(); ++e) {
     CAPTURE(e);
     mfem::ElementTransformation& Tr = *mesh.GetElementTransformation(e);
-    fields_at_points(reference, Tr, dofs, values, &gradients);
-    fields_at_points(reference, Tr, dofs, values_only, nullptr);
+    geometry.compute(Tr, ir);
+    fields_at_points(reference, geometry, dofs, values, &gradients);
+    fields_at_points(reference, geometry, dofs, values_only, nullptr);
     for (int q = 0; q < ir.GetNPoints(); ++q) {
       CAPTURE(q);
       Tr.SetIntPoint(&ir.IntPoint(q));

@@ -627,14 +627,13 @@ void PointIntegratorBase<VARS>::prepare_block_shapes(
 /**
  * @brief Shape functions and their physical gradients at the point q of each distinct finite
  * element of the blocks (see prepare_block_shapes): read on the reference element, the gradients
- * multiplied by the inverse Jacobian. The integration point of Tr must be the point q.
+ * multiplied by the inverse Jacobian (geometry_at_points_).
  *
  * @tparam VARS Variables of the problem
- * @param Tr Transformation of the element
  * @param q Index of the point in the integration rule
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::calc_block_shapes(mfem::ElementTransformation& Tr, const int q) {
+void PointIntegratorBase<VARS>::calc_block_shapes(const int q) {
   const int nb = static_cast<int>(this->pt_group_.size());
   for (int b = 0; b < nb; ++b) {
     if (this->pt_group_[static_cast<std::size_t>(b)] != b) continue;
@@ -643,7 +642,9 @@ void PointIntegratorBase<VARS>::calc_block_shapes(mfem::ElementTransformation& T
     mfem::DenseMatrix& dshape =
         b == 0 ? this->pt_dshape_ : this->pt_dshapes_[static_cast<std::size_t>(b)];
     shape = reference.shape(q);
-    if (this->point_gradients_) mfem::Mult(reference.dshape(q), Tr.InverseJacobian(), dshape);
+    if (this->point_gradients_) {
+      mfem::Mult(reference.dshape(q), this->geometry_at_points_.inverse_jacobian(q), dshape);
+    }
   }
 }
 

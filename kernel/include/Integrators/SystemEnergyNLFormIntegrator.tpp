@@ -114,6 +114,7 @@ SystemEnergyNLFormIntegrator<VARS>::system_energies(
   this->se_dofs_.resize(nb);
   for (std::size_t b = 0; b < nb; ++b) this->se_dofs_[b] = *elfun[static_cast<int>(b)];
 
+  this->geometry_at_points_.compute(Tr, ir);
   SystemEnergies energies;
   if (this->system_free_energy_->is_variational()) {
     this->variational_system_energies(fe, Tr, ir, energies.density, energies.interface);
@@ -148,8 +149,8 @@ void SystemEnergyNLFormIntegrator<VARS>::classic_system_energies(
   const std::size_t nb = this->se_dofs_.size();
   const std::size_t naux = this->aux_gf_.size();
   if (with_gradient) {
-    fields_at_points(this->reference_shapes_.find(fe, ir, true), Tr, this->se_dofs_,
-                     this->se_values_, &this->se_gradients_);
+    fields_at_points(this->reference_shapes_.find(fe, ir, true), this->geometry_at_points_,
+                     this->se_dofs_, this->se_values_, &this->se_gradients_);
     this->auxiliary_fields_at_points(fe, Tr, ir, this->aux_gf_, this->se_aux_values_,
                                      &this->se_aux_gradients_);
   }
@@ -157,9 +158,7 @@ void SystemEnergyNLFormIntegrator<VARS>::classic_system_energies(
   const double* aux_grad = with_gradient && naux > 0 ? this->se_aux_gradients_.HostRead() : nullptr;
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
-    const double w = ip.weight * Tr.Weight();
+    const double w = this->geometry_at_points_.weight(q);
     double g = 0.;
     if (with_gradient) {
       const auto uq = static_cast<std::size_t>(q);
@@ -201,8 +200,8 @@ void SystemEnergyNLFormIntegrator<VARS>::variational_system_energies(
   const bool with_exp_gradients = semi && coef.uses_explicit_gradients();
   const int nip = ir.GetNPoints();
 
-  fields_at_points(this->reference_shapes_.find(fe, ir, true), Tr, this->se_dofs_, this->se_values_,
-                   &this->se_gradients_);
+  fields_at_points(this->reference_shapes_.find(fe, ir, true), this->geometry_at_points_,
+                   this->se_dofs_, this->se_values_, &this->se_gradients_);
   this->auxiliary_fields_at_points(fe, Tr, ir, this->aux_gf_, this->se_aux_values_,
                                    with_aux_gradients ? &this->se_aux_gradients_ : nullptr);
   if (!with_aux_gradients) this->se_aux_gradients_.SetSize(0);
@@ -240,9 +239,7 @@ void SystemEnergyNLFormIntegrator<VARS>::variational_system_energies(
   const double* f = this->se_F_.HostRead();
   const double* f0 = this->se_F0_.HostRead();
   for (int q = 0; q < nip; ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
-    const double w = ip.weight * Tr.Weight();
+    const double w = this->geometry_at_points_.weight(q);
     density += f[q] * w;
     interface += 2. * (f[q] - f0[q]) * w;
   }
@@ -274,14 +271,13 @@ std::vector<double> SystemEnergyNLFormIntegrator<VARS>::coefficient_integrals(
   const mfem::FiniteElement& fe = *el[0];
   const mfem::IntegrationRule& ir = this->integration_rule(fe, Tr);
 
+  this->geometry_at_points_.compute(Tr, ir);
   std::vector<double> integrals(coefficients.size(), 0.);
   for (std::size_t c = 0; c < coefficients.size(); ++c) {
     this->eval_coefficient_with_dofs(coefficients[c], 0, Base::CoefValue, fe, Tr, ir, elfun,
                                      this->aux_gf_, this->ci_values_);
     for (int q = 0; q < ir.GetNPoints(); ++q) {
-      const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-      Tr.SetIntPoint(&ip);
-      integrals[c] += this->ci_values_.value(q) * this->point_weight(Tr, ip);
+      integrals[c] += this->ci_values_.value(q) * this->point_weight(Tr, q);
     }
   }
   return integrals;

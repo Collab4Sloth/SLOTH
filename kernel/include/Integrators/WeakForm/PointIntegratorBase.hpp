@@ -186,7 +186,7 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   void prepare_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
                             const mfem::IntegrationRule& ir, const int dim);
 
-  void calc_block_shapes(mfem::ElementTransformation& Tr, const int q);
+  void calc_block_shapes(const int q);
 
   const mfem::Vector& block_shape(const int b) const;
   const mfem::DenseMatrix& block_dshape(const int b) const;

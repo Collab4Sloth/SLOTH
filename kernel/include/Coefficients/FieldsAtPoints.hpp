@@ -27,9 +27,10 @@
 
 #include <vector>
 
+#include "Integrators/ElementGeometry.hpp"
 #include "Integrators/ReferenceShapes.hpp"
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
-void fields_at_points(const ReferenceShapes& reference, mfem::ElementTransformation& Tr,
+void fields_at_points(const ReferenceShapes& reference, const ElementGeometry& geometry,
                       const std::vector<mfem::Vector>& element_dofs, mfem::Vector& values,
                       mfem::Vector* gradients);

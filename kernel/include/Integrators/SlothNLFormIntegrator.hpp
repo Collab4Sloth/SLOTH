@@ -43,6 +43,7 @@
 #include "Coefficients/CoefficientAtPoints.hpp"
 #include "Coefficients/Coefficients.hpp"
 #include "Coefficients/VariationalAtPoints.hpp"
+#include "Integrators/ElementGeometry.hpp"
 #include "Integrators/ReferenceShapes.hpp"
 #include "MAToolsProfiling/MATimersAPI.hxx"
 #include "Options/ProblemsOptions.hpp"
@@ -236,6 +237,10 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   /// Shape functions on the reference element, for each finite element and rule already met
   ReferenceShapesTables reference_shapes_;
 
+  /// Geometry of the current element at the points of its rule: computed at the beginning of each
+  /// calculation on an element (assembly, energies, integrals), before any other use
+  ElementGeometry geometry_at_points_;
+
   void auxiliary_fields_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
                                   const mfem::IntegrationRule& ir,
                                   const std::vector<mfem::ParGridFunction>& aux_gf,
@@ -329,7 +334,7 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   bool x_ip_valid_ = false;  ///< True if x_ip_ matches the current integration point
 
   void set_int_point(mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
-  double point_weight(mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
+  double point_weight(mfem::ElementTransformation& Tr, const int q);
   std::span<const double> get_physical_point();
 
   // Evaluation of a coefficient and of its derivatives at the current integration point.

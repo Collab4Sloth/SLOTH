@@ -248,16 +248,15 @@ std::span<const double> SlothNLFormIntegrator<VARS>::get_physical_point() {
  * @brief Weight of an integration point: ip.weight |J|, times the axisymmetric factor if any.
  *
  * @tparam VARS Variables of the problem
- * @param Tr Element transformation (integration point already set).
- * @param ip Integration point.
+ * @param Tr Element transformation, whose geometry is in geometry_at_points_.
+ * @param q Index of the integration point.
  * @return Weight of the integration point.
  */
 template <class VARS>
-double SlothNLFormIntegrator<VARS>::point_weight(mfem::ElementTransformation& Tr,
-                                                 const mfem::IntegrationPoint& ip) {
-  double w = ip.weight * Tr.Weight();
+double SlothNLFormIntegrator<VARS>::point_weight(mfem::ElementTransformation& Tr, const int q) {
+  double w = this->geometry_at_points_.weight(q);
   if (this->isAxisymmetric()) {
-    w *= AxiCylindricalCoefficient().Eval(Tr, ip);
+    w *= AxiCylindricalCoefficient().Eval(Tr, this->geometry_at_points_.rule()->IntPoint(q));
   }
   return w;
 }
@@ -1522,8 +1521,8 @@ void SlothNLFormIntegrator<VARS>::auxiliary_fields_at_points(
     if (aux_dofs) aux_gf[k].GetElementDofValues(elem, this->afp_dofs_[k]);
   }
   if (aux_dofs) {
-    fields_at_points(this->reference_shapes_.find(fe, ir, gradients != nullptr), Tr,
-                     this->afp_dofs_, values, gradients);
+    fields_at_points(this->reference_shapes_.find(fe, ir, gradients != nullptr),
+                     this->geometry_at_points_, this->afp_dofs_, values, gradients);
     return;
   }
   const int nip = ir.GetNPoints();
@@ -1898,9 +1897,10 @@ void SlothNLFormIntegrator<VARS>::variational_inputs(
 
   // Variables (u or u_old) and explicit variables (u_old) with their gradients
   const ReferenceShapes& reference = this->reference_shapes_.find(fe, ir, true);
-  fields_at_points(reference, Tr, explicit_f ? v.dofs_u_old : v.dofs_u, v.values, &v.gradients);
+  fields_at_points(reference, this->geometry_at_points_, explicit_f ? v.dofs_u_old : v.dofs_u,
+                   v.values, &v.gradients);
   if (semi_implicit) {
-    fields_at_points(reference, Tr, v.dofs_u_old, v.explicit_values,
+    fields_at_points(reference, this->geometry_at_points_, v.dofs_u_old, v.explicit_values,
                      explicit_gradients ? &v.explicit_gradients : nullptr);
   } else {
     v.explicit_values.SetSize(0);
