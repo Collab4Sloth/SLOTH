@@ -584,8 +584,8 @@ void PointIntegratorBase<VARS>::prepare_point_data(const int dim, const bool jac
 //////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Prepares the shape functions of the blocks: the blocks with the same finite element (same
- * object) share those of the first of them (pt_group_).
+ * @brief Prepares the shape functions of the blocks: the blocks with the same finite element (see
+ * same_finite_element, their spaces may be different) share those of the first of them (pt_group_).
  *
  * @tparam VARS Variables of the problem
  * @param el Finite element of each block
@@ -604,7 +604,7 @@ void PointIntegratorBase<VARS>::prepare_block_shapes(
   for (int b = 0; b < nb; ++b) {
     int g = b;
     for (int c = 0; c < b; ++c) {
-      if (el[c] == el[b]) {
+      if (this->same_finite_element(*el[c], *el[b])) {
         g = c;
         break;
       }
