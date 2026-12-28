@@ -96,8 +96,11 @@ void ElasticEnergyHistory::get_property(
     MFEM_VERIFY(psi.Size() == history.Size(),
                 "ElasticEnergyHistory: psi and H must be defined on the same finite element "
                 "space.");
+    // Loop on the host: the values are copied from the device if needed
+    const mfem::real_t* h_psi = psi.HostRead();
+    mfem::real_t* h_history = history.HostReadWrite();
     for (int i = 0; i < history.Size(); ++i) {
-      history(i) = std::max(history(i), psi(i));
+      h_history[i] = std::max(h_history[i], h_psi[i]);
     }
   }
 }
