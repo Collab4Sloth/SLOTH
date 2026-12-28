@@ -21,6 +21,7 @@
  *
  */
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <limits>
@@ -64,7 +65,7 @@ class NewtonRoundOffController : public mfem::IterativeSolverController {
   /// Data of the implicit solve: time-step of the stage and u_old (u = u_old + dt k)
   void SetStep(const double dt, const mfem::Vector& u_old) {
     dt_ = dt;
-    u_old_ = u_old;
+    copy_on_host(u_old, u_old_);
   }
 
   /// True if the last solve was stopped by this controller
@@ -84,7 +85,7 @@ class NewtonRoundOffController : public mfem::IterativeSolverController {
     if (it == 0) {
       r0_ = norm;
       r_prev_ = norm;
-      x_prev_ = x;
+      copy_on_host(x, x_prev_);
       return;
     }
     // norm is a global value: the branches below are identical on all ranks (collective
@@ -98,7 +99,7 @@ class NewtonRoundOffController : public mfem::IterativeSolverController {
       }
     }
     r_prev_ = norm;
-    x_prev_ = x;
+    copy_on_host(x, x_prev_);
   }
 
  private:
@@ -113,6 +114,14 @@ class NewtonRoundOffController : public mfem::IterativeSolverController {
   double r0_{0.};
   double r_prev_{0.};
   bool stopped_{false};
+
+  /// Copy on the host, where the vectors of the controller are used (see round_off_reached).
+  /// HostRead is needed: the blocks of u_old have been read on the device through other vectors
+  /// (MakeRef), which u_old does not know.
+  static void copy_on_host(const mfem::Vector& from, mfem::Vector& to) {
+    to.SetSize(from.Size());
+    std::copy_n(from.HostRead(), from.Size(), to.HostWrite());
+  }
 
   /// Per block: dt ||x - x_prev|| <= factor * eps * ||u_old + dt x|| (global norms)
   bool round_off_reached(const mfem::Vector& x) const {
