@@ -152,6 +152,8 @@ void check_gradient_free_rows(const mfem::Operator& F, const BlockProblem& p,
   F.Mult(km, fm);
   subtract(0.5, fp, fm, fd);
   F.GetGradient(k).Mult(v, jv);
+  jv.HostRead();
+  fd.HostRead();
   for (int r = 0; r < k.Size(); ++r) {
     if (is_ess[static_cast<size_t>(r)]) continue;
     CAPTURE(r);
@@ -169,6 +171,8 @@ void check_gradient_dirichlet_rows(const mfem::Operator& F, const BlockProblem& 
   const mfem::Vector v = p.random(7);
   mfem::Vector jv(k.Size());
   F.GetGradient(k).Mult(v, jv);
+  jv.HostRead();
+  v.HostRead();
   for (int r = 0; r < k.Size(); ++r) {
     if (!is_ess[static_cast<size_t>(r)]) continue;
     CAPTURE(r);
@@ -270,6 +274,8 @@ TEST_CASE("PhaseFieldReducedOperator: Newton keeps the Dirichlet values", "[Oper
   newton.Mult(mfem::Vector(), k);
   REQUIRE(newton.GetConverged());
 
+  k.HostRead();
+  p.ess[0].HostRead();  // the list of dofs has also been used on the device
   for (const int d : p.ess[0]) {
     CAPTURE(d);
     CHECK_THAT(k(d), WithinAbs(0., 1.e-10));  // k0 on the Dirichlet dofs of variable 0

@@ -52,7 +52,7 @@ class PreparedFourier : public physics::FourierIntegrator<VARS2D> {
                                  const mfem::BlockVector& x, const Assembly assembly,
                                  const mfem::Array<int>* /*bdr_marker*/) override {
     ++calls;
-    prepared = x;
+    prepared = x.GetBlock(0);  // x is filled block by block, possibly on the device
     last_assembly = assembly;
   }
   void clear_quadrature_points() override { ++clears; }
@@ -70,6 +70,8 @@ class PreparedFourier : public physics::FourierIntegrator<VARS2D> {
 double max_difference(const mfem::Vector& a, const mfem::Vector& b) {
   REQUIRE(a.Size() == b.Size());
   double local = 0., global = 0.;
+  a.HostRead();
+  b.HostRead();
   for (int i = 0; i < a.Size(); ++i) local = std::max(local, std::abs(a(i) - b(i)));
   MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
   return global;

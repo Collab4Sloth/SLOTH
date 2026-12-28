@@ -54,6 +54,8 @@ struct HeatSquare {
   static double max_difference(const mfem::Vector& a, const mfem::Vector& b) {
     REQUIRE(a.Size() == b.Size());
     double local = 0., global = 0.;
+    a.HostRead();
+    b.HostRead();
     for (int i = 0; i < a.Size(); ++i) local = std::max(local, std::abs(a(i) - b(i)));
     MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
     return global;
@@ -128,6 +130,9 @@ TEST_CASE_METHOD(HeatSquare, "UserIntegrator: time derivative integrator of a tr
   CHECK(max_difference(built_in, user) < 1.e-12);
 }
 
+// Not compiled by nvcc (CUDA 12.8): cudafe++ does not finish on this test, for an unknown reason.
+// It checks an error message only: nothing in it depends on the device.
+#ifndef __CUDACC__
 // A builder returning no integrator is reported with the name of the user integrator
 TEST_CASE_METHOD(HeatSquare, "UserIntegrator: builder returning no integrator",
                  "[Operators][Extensions]") {
@@ -143,3 +148,4 @@ TEST_CASE_METHOD(HeatSquare, "UserIntegrator: builder returning no integrator",
   auto build = [&]() { return oper.set_nlfi_ptr(1., broken, u); };
   SLOTH_CHECK_MFEM_ERROR_WITH(build(), "Broken");
 }
+#endif  // __CUDACC__

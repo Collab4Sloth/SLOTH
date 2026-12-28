@@ -265,6 +265,8 @@ TEST_CASE_METHOD(PoissonFixture, "NLSolver: Newton", "[Solvers]") {
   u_exact.GetTrueDofs(X_exact);
   mfem::Vector X(fes->GetTrueVSize());
   X = 0.;
+  X.HostReadWrite();
+  X_exact.HostRead();
   for (const int i : ess_tdof) X(i) = X_exact(i);
 
   // iterative_mode: Newton starts from X (and keeps the boundary values)

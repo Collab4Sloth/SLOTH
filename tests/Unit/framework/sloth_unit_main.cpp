@@ -23,8 +23,9 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  *
  * What this main does:
- *  1. initialises MPI and Hypre through MFEM, as the other SLOTH tests do
- *     (mfem::Mpi::Init also finalises MPI at exit);
+ *  1. initialises MPI, Hypre and the device through Sloth::Init, as the other
+ *     SLOTH tests do: the device is given by the environment variable
+ *     SLOTH_DEVICE ("cpu" by default, "debug", "cuda");
  *  2. if MFEM is built with MFEM_USE_EXCEPTIONS, makes mfem_error throw
  *     mfem::ErrorException instead of stopping the program, so that error
  *     paths can be tested (see SLOTH_CHECK_MFEM_ERROR in sloth_unit.hpp);
@@ -38,12 +39,12 @@
 #include <catch2/catch_session.hpp>
 
 #include "MAToolsProfiling/MATimersAPI.hxx"
+#include "Utils/SlothInit.hpp"
 #include "mfem.hpp"
 
 int main(int argc, char* argv[]) {
-  // 1. MPI + Hypre
-  mfem::Mpi::Init(argc, argv);
-  mfem::Hypre::Init();
+  // 1. MPI + Hypre + device (SLOTH_DEVICE)
+  Sloth::Init(argc, argv);
 
   // 2. SLOTH/MFEM errors: exception instead of MPI_Abort (when available)
 #ifdef MFEM_USE_EXCEPTIONS

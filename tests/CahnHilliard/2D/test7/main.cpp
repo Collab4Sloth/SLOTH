@@ -68,8 +68,7 @@
 ///---------------
 int main(int argc, char* argv[]) {
   setVerbosity(Verbosity::Verbose);
-  mfem::Mpi::Init(argc, argv);
-  mfem::Hypre::Init();
+  Sloth::Init(argc, argv);  // MPI, HYPRE and device (--device=..., SLOTH_DEVICE)
   Profiling::getInstance().enable();
   using namespace Sloth2D;
 

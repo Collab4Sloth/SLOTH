@@ -104,6 +104,10 @@ TEST_CASE("Problems: coupled Cahn-Hilliard keeps mu = 0 on its Dirichlet boundar
   const mfem::Vector phi_final = vars.getVariables()[0].get_last();
   const mfem::Vector mu_final = vars.getVariables()[1].get_last();
 
+  phi_initial.HostRead();
+  phi_final.HostRead();
+  mu_final.HostRead();
+
   // Dirichlet dofs of mu (true dofs, local to this rank)
   const mfem::Array<int> mu_dirichlet = bcs_mu.GetEssentialDofs();
 

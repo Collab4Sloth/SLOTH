@@ -180,6 +180,7 @@ TEST_CASE("Problems: coefficients evaluated at the time of each stage", "[Proble
   time.solve();
 
   const mfem::Vector u = vars[0].get_unknown();
+  u.HostRead();
   for (int i = 0; i < u.Size(); ++i) {
     CAPTURE(i);
     CHECK_THAT(u(i), Catch::Matchers::WithinAbs(expected, 1.e-10));
@@ -220,6 +221,7 @@ double decay_error(TimeScheme::value time_scheme, double h, bool variable_step) 
     time.solve();
   }
   const mfem::Vector u = vars[0].get_unknown();
+  u.HostRead();
   double local = 0., global = 0.;
   for (int i = 0; i < u.Size(); ++i) {
     local = std::max(local, std::abs(u(i) - std::exp(-1.)));
@@ -299,6 +301,7 @@ TEST_CASE("Problems: explicit Euler with a non-scalar ExplicitTime coefficient",
     expected += dt / (1. + expected);
   }
   const mfem::Vector u = vars[0].get_unknown();
+  u.HostRead();
   for (int i = 0; i < u.Size(); ++i) {
     CAPTURE(i);
     CHECK_THAT(u(i), Catch::Matchers::WithinAbs(expected, 1.e-10));
@@ -382,6 +385,7 @@ TEST_CASE("Problems: explicit Euler with ExplicitTime coefficients of auxiliary 
     expected += dt / ((1. + expected + 2. * v + w) * (1. + w));
   }
   const mfem::Vector u = vars[0].get_unknown();
+  u.HostRead();
   for (int i = 0; i < u.Size(); ++i) {
     CAPTURE(i);
     CHECK_THAT(u(i), Catch::Matchers::WithinAbs(expected, 1.e-10));

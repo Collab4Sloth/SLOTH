@@ -136,6 +136,8 @@ sloth_add_unit_test(NAME CoefficientsDebugDevice
                     SOURCES Coefficients/test_EvalDebugDevice.cpp
                     NPROCS 1
                     COEFFICIENTS_JSON Coefficients/CoefficientExample.json)
+# Always with "debug", whatever the value of SLOTH_DEVICE given to ctest
+set_tests_properties(Unit.CoefficientsDebugDevice.np1 PROPERTIES ENVIRONMENT "SLOTH_DEVICE=debug")
 
 sloth_add_unit_test(NAME Convergence
                     SOURCES Convergence/test_Convergence.cpp
@@ -155,6 +157,9 @@ sloth_add_unit_test(NAME Glossary
 sloth_add_unit_test(NAME Integrators
                     SOURCES Integrators/test_SlothGridFunction.cpp
                             Integrators/test_NLFormIntegrators.cpp
+                            Integrators/test_ElementGeometry.cpp
+                            Integrators/test_PointContributions.cpp
+                            Integrators/test_ReferenceShapes.cpp
                     COEFFICIENTS_JSON Integrators/MobilityCoefficients.json)
 
 # Coefficients evaluated at all the quadrature points of the local mesh: own executable, the

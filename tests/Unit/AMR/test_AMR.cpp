@@ -250,6 +250,7 @@ TEST_CASE_METHOD(AMRSetup, "AMR: attached to a problem, during the time loop", "
   REQUIRE(u.Size() == fes->GetTrueVSize());
 
   // Dirichlet values on the refined mesh
+  u.HostRead();
   double local_err = 0.;
   for (const auto& [bdr, value] : {std::pair{1, 1.}, std::pair{3, 0.}}) {
     mfem::Array<int> marker(fes->GetParMesh()->bdr_attributes.Max());
@@ -327,6 +328,7 @@ struct DirichletAMRSetup : AMRSetup {
     const mfem::Vector u = c_vars[0].get_unknown();
     REQUIRE(u.Size() == fes->GetTrueVSize());
     double local = 0., global = 0.;
+    u.HostRead();
     for (const auto& [bdr, value] : {std::pair{1, 0.8}, std::pair{3, 0.2}}) {
       mfem::Array<int> marker(fes->GetParMesh()->bdr_attributes.Max());
       marker = 0;

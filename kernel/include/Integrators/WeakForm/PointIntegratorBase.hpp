@@ -49,6 +49,14 @@ namespace weak_form {
  * coefficients, auxiliary variables, velocity, energy) and the data of the points of an element,
  * read by the integrands through Point. PointIntegrator adds the system of the physics and the
  * loops which call its integrands.
+ *
+ * @remark Use of MFEM. The same code is to be used on CPU and on GPU, for all the cases of SLOTH
+ * (1D to 3D, domain and boundary, triangles to hexahedra), without slowing down the CPU. SLOTH
+ * therefore uses the parts of MFEM which fit this purpose (meshes, spaces, memory, block forms,
+ * QuadratureInterpolator, small kernels of mfem::kernels) and writes the others itself. The reason
+ * is given with each class or function: ReferenceShapes (instead of GetDofToQuad), ElementGeometry
+ * (instead of ElementTransformation and GeometricFactors), add_point_residual and
+ * add_point_jacobian (instead of the products of Vector and DenseMatrix).
  */
 template <class VARS>
 class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
@@ -183,10 +191,10 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                        const mfem::IntegrationRule& ir, const bool jacobian);
 
   // Shape functions and fields at the current point
-  void prepare_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el, const int dim);
+  void prepare_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
+                            const mfem::IntegrationRule& ir, const int dim);
 
-  void calc_block_shapes(const mfem::Array<const mfem::FiniteElement*>& el,
-                         mfem::ElementTransformation& Tr, const mfem::IntegrationPoint& ip);
+  void calc_block_shapes(const int q);
 
   const mfem::Vector& block_shape(const int b) const;
   const mfem::DenseMatrix& block_dshape(const int b) const;
@@ -194,10 +202,6 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   void interpolate_fields(const int dim);
 
   // Contributions to the element vectors and matrices
-  void add_point_jacobian(const WeakFormDerivative& dR, const double w, const mfem::Vector& shape,
-                          const mfem::DenseMatrix& dshape, const mfem::Vector& shape_col,
-                          const mfem::DenseMatrix& dshape_col, mfem::DenseMatrix& elmat);
-
   void start_lumped_masses(const mfem::Array<const mfem::FiniteElement*>& el);
   void add_lumped_residual(const mfem::Array<mfem::Vector*>& elvect) const;
 
@@ -330,19 +334,16 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                         const mfem::Array<const mfem::Vector*>& elfun);
 
   //////////////////////////////////////////////////////////////////////////////
-  // Shape functions of the blocks and contribution of a point
+  // Shape functions of the blocks
   //////////////////////////////////////////////////////////////////////////////
   // Shape functions of each distinct finite element of the blocks: block of reference pt_group_[b],
   // group 0 in pt_shape_ and pt_dshape_
   std::vector<int> pt_group_;
+  std::vector<const ReferenceShapes*> pt_reference_;  ///< on the reference element: [b]
   mfem::Vector pt_shape_;
   mfem::DenseMatrix pt_dshape_;
   std::vector<mfem::Vector> pt_shapes_;
   std::vector<mfem::DenseMatrix> pt_dshapes_;
-
-  // Work data of add_point_jacobian()
-  mfem::Vector pt_row_;       ///< ds[psi_j] for each column dof j
-  mfem::DenseMatrix pt_col_;  ///< df[psi_j] for each column dof j (nd_col x dim)
 };
 
 const ::Coefficient* find_coefficient(const std::vector<Coefficients>& coefficients,

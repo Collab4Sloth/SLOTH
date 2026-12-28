@@ -27,10 +27,12 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "Integrators/WeakForm/PointContributions.hpp"
 #include "Integrators/WeakForm/PointIntegrator.hpp"
 
 namespace weak_form {
@@ -136,8 +138,16 @@ std::vector<std::pair<int, int>> PointIntegrator<VARS, Physics>::time_derivative
  */
 template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::init() {
-  const int dim =
-      this->u_old_.empty() ? 0 : this->u_old_[0].ParFESpace()->GetParMesh()->Dimension();
+  int dim = 0;
+  if (!this->u_old_.empty()) {
+    const mfem::ParMesh& mesh = *this->u_old_[0].ParFESpace()->GetParMesh();
+    dim = mesh.Dimension();
+    MFEM_VERIFY(mesh.SpaceDimension() == VARS::dimension,
+                "Error in " + this->integrator_name_ + ": dimension of the mesh (" +
+                    std::to_string(mesh.SpaceDimension()) +
+                    ") different from the dimension of the variables (" +
+                    std::to_string(VARS::dimension) + ").");
+  }
   this->system_.emplace(make_system<Physics>(
       Blocks(static_cast<int>(this->nb_blk_), this->boundary_block_, dim, this->geometry_),
       this->params_));
@@ -204,16 +214,15 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
     elvect[b]->SetSize(el[b]->GetDof());
     *elvect[b] = 0.;
   }
+  this->geometry_at_points_.compute(Tr, ir);
   this->prepare_element(el, Tr, elfun, ir, false);
-  this->prepare_block_shapes(el, dim);
+  this->prepare_block_shapes(el, ir, dim);
   this->start_lumped_masses(el);
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    this->set_int_point(Tr, ip);
-    this->calc_block_shapes(el, Tr, ip);
+    this->calc_block_shapes(q);
     this->interpolate_fields(dim);
-    const double w = this->point_weight(Tr, ip);
+    const double w = this->point_weight(Tr, q);
     this->for_each_equations([&](const auto& equations, const EquationsData& data) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
       for (int r = 0; r < data.rows.size(); ++r) {
@@ -225,11 +234,9 @@ void PointIntegrator<VARS, Physics>::AssembleElementVector(
         }
         WeakForm R;
         Integrand::residual(p, R);
-        elvect[row]->Add(w * R.psi, this->block_shape(row));
-        if constexpr (uses_gradients<Physics>()) {
-          mfem::Vector f(R.grad_psi.c, dim);
-          this->block_dshape(row).AddMult_a(w, f, *elvect[row]);
-        }
+        add_point_residual<kGradientDim>(R, w, elvect[row]->Size(),
+                                         this->block_shape(row).GetData(),
+                                         this->block_dshape(row).GetData(), elvect[row]->GetData());
       }
     });
   }
@@ -261,16 +268,15 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
   for (int b = 0; b < nb; ++b) {
     for (int j = 0; j < nb; ++j) elmats(b, j)->SetSize(0, 0);
   }
+  this->geometry_at_points_.compute(Tr, ir);
   this->prepare_element(el, Tr, elfun, ir, true);
-  this->prepare_block_shapes(el, dim);
+  this->prepare_block_shapes(el, ir, dim);
   this->start_lumped_masses(el);
 
   for (int q = 0; q < ir.GetNPoints(); ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    this->set_int_point(Tr, ip);
-    this->calc_block_shapes(el, Tr, ip);
+    this->calc_block_shapes(q);
     this->interpolate_fields(dim);
-    const double w = this->point_weight(Tr, ip);
+    const double w = this->point_weight(Tr, q);
     this->for_each_equations([&](const auto& equations, const EquationsData& data) {
       using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
       if constexpr (has_jacobian<Integrand>()) {
@@ -292,8 +298,10 @@ void PointIntegrator<VARS, Physics>::AssembleElementGrad(
               elmat.SetSize(el[row]->GetDof(), el[j]->GetDof());
               elmat = 0.;
             }
-            this->add_point_jacobian(dR, w, this->block_shape(row), this->block_dshape(row),
-                                     this->block_shape(j), this->block_dshape(j), elmat);
+            add_point_jacobian<kGradientDim>(
+                dR, w, elmat.Height(), this->block_shape(row).GetData(),
+                this->block_dshape(row).GetData(), elmat.Width(), this->block_shape(j).GetData(),
+                this->block_dshape(j).GetData(), elmat.GetData());
           }
         }
       }

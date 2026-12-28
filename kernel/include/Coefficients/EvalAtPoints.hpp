@@ -33,8 +33,10 @@
  * @brief Evaluates a generated coefficient at npts points.
  *
  * EVAL is a structure <class_name>Eval written by GenerateCoefficient.py from the JSON file of
- * the coefficients. The loop over the points is an mfem::forall: it runs on the host or on the
- * device according to the mfem::Device configuration, with the same code.
+ * the coefficients. The loop over the points runs on the host or on the device, with the same code:
+ * on the device if an input uses it (mfem::Vector::UseDevice), as the operations of mfem::Vector.
+ * The values at all the points of the mesh use the device; the values at the points of one element
+ * stay on the host, where these few points are evaluated faster.
  *
  * Layout of the data: values of one point are contiguous (point by point), e.g.
  *   values(k, q) = values[q * m + k],  m = values.Size() / npts
@@ -94,17 +96,19 @@ void eval_at_points(const EVAL& eval, const int npts, const double time, const m
   MFEM_VERIFY(hessian == nullptr || hessian->Size() == npts * n * n,
               "eval_at_points: wrong size of hessian");
 
+  // The loop runs on the device if an input is there (UseDevice), as the operations of mfem::Vector
+  const bool use_device = values.UseDevice() || explicit_values.UseDevice() ||
+                          auxiliary_values.UseDevice() || coordinates.UseDevice();
+
   // Data are read and written where the loop runs (host or device). An empty vector (no
   // explicit variable, no point...) is not accessed: nullptr.
-  auto read = [](const mfem::Vector& v) -> const double* {
-    if (v.Size() == 0) return nullptr;
-    v.UseDevice(true);
-    return v.Read();
+  auto read = [use_device](const mfem::Vector& v) -> const double* {
+    return v.Size() == 0 ? nullptr : v.Read(use_device);
   };
-  auto write = [](mfem::Vector* v) -> double* {
+  auto write = [use_device](mfem::Vector* v) -> double* {
     if (v == nullptr || v->Size() == 0) return nullptr;
-    v->UseDevice(true);
-    return v->Write();
+    v->UseDevice(use_device);
+    return v->Write(use_device);
   };
   const double* d_values = read(values);
   const double* d_explicit = read(explicit_values);
@@ -116,7 +120,7 @@ void eval_at_points(const EVAL& eval, const int npts, const double time, const m
 
   // Copied by value in the loop (host or device)
   const EVAL e = eval;
-  mfem::forall(npts, [=] MFEM_HOST_DEVICE(int q) {
+  mfem::forall_switch(use_device, npts, [=] MFEM_HOST_DEVICE(int q) {
     e(d_values + q * m_values, d_explicit + q * m_exp, d_auxiliary + q * m_aux,
       d_coordinates + q * dim, time, d_F ? d_F + q : nullptr,
       d_gradient ? d_gradient + q * n : nullptr, d_hessian ? d_hessian + q * n * n : nullptr);

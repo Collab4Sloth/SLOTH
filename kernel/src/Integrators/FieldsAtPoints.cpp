@@ -1,5 +1,5 @@
 /**
- * @file FieldsAtPoints.hpp
+ * @file FieldsAtPoints.cpp
  * @author Clément Introïni (clement.introini@cea.fr)
  * @brief Values and physical gradients of scalar fields at the integration points of an element
  * @version 0.1
@@ -23,37 +23,38 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#pragma once
+#include "Integrators/FieldsAtPoints.hpp"
 
+#include <cstddef>
 #include <vector>
-
-#include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
 /**
  * @brief Values and physical gradients of scalar fields at the integration points of an element.
  *
- * The fields share the finite element fe: element_dofs[f] are the dofs of the field f on the
- * element. Layout of the outputs (inputs of eval_variational_at_points, see
- * Coefficients/VariationalEval.hpp), with nf fields, nip points and dim = Tr.GetSpaceDim():
+ * The fields share the finite element of reference: element_dofs[f] are the dofs of the field f on
+ * the element. Layout of the outputs (inputs of eval_variational_at_points, see
+ * Coefficients/VariationalEval.hpp), with nf fields, nip points and dim the dimension of the space:
  *   values(f, q)       = values[q * nf + f]
  *   gradients(f, k, q) = gradients[(q * nf + f) * dim + k]
  *
- * @param fe Finite element shared by the fields
- * @param Tr Transformation of the element
- * @param ir Integration rule
+ * @param reference Shape functions of the finite element shared by the fields at the points of the
+ *        integration rule, with their derivatives if the gradients are needed
+ * @param geometry Geometry of the element at the points of the same integration rule, read if the
+ *        gradients are needed
  * @param element_dofs Dofs of each field on the element
  * @param values Values of the fields at the points (resized to nip * nf)
  * @param gradients Physical gradients of the fields at the points (resized to nip * nf * dim),
  *        or nullptr if they are not needed
  */
-inline void fields_at_points(const mfem::FiniteElement& fe, mfem::ElementTransformation& Tr,
-                             const mfem::IntegrationRule& ir,
-                             const std::vector<mfem::Vector>& element_dofs, mfem::Vector& values,
-                             mfem::Vector* gradients) {
-  const int nip = ir.GetNPoints();
+void fields_at_points(const ReferenceShapes& reference, const ElementGeometry& geometry,
+                      const std::vector<mfem::Vector>& element_dofs, mfem::Vector& values,
+                      mfem::Vector* gradients) {
+  MFEM_VERIFY(gradients == nullptr || geometry.rule() == &reference.rule(),
+              "Error in fields_at_points: geometry not computed at the points of the rule.");
+  const int nip = reference.rule().GetNPoints();
   const int nf = static_cast<int>(element_dofs.size());
-  const int nd = fe.GetDof();
-  const int dim = Tr.GetSpaceDim();
+  const int nd = reference.dof();
+  const int dim = gradients != nullptr ? geometry.space_dimension() : 0;
   mfem::Vector shape(nd);
   mfem::DenseMatrix dshape(nd, dim);
 
@@ -65,12 +66,8 @@ inline void fields_at_points(const mfem::FiniteElement& fe, mfem::ElementTransfo
     g = gradients->HostWrite();
   }
   for (int q = 0; q < nip; ++q) {
-    const mfem::IntegrationPoint& ip = ir.IntPoint(q);
-    Tr.SetIntPoint(&ip);
-    fe.CalcPhysShape(Tr, shape);
-    if (g != nullptr) {
-      fe.CalcPhysDShape(Tr, dshape);
-    }
+    shape = reference.shape(q);
+    if (g != nullptr) mfem::Mult(reference.dshape(q), geometry.inverse_jacobian(q), dshape);
     for (int f = 0; f < nf; ++f) {
       const mfem::Vector& dofs = element_dofs[static_cast<std::size_t>(f)];
       v[q * nf + f] = shape * dofs;
