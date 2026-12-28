@@ -97,5 +97,5 @@ mfem::ParGridFunction MfemFileCoefficient::ProjectToGridFunction() {
   MFEM_VERIFY(this->gf_ != nullptr && !this->gf_->empty(),
               "MfemFileCoefficient::ProjectToGridFunction(): no grid function given at "
               "construction. Use ProjectToGridFunction(fespace) instead.");
-  return ProjectToGridFunction(*(*this->gf_)[0].ParFESpace());
+  return this->ProjectToGridFunction(*(*this->gf_)[0].ParFESpace());
 }

@@ -212,11 +212,11 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
 
     /// [u_0..u_{nb-1}, u_old_0..u_old_{nb-1}] at point q
     std::span<const double> u_uold_at(const std::size_t q) const {
-      return u_uold.subspan(q * 2 * nb, 2 * nb);
+      return this->u_uold.subspan(q * 2 * nb, 2 * nb);
     }
     /// Auxiliary variables at point q
     std::span<const double> aux_at(const std::size_t q) const {
-      return aux.subspan(q * naux, naux);
+      return this->aux.subspan(q * naux, naux);
     }
   };
 

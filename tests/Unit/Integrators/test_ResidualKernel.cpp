@@ -51,10 +51,10 @@ struct CoefficientValues {
   weak_form::CoefficientView view() const {
     weak_form::CoefficientView v{};
     v.F = F.Read();
-    if (dF.Size() > 0) v.dF = dF.Read();
-    v.nb = nb;
-    v.var_blk = var_blk;
-    v.uniform = uniform;
+    if (this->dF.Size() > 0) v.dF = this->dF.Read();
+    v.nb = this->nb;
+    v.var_blk = this->var_blk;
+    v.uniform = this->uniform;
     return v;
   }
 };
@@ -109,52 +109,55 @@ struct MeshArrays {
     // Tables copied: in the kernel they are read on the device, ReferenceShapes on the host
     const ReferenceShapes shapes(*fes.GetFE(0), ir, true);
     const ReferenceShapes mesh_shapes(*transformation(0)->GetFE(), ir, true);
-    ne = mesh.GetNE();
-    nq = ir.GetNPoints();
-    nd = shapes.dof();
-    nd_mesh = mesh_shapes.dof();
-    nb = static_cast<int>(u.size());
+    this->ne = mesh.GetNE();
+    this->nq = ir.GetNPoints();
+    this->nd = shapes.dof();
+    this->nd_mesh = mesh_shapes.dof();
+    this->nb = static_cast<int>(u.size());
 
-    weights.SetSize(nq);
-    shape.SetSize(nd * nq);
-    dshape.SetSize(nd * dim * nq);
-    mesh_dshape.SetSize(nd_mesh * dim * nq);
-    for (int q = 0; q < nq; ++q) {
-      weights(q) = ir.IntPoint(q).weight;
-      for (int i = 0; i < nd; ++i) shape(i + nd * q) = shapes.shape(q)[i];
+    this->weights.SetSize(this->nq);
+    this->shape.SetSize(this->nd * this->nq);
+    this->dshape.SetSize(this->nd * dim * this->nq);
+    this->mesh_dshape.SetSize(this->nd_mesh * dim * this->nq);
+    for (int q = 0; q < this->nq; ++q) {
+      this->weights(q) = ir.IntPoint(q).weight;
+      for (int i = 0; i < this->nd; ++i) this->shape(i + this->nd * q) = shapes.shape(q)[i];
       for (int d = 0; d < dim; ++d) {
-        for (int i = 0; i < nd; ++i) dshape(i + nd * (d + dim * q)) = shapes.dshape(q)(i, d);
-        for (int a = 0; a < nd_mesh; ++a) {
-          mesh_dshape(a + nd_mesh * (d + dim * q)) = mesh_shapes.dshape(q)(a, d);
+        for (int i = 0; i < this->nd; ++i) {
+          this->dshape(i + this->nd * (d + dim * q)) = shapes.dshape(q)(i, d);
+        }
+        for (int a = 0; a < this->nd_mesh; ++a) {
+          this->mesh_dshape(a + this->nd_mesh * (d + dim * q)) = mesh_shapes.dshape(q)(a, d);
         }
       }
     }
 
-    nodes.SetSize(dim * nd_mesh * ne);
-    fields.SetSize(nd * ne * nb);
+    this->nodes.SetSize(dim * this->nd_mesh * this->ne);
+    this->fields.SetSize(this->nd * this->ne * this->nb);
     mfem::Array<int> dofs;
     mfem::Vector u_e;
-    for (int e = 0; e < ne; ++e) {
+    for (int e = 0; e < this->ne; ++e) {
       const mfem::DenseMatrix& x = transformation(e)->GetPointMat();
-      for (int a = 0; a < nd_mesh; ++a) {
-        for (int s = 0; s < dim; ++s) nodes(s + dim * (a + nd_mesh * e)) = x(s, a);
+      for (int a = 0; a < this->nd_mesh; ++a) {
+        for (int s = 0; s < dim; ++s) this->nodes(s + dim * (a + this->nd_mesh * e)) = x(s, a);
       }
       fes.GetElementVDofs(e, dofs);
-      for (int b = 0; b < nb; ++b) {
+      for (int b = 0; b < this->nb; ++b) {
         u[static_cast<std::size_t>(b)].GetSubVector(dofs, u_e);
-        for (int i = 0; i < nd; ++i) fields(i + nd * (e + ne * b)) = u_e(i);
+        for (int i = 0; i < this->nd; ++i) this->fields(i + this->nd * (e + this->ne * b)) = u_e(i);
       }
     }
   }
 
   /// Values of the block b at the points of the mesh (before the call of the kernel)
   mfem::Vector values(const int b) const {
-    mfem::Vector v(ne * nq);
+    mfem::Vector v(this->ne * this->nq);
     v = 0.;
-    for (int e = 0; e < ne; ++e) {
-      for (int q = 0; q < nq; ++q) {
-        for (int i = 0; i < nd; ++i) {
-          v(e * nq + q) += shape(i + nd * q) * fields(i + nd * (e + ne * b));
+    for (int e = 0; e < this->ne; ++e) {
+      for (int q = 0; q < this->nq; ++q) {
+        for (int i = 0; i < this->nd; ++i) {
+          v(e * this->nq + q) +=
+              this->shape(i + this->nd * q) * this->fields(i + this->nd * (e + this->ne * b));
         }
       }
     }

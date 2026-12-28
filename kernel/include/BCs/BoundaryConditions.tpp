@@ -88,14 +88,14 @@ BoundaryConditions<T, DIM>::BoundaryConditions(SpatialDiscretization<T, DIM>* sp
                mesh_bdr_attributes.Size() > 0
                    ? static_cast<std::size_t>(std::max(mesh_bdr_attributes.Max(), 0))
                    : std::size_t{0});
-  Neumann_bdr_.SetSize(static_cast<int>(marker_size));
-  Robin_bdr_.SetSize(static_cast<int>(marker_size));
-  Dirichlet_bdr_.SetSize(static_cast<int>(marker_size));
-  Dirichlet_value_.SetSize(static_cast<int>(marker_size));
-  Neumann_bdr_ = 0;
-  Robin_bdr_ = 0;
-  Dirichlet_bdr_ = 0;
-  Dirichlet_value_ = 0.;
+  this->Neumann_bdr_.SetSize(static_cast<int>(marker_size));
+  this->Robin_bdr_.SetSize(static_cast<int>(marker_size));
+  this->Dirichlet_bdr_.SetSize(static_cast<int>(marker_size));
+  this->Dirichlet_value_.SetSize(static_cast<int>(marker_size));
+  this->Neumann_bdr_ = 0;
+  this->Robin_bdr_ = 0;
+  this->Dirichlet_bdr_ = 0;
+  this->Dirichlet_value_ = 0.;
   bool exist_periodic_bdr = false;
   for (const auto& bdr : bdrs) {
     if (bdr.is_periodic_boundary()) {
@@ -143,12 +143,12 @@ BoundaryConditions<T, DIM>::BoundaryConditions(SpatialDiscretization<T, DIM>* sp
 
         // Create marker arrays
         if (boundary_type_ == BoundaryConditionType::Dirichlet) {
-          Dirichlet_bdr_[id] = 1;
-          Dirichlet_value_[id] = bdr.get_boundary_value();
+          this->Dirichlet_bdr_[id] = 1;
+          this->Dirichlet_value_[id] = bdr.get_boundary_value();
         } else if (boundary_type_ == BoundaryConditionType::Neumann) {
-          Neumann_bdr_[id] = 1;
+          this->Neumann_bdr_[id] = 1;
         } else if (boundary_type_ == BoundaryConditionType::Robin) {
-          Robin_bdr_[id] = 1;
+          this->Robin_bdr_[id] = 1;
         }
       }
     }

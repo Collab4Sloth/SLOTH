@@ -46,9 +46,9 @@ class ConstantEstimator : public mfem::ErrorEstimator {
                     double value)
       : mesh_(mesh), value_(value) {}
   const mfem::Vector& GetLocalErrors() override {
-    errors_.SetSize(mesh_.GetNE());
-    errors_ = value_;
-    return errors_;
+    this->errors_.SetSize(this->mesh_.GetNE());
+    this->errors_ = this->value_;
+    return this->errors_;
   }
   void Reset() override {}
 
@@ -65,11 +65,11 @@ class ScaledEstimator : public mfem::ErrorEstimator {
                   mfem::ParMesh& mesh, std::shared_ptr<SlothErrorEstimators> base, double factor)
       : base_(base->get_value(x, fespace, mesh)), factor_(factor) {}
   const mfem::Vector& GetLocalErrors() override {
-    errors_ = base_->GetLocalErrors();
-    errors_ *= factor_;
-    return errors_;
+    this->errors_ = this->base_->GetLocalErrors();
+    this->errors_ *= this->factor_;
+    return this->errors_;
   }
-  void Reset() override { base_->Reset(); }
+  void Reset() override { this->base_->Reset(); }
 
  private:
   std::shared_ptr<mfem::ErrorEstimator> base_;

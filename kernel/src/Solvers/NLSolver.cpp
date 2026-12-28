@@ -76,7 +76,7 @@ NLSolver::NLSolver([[maybe_unused]] NLSolverType NLSOLVER, const Parameters& nl_
   this->pp = std::make_shared<SlothSolver>(PRECOND, p_params);
   this->variant_precond_ = pp->get_value();
 
-  SetPrecondNLSolver func_prec = {ope, nl_solver_};
+  SetPrecondNLSolver func_prec = {ope, this->nl_solver_};
   std::visit(func_prec, this->variant_solver_, this->variant_precond_);
 }
 

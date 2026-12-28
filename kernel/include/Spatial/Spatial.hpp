@@ -81,7 +81,7 @@ struct split_mesh_helper {
    * @return false
    */
   bool operator()(int n_files, std::string mesh_pattern) {
-    return (count_mesh_files(mesh_pattern) == n_files);
+    return (this->count_mesh_files(mesh_pattern) == n_files);
   }
 };
 
@@ -1085,7 +1085,8 @@ void SpatialDiscretization<T, DIM>::set_finite_element_space() {
   this->size_ = this->fespace_->GetTrueVSize();
   int rank = mfem::Mpi::WorldRank();
   HYPRE_BigInt taille = this->fespace_->GlobalTrueVSize();
-  SlothInfo::debug("My Id = ", rank, " TrueVSize = ", size_, " and GlobalTrueVSize = ", taille);
+  SlothInfo::debug("My Id = ", rank, " TrueVSize = ", this->size_,
+                   " and GlobalTrueVSize = ", taille);
   // CCI
 }
 
@@ -1221,9 +1222,9 @@ bool SpatialDiscretization<T, DIM>::is_nc_simplices() const {
  */
 template <class T, int DIM>
 SpatialDiscretization<T, DIM>::~SpatialDiscretization() {
-  delete fespace_;
+  delete this->fespace_;
   if (this->owns_mesh_) {
-    delete mesh_;
+    delete this->mesh_;
   }
-  delete fecollection_;
+  delete this->fecollection_;
 }

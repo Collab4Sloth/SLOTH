@@ -51,9 +51,9 @@ struct Family {
   int end = 0;
 
   /// Number of blocks of the family
-  int size() const { return end - begin; }
+  int size() const { return this->end - this->begin; }
   /// Block of the member r of the family
-  int block(const int r) const { return begin + r; }
+  int block(const int r) const { return this->begin + r; }
 };
 
 /// Blocks known at the construction of an integrator, split into families by Physics::system()
@@ -70,24 +70,24 @@ class Blocks {
       : nb_(nb), boundary_block_(boundary_block), dim_(dim), geometry_(geometry) {}
 
   /// Number of blocks of the integrator
-  int nb() const { return nb_; }
+  int nb() const { return this->nb_; }
   /// Dimension of the mesh
-  int dim() const { return dim_; }
+  int dim() const { return this->dim_; }
   /// Geometry of the problem
-  Geometry geometry() const { return geometry_; }
+  Geometry geometry() const { return this->geometry_; }
   /// Blocks [begin, end)
   Family range(const int begin, const int end) const {
-    MFEM_VERIFY(0 <= begin && begin <= end && end <= nb_,
+    MFEM_VERIFY(0 <= begin && begin <= end && end <= this->nb_,
                 "Blocks::range: [begin, end) must be included in the blocks of the integrator");
     return Family{begin, end};
   }
   /// All the blocks
-  Family all() const { return Family{0, nb_}; }
+  Family all() const { return Family{0, this->nb_}; }
   /// Block of a boundary integrator, given at its construction
   Family boundary() const {
-    MFEM_VERIFY(0 <= boundary_block_ && boundary_block_ < nb_,
+    MFEM_VERIFY(0 <= this->boundary_block_ && this->boundary_block_ < this->nb_,
                 "Blocks::boundary: block of the boundary integrator not given");
-    return Family{boundary_block_, boundary_block_ + 1};
+    return Family{this->boundary_block_, this->boundary_block_ + 1};
   }
 
  private:
@@ -238,26 +238,26 @@ class Coefficient {
     return c;
   }
 
-  GlossaryType type() const { return type_; }
-  unsigned int id() const { return id_; }
-  const std::optional<Family>& variable() const { return variable_; }
+  GlossaryType type() const { return this->type_; }
+  unsigned int id() const { return this->id_; }
+  const std::optional<Family>& variable() const { return this->variable_; }
   /// Block of its data (from_block), the row block if not given
-  const std::optional<Family>& block() const { return block_; }
-  CoefficientValues values() const { return values_; }
-  CoefficientUse use() const { return use_; }
-  bool theta_time() const { return theta_time_; }
+  const std::optional<Family>& block() const { return this->block_; }
+  CoefficientValues values() const { return this->values_; }
+  CoefficientUse use() const { return this->use_; }
+  bool theta_time() const { return this->theta_time_; }
   /// Auxiliary variables at the beginning of the step (with_previous_auxiliaries)
-  bool previous_auxiliaries() const { return previous_auxiliaries_; }
+  bool previous_auxiliaries() const { return this->previous_auxiliaries_; }
   /// At the state of the beginning of the step (at_previous_state)
-  bool previous_state() const { return previous_state_; }
+  bool previous_state() const { return this->previous_state_; }
   /// Value if the coefficient is not given (or_constant, Constant)
-  const std::optional<double>& constant() const { return constant_; }
+  const std::optional<double>& constant() const { return this->constant_; }
   /// Looked up in the coefficients of the row block (not a Constant)
-  bool looked_up() const { return looked_up_; }
+  bool looked_up() const { return this->looked_up_; }
   /// Name of a custom quantity (Custom), empty for a quantity of the glossary
-  const std::string& custom_name() const { return custom_name_; }
+  const std::string& custom_name() const { return this->custom_name_; }
   /// A variational coefficient is accepted (or_variational)
-  bool accepts_variational() const { return variational_; }
+  bool accepts_variational() const { return this->variational_; }
 
  private:
   GlossaryType type_;
@@ -330,7 +330,7 @@ class VelocityDecl {
     return v;
   }
   /// Block of the velocity coefficients, the row block if not given
-  const std::optional<Family>& block() const { return block_; }
+  const std::optional<Family>& block() const { return this->block_; }
 
  private:
   std::optional<Family> block_;
@@ -366,10 +366,10 @@ class AuxDecl {
     return a;
   }
   /// Glossary entry, none for a variable designated by its symbol (AuxWithSymbol)
-  const std::optional<GlossaryType>& type() const { return type_; }
-  const std::string& symbol() const { return symbol_; }
-  const std::optional<std::string>& qualifier() const { return qualifier_; }
-  bool is_family() const { return each_; }
+  const std::optional<GlossaryType>& type() const { return this->type_; }
+  const std::string& symbol() const { return this->symbol_; }
+  const std::optional<std::string>& qualifier() const { return this->qualifier_; }
+  bool is_family() const { return this->each_; }
 
  private:
   AuxDecl() = default;

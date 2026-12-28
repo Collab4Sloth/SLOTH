@@ -44,7 +44,7 @@ namespace {
 class VerbosityGuard {
  public:
   explicit VerbosityGuard(Verbosity v) : old_(verbosityLevel) { setVerbosity(v); }
-  ~VerbosityGuard() { setVerbosity(old_); }
+  ~VerbosityGuard() { setVerbosity(this->old_); }
   VerbosityGuard(const VerbosityGuard&) = delete;
   VerbosityGuard& operator=(const VerbosityGuard&) = delete;
 

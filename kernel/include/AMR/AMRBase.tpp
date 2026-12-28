@@ -367,7 +367,7 @@ void AMRBase<VAR>::EnsureCriteriaSet() const {
 template <class VAR>
 void AMRBase<VAR>::EnsureNCMeshIfNeeded() {
   if (!this->par_mesh_.Nonconforming()) {
-    this->par_mesh_.EnsureNCMesh(is_nc_simplices_);
+    this->par_mesh_.EnsureNCMesh(this->is_nc_simplices_);
   }
 }
 

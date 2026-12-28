@@ -62,8 +62,8 @@ PhaseFieldReducedOperator::PhaseFieldReducedOperator(mfem::ParBlockNonlinearForm
  * @param unk
  */
 void PhaseFieldReducedOperator::SetParameters(double dt, const mfem::Vector* unk) {
-  dt_ = dt;
-  unk_ = unk;
+  this->dt_ = dt;
+  this->unk_ = unk;
 }
 
 /**
@@ -73,7 +73,7 @@ void PhaseFieldReducedOperator::SetParameters(double dt, const mfem::Vector* unk
  * @param y
  */
 void PhaseFieldReducedOperator::Mult(const mfem::Vector& k, mfem::Vector& y) const {
-  add(*unk_, dt_, k, z);
+  add(*this->unk_, this->dt_, k, z);
   this->RHS_->Mult(z, y);
   this->LHS_->AddMult(k, y);
 
@@ -82,7 +82,7 @@ void PhaseFieldReducedOperator::Mult(const mfem::Vector& k, mfem::Vector& y) con
   for (int i = 0; i < this->fes_size_; ++i) {
     mfem::Vector y_i;
     y_i.MakeRef(y, offsets[i], offsets[i + 1] - offsets[i]);
-    y_i.SetSubVector(ess_tdof_list[i], 0.0);
+    y_i.SetSubVector(this->ess_tdof_list[i], 0.0);
     y_i.SyncAliasMemory(y);  // y sees the values written into y_i
   }
 }
@@ -96,7 +96,7 @@ void PhaseFieldReducedOperator::Mult(const mfem::Vector& k, mfem::Vector& y) con
 mfem::Operator& PhaseFieldReducedOperator::GetGradient(const mfem::Vector& k) const {
   Jacobian.reset();
 
-  add(*unk_, dt_, k, z);
+  add(*this->unk_, this->dt_, k, z);
 
   // Gets gradients of RHS_ and LHS_, at the same points as in Mult: the integrators of the time
   // derivative (LHS_) take k = du/dt as unknown, the spatial ones (RHS_) u = unk + dt k
@@ -120,8 +120,8 @@ mfem::Operator& PhaseFieldReducedOperator::GetGradient(const mfem::Vector& k) co
       // HypreParMatrix::Add requires the pattern of the RHS block to be contained in the one of
       // the LHS block, which fails when a block of the time derivative is empty (the
       // PointIntegrator assembles only the blocks with a contribution).
-      blocks_to_delete_[i * fes_size_ + j].reset(
-          mfem::Add(1., *LHS_sparse_block, dt_, *RHS_sparse_block));
+      this->blocks_to_delete_[i * this->fes_size_ + j].reset(
+          mfem::Add(1., *LHS_sparse_block, this->dt_, *RHS_sparse_block));
 
       // Dirichlet conditions (rows of variable i, columns of variable j):
       //  - diagonal block: zero rows and columns, 1 on the diagonal;
@@ -129,18 +129,18 @@ mfem::Operator& PhaseFieldReducedOperator::GetGradient(const mfem::Vector& k) co
       //    variable j, without any 1 (EliminateRowsCols would put a 1 on the
       //    diagonal of the off-diagonal block, coupling the Dirichlet rows of
       //    variable i with variable j).
-      auto& block = blocks_to_delete_[i * fes_size_ + j];
+      auto& block = this->blocks_to_delete_[i * this->fes_size_ + j];
       if (i == j) {
-        std::unique_ptr<mfem::HypreParMatrix> Ae(block->EliminateRowsCols(ess_tdof_list[i]));
+        std::unique_ptr<mfem::HypreParMatrix> Ae(block->EliminateRowsCols(this->ess_tdof_list[i]));
       } else {
-        block->EliminateRows(ess_tdof_list[i]);
-        std::unique_ptr<mfem::HypreParMatrix> Ae(block->EliminateCols(ess_tdof_list[j]));
+        block->EliminateRows(this->ess_tdof_list[i]);
+        std::unique_ptr<mfem::HypreParMatrix> Ae(block->EliminateCols(this->ess_tdof_list[j]));
       }
 
-      tmp_blocks_(i, j) = blocks_to_delete_[i * fes_size_ + j].get();
+      this->tmp_blocks_(i, j) = this->blocks_to_delete_[i * this->fes_size_ + j].get();
     }
   }
-  Jacobian.reset(mfem::HypreParMatrixFromBlocks(tmp_blocks_));
+  Jacobian.reset(mfem::HypreParMatrixFromBlocks(this->tmp_blocks_));
 
   return *Jacobian;
 }

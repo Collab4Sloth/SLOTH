@@ -387,11 +387,11 @@ def write_eval_expressions(f, expr, gradient, hessian, n, indent):
     The Hessian is symmetric: its lower part is copied from its upper part.
     """
     f.write(f"{indent}if (F != nullptr) {{\n")
-    f.write(f"{indent}  *F = prefactor_ * ({sp.ccode(expr)});\n")
+    f.write(f"{indent}  *F = this->prefactor_ * ({sp.ccode(expr)});\n")
     f.write(f"{indent}}}\n")
     f.write(f"{indent}if (gradient != nullptr) {{\n")
     for k in range(n):
-        f.write(f"{indent}  gradient[{k}] = prefactor_ * ({sp.ccode(gradient[k])});\n")
+        f.write(f"{indent}  gradient[{k}] = this->prefactor_ * ({sp.ccode(gradient[k])});\n")
     f.write(f"{indent}}}\n")
     f.write(f"{indent}if (hessian != nullptr) {{\n")
     for i in range(n):
@@ -399,7 +399,7 @@ def write_eval_expressions(f, expr, gradient, hessian, n, indent):
             if j < i:
                 f.write(f"{indent}  hessian[{i*n + j}] = hessian[{j*n + i}];\n")
             else:
-                f.write(f"{indent}  hessian[{i*n + j}] = prefactor_ * ({sp.ccode(hessian[i, j])});\n")
+                f.write(f"{indent}  hessian[{i*n + j}] = this->prefactor_ * ({sp.ccode(hessian[i, j])});\n")
     f.write(f"{indent}}}\n")
 
 
@@ -587,17 +587,17 @@ def write_class_using_eval(cpp_file, class_name, list_expr, n, coord_vars,
         f.write(f"  std::function<std::vector<double>({args})> HessianF() final;\n\n")
         f.write(" public:\n")
         f.write(f"  {class_name}() = default;\n")
-        f.write(f"  explicit {class_name}(const double prefactor) {{ eval_.prefactor_ = prefactor; }}\n")
+        f.write(f"  explicit {class_name}(const double prefactor) {{ this->eval_.prefactor_ = prefactor; }}\n")
         f.write(f"  virtual ~{class_name}() = default;\n")
         f.write(f"  /// Evaluation structure (constants, prefactor), e.g. for eval_at_points\n")
-        f.write(f"  const {class_name}Eval& get_eval() const {{ return eval_; }}\n")
+        f.write(f"  const {class_name}Eval& get_eval() const {{ return this->eval_; }}\n")
         f.write("  /// Evaluation at a set of points with the evaluation structure (see eval_at_points)\n")
         f.write("  bool eval_batch(const int npts, const mfem::Vector& values,\n")
         f.write("                  const mfem::Vector& explicit_values,\n")
         f.write("                  const mfem::Vector& auxiliary_values, const mfem::Vector& coordinates,\n")
         f.write("                  mfem::Vector* F, mfem::Vector* gradient,\n")
         f.write("                  mfem::Vector* hessian) const final {\n")
-        f.write("    eval_at_points(eval_, npts, this->time_, values, explicit_values, auxiliary_values,\n")
+        f.write("    eval_at_points(this->eval_, npts, this->time_, values, explicit_values, auxiliary_values,\n")
         f.write("                   coordinates, F, gradient, hessian);\n")
         f.write("    return true;\n")
         f.write("  }\n")
@@ -1213,7 +1213,7 @@ FUNCTION_ARGS = ("const std::span<const double>&, const std::span<const double>&
 def write_variational_block(f, pointer: str, entries, copies, indent: str):
     """
     Write the computation of one output of the variational evaluation structure, if its pointer
-    is not null: out.<pointer>[index] = prefactor_ * (expression) for each (index, expression)
+    is not null: out.<pointer>[index] = this->prefactor_ * (expression) for each (index, expression)
     of entries, then out.<pointer>[dst] = out.<pointer>[src] for each (dst, src) of copies.
     Common subexpressions are computed once (temporary variables cse_<k>).
     """
@@ -1227,7 +1227,7 @@ def write_variational_block(f, pointer: str, entries, copies, indent: str):
     values = dict(zip([index for index, _ in nonzero], reduced))
     for index, _ in entries:
         if index in values:
-            f.write(f"{indent}  out.{pointer}[{index}] = prefactor_ * ({sp.ccode(values[index])});\n")
+            f.write(f"{indent}  out.{pointer}[{index}] = this->prefactor_ * ({sp.ccode(values[index])});\n")
         else:
             f.write(f"{indent}  out.{pointer}[{index}] = 0.0;\n")
     for dst, src in copies:
@@ -1369,10 +1369,10 @@ def write_variational_class(f, spec, form, explicit, auxiliary, coord_vars, isot
         f.write("  }\n")
     f.write("\n public:\n")
     f.write(f"  {class_name}() = default;\n")
-    f.write(f"  explicit {class_name}(const double prefactor) {{ eval_.prefactor_ = prefactor; }}\n")
+    f.write(f"  explicit {class_name}(const double prefactor) {{ this->eval_.prefactor_ = prefactor; }}\n")
     f.write(f"  virtual ~{class_name}() = default;\n")
     f.write("  /// Evaluation structure (constants, prefactor)\n")
-    f.write(f"  const {class_name}VariationalEval& get_eval() const {{ return eval_; }}\n")
+    f.write(f"  const {class_name}VariationalEval& get_eval() const {{ return this->eval_; }}\n")
     f.write("  bool is_variational() const final { return true; }\n")
     f.write(f"  int variational_dimension() const final {{ return {form.dimension}; }}\n")
     f.write(f"  int variational_nb_variables() const final {{ return {form.nb_variables}; }}\n")
@@ -1390,7 +1390,7 @@ def write_variational_class(f, spec, form, explicit, auxiliary, coord_vars, isot
     f.write("                              const mfem::Vector& auxiliary_gradients,\n")
     f.write("                              const mfem::Vector& coordinates,\n")
     f.write("                              const VariationalBatch& outputs) const final {\n")
-    f.write("    eval_variational_at_points(eval_, npts, this->time_, values, explicit_values,\n")
+    f.write("    eval_variational_at_points(this->eval_, npts, this->time_, values, explicit_values,\n")
     f.write("                               auxiliary_values, gradients, explicit_gradients,\n")
     f.write("                               auxiliary_gradients, coordinates, outputs);\n")
     f.write("    return true;\n")

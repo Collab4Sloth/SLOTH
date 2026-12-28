@@ -91,7 +91,7 @@ class TwoMaterials final : public FunctionCoefficient {
   F() override {
     return [this](const std::span<const double>&, const std::span<const double>&,
                   const std::span<const double>&, const unsigned int) {
-      return this->coordinates_[0] < x_interface_ ? left_ : right_;
+      return this->coordinates_[0] < this->x_interface_ ? this->left_ : this->right_;
     };
   }
   std::function<std::vector<double>(const std::span<const double>&, const std::span<const double>&,

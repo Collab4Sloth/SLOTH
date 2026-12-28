@@ -1055,7 +1055,7 @@ void TransientOperator<T, DIM>::ImplicitSolve(const double dt, const mfem::Vecto
       v_vect.back().MakeRef(u_bc, off, sz);
     }
     this->SetTransientParameters(dt, v_vect);
-    reduced_oper->SetParameters(dt, &u);
+    this->reduced_oper->SetParameters(dt, &u);
     // Newton unknown k: u = u (Dirichlet values included) + dt k
     if (this->round_off_controller_) {
       this->round_off_controller_->SetStep(dt, u);

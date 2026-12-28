@@ -703,7 +703,7 @@ bool TimeDiscretization<Args...>::step() {
   //------------
   // Check convergence
   //------------
-  if (checkTimeStepConvergence(this->convergence_)) {
+  if (this->checkTimeStepConvergence(this->convergence_)) {
     this->finished_ = true;
     return false;
   }

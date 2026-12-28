@@ -51,8 +51,8 @@ class LinearBlockIntegrator : public mfem::BlockNonlinearFormIntegrator {
                            mfem::ElementTransformation& Tr, const mfem::Array<const mfem::Vector*>&,
                            const mfem::Array2D<mfem::DenseMatrix*>& elmats) override {
     mfem::DenseMatrix K, M;
-    diffusion_.AssembleElementMatrix(*el[0], Tr, K);
-    mass_.AssembleElementMatrix(*el[0], Tr, M);
+    this->diffusion_.AssembleElementMatrix(*el[0], Tr, K);
+    this->mass_.AssembleElementMatrix(*el[0], Tr, M);
     const int n = el.Size();
     for (int i = 0; i < n; ++i) {
       for (int j = 0; j < n; ++j) {
@@ -60,10 +60,10 @@ class LinearBlockIntegrator : public mfem::BlockNonlinearFormIntegrator {
         Eij.SetSize(K.Height());
         Eij = 0.;
         if (i == j) {
-          Eij.Add(a_, K);
-          Eij.Add(c_, M);
+          Eij.Add(this->a_, K);
+          Eij.Add(this->c_, M);
         } else {
-          Eij.Add(b_, M);
+          Eij.Add(this->b_, M);
         }
       }
     }

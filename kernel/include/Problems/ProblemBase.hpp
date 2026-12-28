@@ -145,11 +145,11 @@ class ProblemBase {
               Args&&... auxvariables);
   //
 
-  bool has_pst() const noexcept { return pst_.has_value(); }
+  bool has_pst() const noexcept { return this->pst_.has_value(); }
 
   PST& get_pst() {
-    MFEM_VERIFY(pst_.has_value(), "PST not defined for this Problem");
-    return pst_->get();
+    MFEM_VERIFY(this->pst_.has_value(), "PST not defined for this Problem");
+    return this->pst_->get();
   }
 
   void disableTimeSpecialized() { this->enable_time_specialized_ = false; }

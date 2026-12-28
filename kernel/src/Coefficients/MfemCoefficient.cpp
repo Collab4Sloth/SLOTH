@@ -108,5 +108,5 @@ mfem::ParGridFunction MfemCoefficient::ProjectToGridFunction(mfem::ParFiniteElem
  * @return Grid function holding the projected values.
  */
 mfem::ParGridFunction MfemCoefficient::ProjectToGridFunction() {
-  return ProjectToGridFunction(*gf_[0].ParFESpace());
+  return this->ProjectToGridFunction(*this->gf_[0].ParFESpace());
 }

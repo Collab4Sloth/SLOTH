@@ -197,7 +197,7 @@ void SteadyOperator<T, DIM>::SetTransientParameters(const double dt,
   ////////////////////////////////////////////
   // Newton Solver
   ////////////////////////////////////////////
-  this->SetNewtonAlgorithm(steady_reduced_oper);
+  this->SetNewtonAlgorithm(this->steady_reduced_oper);
 }
 
 /**

@@ -379,7 +379,7 @@ class TestCommandLine(unittest.TestCase):
                      "const double grad_c_0 = auxiliary_gradients[0]",
                      "bool is_variational() const final { return true; }",
                      "int variational_nb_variables() const final { return 1; }",
-                     "eval_variational_at_points(eval_", "throw std::runtime_error"):
+                     "eval_variational_at_points(this->eval_", "throw std::runtime_error"):
             self.assertIn(text, header)
         # all the outputs, a symmetric second derivative copied from its upper triangle
         for output in ("F", "df_dvar", "df_dgrad", "d2f_dvar2", "d2f_dvar_dgrad", "d2f_dgrad2"):
@@ -407,7 +407,7 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(header.count("bool is_isotropic() const final { return true; }"), 2)
         self.assertEqual(header.count("if (out.d2f_dgrad2_isotropic != nullptr)"), 2)
         # value of kappa (written by SymPy: format independent check)
-        self.assertRegex(header, r"out\.d2f_dgrad2_isotropic\[0\] = prefactor_ \* \([^;]*kappa[^;]*\);")
+        self.assertRegex(header, r"out\.d2f_dgrad2_isotropic\[0\] = this->prefactor_ \* \([^;]*kappa[^;]*\);")
 
 if __name__ == "__main__":
     unittest.main()

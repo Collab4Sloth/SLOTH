@@ -71,7 +71,7 @@ size_t Coefficients::size() const noexcept { return this->vect_coefficients_.siz
  * @throws std::out_of_range if i is out of bounds.
  */
 Coefficient& Coefficients::operator[](size_t i) {
-  if (i >= vect_coefficients_.size()) throw std::out_of_range("Index out of range");
+  if (i >= this->vect_coefficients_.size()) throw std::out_of_range("Index out of range");
   return this->vect_coefficients_[i];
 }
 
@@ -84,7 +84,7 @@ Coefficient& Coefficients::operator[](size_t i) {
  * @throws std::out_of_range if i is out of bounds.
  */
 const Coefficient& Coefficients::operator[](size_t i) const {
-  if (i >= vect_coefficients_.size()) throw std::out_of_range("Index out of range");
+  if (i >= this->vect_coefficients_.size()) throw std::out_of_range("Index out of range");
   return this->vect_coefficients_[i];
 }
 
@@ -117,7 +117,7 @@ void Coefficients::set_time(double time) {
  * (see FunctionCoefficient::set_time_step)
  */
 void Coefficients::set_time_step(double dt) {
-  for (auto& coef : vect_coefficients_) {
+  for (auto& coef : this->vect_coefficients_) {
     coef.set_time_step(dt);
   }
 }

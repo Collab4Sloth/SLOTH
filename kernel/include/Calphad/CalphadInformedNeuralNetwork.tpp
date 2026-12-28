@@ -432,7 +432,7 @@ void CalphadInformedNeuralNetwork<T>::compute(
         idx_el = this->idx_elem_[elem] - 1;
       }
 
-      tensor[ia][idx_el + id_elem] = tp_gf_at_node[iel + 2] * input_composition_factor_;
+      tensor[ia][idx_el + id_elem] = tp_gf_at_node[iel + 2] * this->input_composition_factor_;
       const auto& key = std::make_tuple(i, given_phase, elem);
       this->elem_mole_fraction_by_phase_[key] = tp_gf_at_node[iel + 2];
       if (this->element_removed_from_inputs_) {
