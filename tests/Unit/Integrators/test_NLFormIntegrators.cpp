@@ -467,6 +467,8 @@ void check_gradient(mfem::ParBlockNonlinearForm& form, const mfem::Vector& x) {
   // Zero Jacobian (e.g. Neumann with a constant flux): the residual must not
   // depend on x either
   const double tol = scale > 0. ? 1.e-5 * scale : 1.e-8;
+  jv.HostRead();
+  fd.HostRead();
   for (int r = 0; r < x.Size(); ++r) {
     CAPTURE(r);
     CHECK_THAT(jv(r), WithinAbs(fd(r), tol));
@@ -1185,13 +1187,19 @@ struct BlockResidual {
     mfem::Vector x(nb * tsize), xi;
     for (int i = 0; i < nb; ++i) {
       sq.project(fields[static_cast<size_t>(i)]).GetTrueDofs(xi);
-      for (int k = 0; k < tsize; ++k) x(i * tsize + k) = xi(k);
+      x.SetVector(xi, i * tsize);
     }
     F.SetSize(x.Size());
     form.Mult(x, F);
   }
 
-  mfem::Vector block(int i) const { return mfem::Vector(F.GetData() + i * tsize, tsize); }
+  /// @brief Copy of the block i of F (host)
+  mfem::Vector block(int i) const {
+    const double* f = F.HostRead() + i * tsize;
+    mfem::Vector b(tsize);
+    std::copy(f, f + tsize, b.HostWrite());
+    return b;
+  }
 
   /// @brief (R_i, 1): sum over all the dofs and all the ranks
   double sum(int i) const { return global_sum(block(i)); }
@@ -1866,10 +1874,11 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "LinearElasticity: energy of a homogene
       {elasticity_coefficients(), elasticity_coefficients()})(ctx));
 
   const int n = fes->GetTrueVSize();
-  mfem::Vector x(2 * n), r(2 * n);
-  mfem::Vector x0(x.GetData(), n), x1(x.GetData() + n, n);
+  mfem::Vector x(2 * n), r(2 * n), x0, x1;
   project(strain_x).GetTrueDofs(x0);
   project(strain_y).GetTrueDofs(x1);
+  x.SetVector(x0, 0);
+  x.SetVector(x1, n);
   form.Mult(x, r);
 
   const double energy = mfem::InnerProduct(MPI_COMM_WORLD, x, r);

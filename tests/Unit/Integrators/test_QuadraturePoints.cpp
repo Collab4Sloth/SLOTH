@@ -84,6 +84,8 @@ bool same_up_to_rounding(const std::vector<double>& a, const std::vector<double>
 bool same_up_to_rounding(const mfem::Vector& a, const mfem::Vector& b) {
   REQUIRE(a.Size() == b.Size());
   double local[2] = {0., 0.}, global[2] = {0., 0.};
+  a.HostRead();
+  b.HostRead();
   for (int i = 0; i < a.Size(); ++i) {
     local[0] = std::max(local[0], std::abs(a(i) - b(i)));
     local[1] = std::max(local[1], std::abs(b(i)));

@@ -57,6 +57,7 @@ TEST_CASE("MPI_Problem: each rank writes its rank", "[Problems]") {
   time.solve();
 
   const mfem::Vector u = vars[0].get_unknown();
+  u.HostRead();
   const double rank = static_cast<double>(mfem::Mpi::WorldRank());
   for (int i = 0; i < u.Size(); ++i) {
     CAPTURE(i);

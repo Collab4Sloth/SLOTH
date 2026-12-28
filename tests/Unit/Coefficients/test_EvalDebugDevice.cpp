@@ -30,7 +30,8 @@
 // These tests check that eval_at_points reads its inputs and writes its outputs on the device,
 // and that the results are available on the host after HostRead().
 //
-// The device is configured once for the whole program: these tests have their own executable.
+// The device is configured once for the whole program, by the main: these tests have their own
+// executable, run by ctest with SLOTH_DEVICE=debug (set this variable to run it by hand).
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -58,9 +59,9 @@ namespace {
 constexpr double tol = 1.e-10;
 constexpr int npts = 6;
 
-/// @brief Configures the MFEM "debug" device (once for the whole program)
+/// @brief Checks that the program runs with the MFEM "debug" device
 void use_debug_device() {
-  static mfem::Device device("debug");
+  INFO("These tests need the environment variable SLOTH_DEVICE=debug");
   REQUIRE(mfem::Device::IsEnabled());
   REQUIRE(mfem::Device::Allows(mfem::Backend::DEBUG_DEVICE));
 }
