@@ -61,22 +61,28 @@ struct AuxOf<Integrand> {
 }  // namespace detail
 
 /**
- * @brief Values of a coefficient at the points of an element (see CoefficientAtPoints): value
- * F[q], derivatives with respect to the blocks dF[q nb + b] and d2F[(q nb + i) nb + j]. Pointers
- * on arrays owned by the integrator.
+ * @brief Values of a coefficient at the points (see CoefficientAtPoints): value F[q], derivatives
+ * with respect to the blocks dF[q nb + b] and d2F[(q nb + i) nb + j]. Pointers on arrays owned by
+ * the integrator. The point q is numbered in the element, or in the mesh for residual_on_mesh.
+ *
+ * Uniform coefficient: the arrays hold the values of one point, read for all the points.
+ *
+ * @remark No default values: the type must be trivial to be stored in an mfem::Array, whose data
+ * are read on the device. Initialise with {}: null pointers, zero, false.
  */
 struct CoefficientView {
-  const double* F = nullptr;
-  const double* dF = nullptr;
-  const double* d2F = nullptr;
-  int nb = 0;                ///< number of blocks
-  int var_blk = 0;           ///< block of the variable of the coefficient (of_variable)
-  bool is_explicit = false;  ///< explicit coefficient: no derivative in the Jacobian
+  const double* F;
+  const double* dF;
+  const double* d2F;
+  int nb;            ///< number of blocks
+  int var_blk;       ///< block of the variable of the coefficient (of_variable)
+  bool is_explicit;  ///< explicit coefficient: no derivative in the Jacobian
   /// Variational coefficient F(u, grad u) (or_variational), Jacobian only:
   /// dF/d(grad u_b) [(q grad_nb + b) dim + d], nullptr otherwise
-  const double* dF_dgrad = nullptr;
-  int grad_nb = 0;  ///< variables of the variational coefficient: the blocks [0, grad_nb)
-  int dim = 0;      ///< dimension of its gradients
+  const double* dF_dgrad;
+  int grad_nb;   ///< variables of the variational coefficient: the blocks [0, grad_nb)
+  int dim;       ///< dimension of its gradients
+  bool uniform;  ///< same values at all the points: only those of one point are stored
 };
 
 /**
@@ -221,46 +227,49 @@ class Point {
   }
 
   /// Coefficient c at the point
-  MFEM_HOST_DEVICE double coef(const Coef c) const { return view(c).F[q_]; }
+  MFEM_HOST_DEVICE double coef(const Coef c) const {
+    const CoefficientView& v = this->view(c);
+    return v.F[this->index(v)];
+  }
   /// dF/du at the point with respect to the block of the column, zero for an explicit coefficient
   MFEM_HOST_DEVICE double du(const Coef c, const Column<Integrand>& col) const {
-    const CoefficientView& v = view(c);
-    return v.is_explicit ? 0. : v.dF[q_ * v.nb + col.block_];
+    const CoefficientView& v = this->view(c);
+    return v.is_explicit ? 0. : v.dF[this->index(v) * v.nb + col.block_];
   }
   /// The coefficient c depends on the gradient of the block of the column: variational
   /// coefficient whose derivatives are computed (Jacobian, not explicit)
   MFEM_HOST_DEVICE bool has_dgrad(const Coef c, const Column<Integrand>& col) const {
-    const CoefficientView& v = view(c);
+    const CoefficientView& v = this->view(c);
     return v.dF_dgrad != nullptr && !v.is_explicit && col.block_ < v.grad_nb;
   }
   /// dF/d(grad u) at the point with respect to the block of the column (see has_dgrad)
   MFEM_HOST_DEVICE Vector3 dgrad(const Coef c, const Column<Integrand>& col) const {
-    const CoefficientView& v = view(c);
+    const CoefficientView& v = this->view(c);
     MFEM_ASSERT_KERNEL(has_dgrad(c, col), "Point::dgrad: no derivative");
     Vector3 g;
-    const double* d = v.dF_dgrad + (q_ * v.grad_nb + col.block_) * v.dim;
+    const double* d = v.dF_dgrad + (this->index(v) * v.grad_nb + col.block_) * v.dim;
     for (int k = 0; k < v.dim; ++k) g[k] = d[k];
     return g;
   }
   /// The column is the block of the variable of the coefficient c (of_variable)
   MFEM_HOST_DEVICE bool is_variable(const Coef c, const Column<Integrand>& col) const {
-    return col.block_ == view(c).var_blk;
+    return col.block_ == this->view(c).var_blk;
   }
   /// F'(u): derivative with respect to the variable of the coefficient, at the values selected
   /// by the scheme, also for an explicit coefficient (derivative of an energy)
   MFEM_HOST_DEVICE double prime(const Coef c) const {
-    const CoefficientView& v = view(c);
-    return v.dF[q_ * v.nb + v.var_blk];
+    const CoefficientView& v = this->view(c);
+    return v.dF[this->index(v) * v.nb + v.var_blk];
   }
   /// d2F/du2 with respect to the variable of the coefficient
   MFEM_HOST_DEVICE double second(const Coef c) const {
-    const CoefficientView& v = view(c);
-    return v.d2F[(q_ * v.nb + v.var_blk) * v.nb + v.var_blk];
+    const CoefficientView& v = this->view(c);
+    return v.d2F[(this->index(v) * v.nb + v.var_blk) * v.nb + v.var_blk];
   }
   /// d2F/du du_col with respect to the variable of the coefficient and the block of the column
   MFEM_HOST_DEVICE double second(const Coef c, const Column<Integrand>& col) const {
-    const CoefficientView& v = view(c);
-    return v.d2F[(q_ * v.nb + v.var_blk) * v.nb + col.block_];
+    const CoefficientView& v = this->view(c);
+    return v.d2F[(this->index(v) * v.nb + v.var_blk) * v.nb + col.block_];
   }
 
   // Variational free energy f of the integrand (Equations::energy); the variable of f of a field is
@@ -438,6 +447,8 @@ class Point {
     for (int c = 0; c < d_.dim; ++c) g[c] = grad[c];
     return g;
   }
+  /// Index of the values of a coefficient at the point: 0 if it is uniform
+  MFEM_HOST_DEVICE int index(const CoefficientView& v) const { return v.uniform ? 0 : q_; }
   MFEM_HOST_DEVICE const CoefficientView& view(const Coef c) const {
     MFEM_ASSERT_KERNEL(static_cast<int>(c) < d_.nb_coefficients,
                        "Point: coefficient not given to the integrand");

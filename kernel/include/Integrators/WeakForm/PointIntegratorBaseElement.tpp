@@ -233,8 +233,14 @@ void PointIntegratorBase<VARS>::prepare_coefficients(
                                          Tr, ir, elfun, this->coefficient_aux(data, i % nc), out,
                                          data.values_at[i % nc]);
       }
-      data.views[i] = CoefficientView{out.F.data(), out.dF.data(),   out.d2F.data(),
-                                      out.nb,       data.var_blk[i], out.is_explicit};
+      CoefficientView view{};  // null pointers, zero, false
+      view.F = out.F.data();
+      view.dF = out.dF.data();
+      view.d2F = out.d2F.data();
+      view.nb = out.nb;
+      view.var_blk = data.var_blk[i];
+      view.is_explicit = out.is_explicit;
+      data.views[i] = view;
     }
   }
   this->restore_time();
@@ -286,8 +292,13 @@ void PointIntegratorBase<VARS>::variational_coefficient_view(
       for (std::size_t b = 0; b < nv; ++b) out.dF[q * nb + b] = df[q * nv + b];
     }
   }
-  CoefficientView view{out.F.data(), out.dF.data(),   out.d2F.data(),
-                       out.nb,       data.var_blk[i], out.is_explicit};
+  CoefficientView view{};  // null pointers, zero, false
+  view.F = out.F.data();
+  view.dF = out.dF.data();
+  view.d2F = out.d2F.data();
+  view.nb = out.nb;
+  view.var_blk = data.var_blk[i];
+  view.is_explicit = out.is_explicit;
   if (with_derivatives) {
     view.dF_dgrad = v.df_dgrad.HostRead();
     view.grad_nb = v.nb;
