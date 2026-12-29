@@ -344,6 +344,9 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
 
   bool prepared_with_rule(const mfem::IntegrationRule& ir, const int ne) const;
 
+  /// Number of coefficients evaluated on the local mesh (copies of the same one counted once)
+  std::size_t nb_mesh_coefficients() const { return this->mesh_coefficients_.size(); }
+
   bool read_prepared_coefficient(const Coefficient& coef, const int var_blk,
                                  const unsigned int outputs,
                                  const std::vector<mfem::ParGridFunction>& aux_gf,
@@ -475,6 +478,9 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
 
   // Declared coefficients
   std::vector<MeshCoefficient> mesh_coefficients_;
+  static bool same_evaluation(const MeshCoefficient& m, const Coefficient& coef, const int var_blk,
+                              const std::vector<mfem::ParGridFunction>& aux_gf,
+                              const ValuesAt values_at);
   bool mesh_prepared_ = false;  ///< values prepared for the current assembly
   /// A declared coefficient is evaluated during the assembly with the values at the points of
   /// the element (no evaluation structure): see values_prepared_on_mesh

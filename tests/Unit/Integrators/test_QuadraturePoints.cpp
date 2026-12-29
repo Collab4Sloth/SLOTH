@@ -116,6 +116,8 @@ class MeshProbe : public physics::FourierIntegrator<VARS2D> {
   static constexpr unsigned int kFirst = Base::CoefFirstDerivative;
   static constexpr unsigned int kSecond = Base::CoefSecondDerivative;
 
+  using Base::nb_mesh_coefficients;
+
   void declare(Coefficient& coef, const int var_blk, const unsigned int outputs,
                const std::vector<mfem::ParGridFunction>& aux, const ValuesAt values_at) {
     this->prepare_on_mesh(coef, var_blk, outputs, outputs, aux, values_at);
@@ -235,9 +237,11 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
         auto& out = on_mesh[static_cast<std::size_t>(e)];
         REQUIRE(probe.at_element(coef, c.var_blk, all, a, values_at, *fes, u, e, true, out) ==
                 c.prepared);
-        // Other block: not read
-        MeshProbe::CoefficientAtPoints unused;
-        CHECK(!probe.at_element(coef, 1 - c.var_blk, all, a, values_at, *fes, u, e, true, unused));
+        // Other block: not read, except if the coefficient does not depend on var_blk
+        MeshProbe::CoefficientAtPoints other;
+        const bool any_block = c.prepared && !coef.is_single_variable();
+        CHECK(probe.at_element(coef, 1 - c.var_blk, all, a, values_at, *fes, u, e, true, other) ==
+              any_block);
       }
 
       // After the assembly: nothing is read, the coefficient is evaluated element by element
@@ -864,6 +868,40 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
     // Time of the source term restored after the assemblies
     CHECK(source.get_time() == kTime);
   }
+}
+
+// The copies of a coefficient given to several blocks are evaluated once on the mesh. The values
+// are checked by the comparisons of the assemblies (Allen-Cahn, 2 phases, coupled energy).
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Coefficients on the mesh: copies evaluated once",
+                 "[Integrators][coefficients]") {
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old), project(phi1_old)};
+  const std::vector<mfem::ParGridFunction> aux, other_aux;
+  const auto unknowns = MeshProbe::ValuesAt::Unknowns;
+  const Coefficient energy(Glossary::FreeEnergy, Scheme::Implicit, CoupledEnergy());
+  const Coefficient well(Glossary::FreeEnergy, Scheme::Implicit, W(3.));
+
+  /// Number of evaluations of a (block 0) and b (block 1)
+  const auto evaluations = [&](Coefficient a, Coefficient b, const int block_b,
+                               const std::vector<mfem::ParGridFunction>& aux_b,
+                               const MeshProbe::ValuesAt values_b) {
+    MeshProbe probe(u_old);
+    probe.init();
+    probe.declare(a, 0, MeshProbe::kValue, aux, unknowns);
+    probe.declare(b, block_b, MeshProbe::kValue | MeshProbe::kFirst, aux_b, values_b);
+    return probe.nb_mesh_coefficients();
+  };
+  CHECK(evaluations(energy, energy, 1, aux, unknowns) == 1);
+  // Function of one variable: the same block only
+  CHECK(evaluations(well, well, 0, aux, unknowns) == 1);
+  CHECK(evaluations(well, well, 1, aux, unknowns) == 2);
+  // Other function, scheme, auxiliary variables or values of the unknowns
+  const Coefficient other(Glossary::FreeEnergy, Scheme::Implicit, CoupledEnergy());
+  Coefficient at_u_old = energy;
+  at_u_old.set_scheme(Scheme::Explicit);
+  CHECK(evaluations(energy, other, 1, aux, unknowns) == 2);
+  CHECK(evaluations(energy, at_u_old, 1, aux, unknowns) == 2);
+  CHECK(evaluations(energy, energy, 1, other_aux, unknowns) == 2);
+  CHECK(evaluations(energy, energy, 1, aux, MeshProbe::ValuesAt::EndOfStep) == 2);
 }
 
 // The two blocks have copies of the same source term, which share its function and its time: same
