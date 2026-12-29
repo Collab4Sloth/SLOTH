@@ -93,11 +93,11 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "SlothErrorEstimators: Kelly and Zienki
                  "[AMR]") {
   const auto type = GENERATE(ErrorEstimatorType::KELLY, ErrorEstimatorType::L2_ZIENKIEWICZ_ZHU);
   CAPTURE(static_cast<int>(type));
-  // mfem::L2ZZErrorEstimator (MFEM 4.9) stops on an illegal memory access, inside MFEM, with the
-  // "debug" device on several ranks. It runs with "cpu" and "cuda".
-  if (type == ErrorEstimatorType::L2_ZIENKIEWICZ_ZHU && mfem::Mpi::WorldSize() > 1 &&
+  // mfem::L2ZZErrorEstimator (MFEM 4.9 and 4.10) may stop on an illegal memory access, inside MFEM
+  // and hypre, with the "debug" device. It runs with "cpu" and "cuda".
+  if (type == ErrorEstimatorType::L2_ZIENKIEWICZ_ZHU &&
       mfem::Device::Allows(mfem::Backend::DEBUG_DEVICE)) {
-    WARN("Zienkiewicz-Zhu: not checked with the debug device on several ranks");
+    WARN("Zienkiewicz-Zhu: not checked with the debug device");
     return;
   }
   mfem::DiffusionIntegrator integ;  // flux: grad(u)
