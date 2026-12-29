@@ -30,6 +30,8 @@
 
 namespace weak_form {
 
+bool residual_on_mesh_enabled();
+
 /**
  * @brief Arrays read by residual_on_mesh (reference shape functions, nodes, dofs of the fields) and
  * residual of each element. Does not depend on the physics: the equations are given by the caller.

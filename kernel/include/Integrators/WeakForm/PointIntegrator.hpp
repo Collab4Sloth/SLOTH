@@ -70,6 +70,11 @@ class PointIntegrator : public PointIntegratorBase<VARS> {
 
   std::vector<std::pair<int, int>> time_derivative_map() const override;
 
+  void prepare_quadrature_points(const mfem::Array<mfem::FiniteElementSpace*>& fes,
+                                 const mfem::BlockVector& x,
+                                 const typename SlothNLFormIntegrator<VARS>::Assembly assembly,
+                                 const mfem::Array<int>* bdr_marker) override;
+
   void AssembleElementVector(const mfem::Array<const mfem::FiniteElement*>& el,
                              mfem::ElementTransformation& Tr,
                              const mfem::Array<const mfem::Vector*>& elfun,
@@ -92,6 +97,9 @@ class PointIntegrator : public PointIntegratorBase<VARS> {
   static constexpr int kGradientDim = uses_gradients<Physics>() ? VARS::dimension : 0;
 
   std::optional<SystemType> system_;
+
+  void compute_residual_on_mesh(const mfem::Array<mfem::FiniteElementSpace*>& fes,
+                                const mfem::BlockVector& x);
 
   template <class Integrand>
   void add_lumped_mass(const Point<Integrand>& p, const EquationsData& data, const int r,

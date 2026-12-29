@@ -26,10 +26,26 @@
 #include "Integrators/WeakForm/MeshResidual.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <string>
 
 #include "Integrators/ReferenceShapes.hpp"
 
 namespace weak_form {
+
+/**
+ * @brief False if the environment variable SLOTH_RESIDUAL_ON_MESH is 0: the residual is then
+ * computed element by element by all the integrators. Read once.
+ *
+ * @remark Temporary: comparison of the two calculations (results and speed).
+ */
+bool residual_on_mesh_enabled() {
+  static const bool enabled = [] {
+    const char* env = std::getenv("SLOTH_RESIDUAL_ON_MESH");
+    return env == nullptr || std::string(env) != "0";
+  }();
+  return enabled;
+}
 
 /**
  * @brief True if the residual can be computed on all the elements at once: H1 spaces of one

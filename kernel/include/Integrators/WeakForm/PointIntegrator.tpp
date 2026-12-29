@@ -34,6 +34,8 @@
 
 #include "Integrators/WeakForm/PointContributions.hpp"
 #include "Integrators/WeakForm/PointIntegrator.hpp"
+#include "Integrators/WeakForm/ResidualKernel.hpp"
+#include "MAToolsProfiling/MATimersAPI.hxx"
 
 namespace weak_form {
 
@@ -190,12 +192,66 @@ void PointIntegrator<VARS, Physics>::for_each_equations(F&& f, std::index_sequen
 }
 
 //////////////////////////////////////////////////////////////////////////////
+// Residual of all the elements, before the assembly
+//////////////////////////////////////////////////////////////////////////////
+
+/**
+ * @brief Before each assembly: coefficients on the local mesh then, for a residual, residual of all
+ * the elements if it can be computed on the mesh.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @param fes Finite element space of each block
+ * @param x Local dofs of each block
+ * @param assembly Residual or Jacobian
+ * @param bdr_marker Boundary attributes of a boundary integrator, nullptr in the domain
+ */
+template <class VARS, PhysicsSystem Physics>
+void PointIntegrator<VARS, Physics>::prepare_quadrature_points(
+    const mfem::Array<mfem::FiniteElementSpace*>& fes, const mfem::BlockVector& x,
+    const typename SlothNLFormIntegrator<VARS>::Assembly assembly,
+    const mfem::Array<int>* bdr_marker) {
+  Base::prepare_quadrature_points(fes, x, assembly, bdr_marker);
+  this->mesh_residual_.clear();
+  if (assembly == SlothNLFormIntegrator<VARS>::Assembly::Residual) {
+    this->compute_residual_on_mesh(fes, x);
+  }
+}
+
+/**
+ * @brief Residual of all the elements by residual_on_mesh, once for each Equations of the system.
+ * Nothing is done if it must be computed element by element.
+ *
+ * @tparam VARS Variables of the problem
+ * @tparam Physics Physics of the integrator
+ * @param fes Finite element space of each block
+ * @param x Local dofs of each block
+ */
+template <class VARS, PhysicsSystem Physics>
+void PointIntegrator<VARS, Physics>::compute_residual_on_mesh(
+    const mfem::Array<mfem::FiniteElementSpace*>& fes, const mfem::BlockVector& x) {
+  if constexpr (!on_boundary<Physics>()) {
+    if (!this->prepare_residual_on_mesh(fes, x)) return;
+    Catch_Time_Section("PointIntegrator::residual_on_mesh");
+    const ResidualKernelData mesh = this->mesh_residual_.start();
+    this->for_each_equations([&](const auto& equations, const EquationsData& data) {
+      using Integrand = typename std::decay_t<decltype(equations)>::IntegrandType;
+      residual_on_mesh<Integrand, VARS::dimension, kGradientDim>(
+          this->residual_kernel_data(mesh, data));
+    });
+    this->mesh_residual_.finish();
+  }
+}
+
+//////////////////////////////////////////////////////////////////////////////
 // Assembly
 //////////////////////////////////////////////////////////////////////////////
 
 /**
  * @brief Residual of all the equations: at each point, R(psi) of each replica added to its row,
  * elvect += w (R.psi psi + R.grad_psi . grad(psi)).
+ *
+ * The residual already computed on the mesh (compute_residual_on_mesh) is only copied.
  *
  * @tparam VARS Variables of the problem
  * @tparam Physics Physics of the integrator
@@ -208,6 +264,13 @@ template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::AssembleElementVector(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array<mfem::Vector*>& elvect) {
+  if (this->mesh_residual_.available()) {
+    for (int b = 0; b < el.Size(); ++b) {
+      this->mesh_residual_.copy_element(b, Tr.ElementNo, *elvect[b]);
+    }
+    return;
+  }
+
   const int dim = Tr.GetSpaceDim();
   const mfem::IntegrationRule& ir = this->shared_integration_rule(el, Tr);
   for (int b = 0; b < el.Size(); ++b) {

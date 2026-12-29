@@ -107,6 +107,9 @@ class MeshProbe : public physics::FourierIntegrator<VARS2D> {
             Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {},
             std::vector<Coefficients>(u_old.size(),
                                       Coefficients(Coefficient(Glossary::Conductivity, 1.)))) {}
+  /// Coefficients declared by the test only (not the residual on the mesh)
+  bool uses_quadrature_points() const override { return Base::uses_quadrature_points(); }
+
   using Base::CoefficientAtPoints;
   using Base::ValuesAt;
   static constexpr unsigned int kValue = Base::CoefValue;
@@ -783,6 +786,63 @@ SlothNLFormIntegrator<VARS2D>* with_theta(INTEGRATOR* integrator, const double t
   return integrator;
 }
 }  // namespace
+
+// Residual of all the elements computed by prepare_quadrature_points: integrators concerned. Its
+// values are checked by all the comparisons of the assemblies of this file.
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Residual on the mesh: integrators concerned",
+                 "[Integrators]") {
+  if (!weak_form::residual_on_mesh_enabled()) {
+    SUCCEED("not used: SLOTH_RESIDUAL_ON_MESH = 0");
+    return;
+  }
+  using Fick = physics::FickIntegrator<VARS2D>;
+  using AllenCahn = physics::AllenCahnIntegrator<VARS2D>;
+  using Assembly = Base::Assembly;
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old)};
+  mfem::Array<int> offsets(2);
+  offsets[0] = 0;
+  offsets[1] = fes->GetVSize();
+  mfem::BlockVector x(offsets);
+  x.GetBlock(0) = project(phi0_now);
+  mfem::Array<mfem::FiniteElementSpace*> spaces(1);
+  spaces[0] = fes.get();
+
+  const auto check = [&](auto& integrator, const bool on_mesh) {
+    integrator.init();
+    integrator.prepare_quadrature_points(spaces, x, Assembly::Residual, nullptr);
+    CHECK(integrator.residual_available_on_mesh() == on_mesh);
+    integrator.clear_quadrature_points();
+    CHECK_FALSE(integrator.residual_available_on_mesh());
+    integrator.prepare_quadrature_points(spaces, x, Assembly::Jacobian, nullptr);
+    CHECK_FALSE(integrator.residual_available_on_mesh());
+    integrator.clear_quadrature_points();
+  };
+  const Coefficients constant(Coefficient(Glossary::Diffusivity, 2.));
+  const Coefficients variable(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityPhi()));
+  {
+    INFO("Fick, constant diffusivity");
+    Fick fick(Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {}, {constant});
+    check(fick, true);
+    CHECK(fick.uses_quadrature_points());
+  }
+  {
+    INFO("Fick, D(u)");
+    Fick fick(Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {}, {variable});
+    check(fick, true);
+  }
+  {
+    INFO("Allen-Cahn");
+    AllenCahn allen_cahn(Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {},
+                         {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.))});
+    check(allen_cahn, true);
+  }
+  {
+    INFO("Fick, axisymmetric: element by element");
+    Fick fick(Geometry::Axisymmetric, 0.1, u_old, {}, kNoParameters, {}, {constant});
+    check(fick, false);
+    CHECK_FALSE(fick.uses_quadrature_points());
+  }
+}
 
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
                  "Theta-scheme: same residual and Jacobian with the source term prepared on the "

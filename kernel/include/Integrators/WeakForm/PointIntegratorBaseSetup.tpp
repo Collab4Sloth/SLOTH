@@ -522,6 +522,8 @@ void PointIntegratorBase<VARS>::init_coefficients() {
       });
     }
   }
+
+  this->setup_residual_on_mesh();
 }
 
 /**

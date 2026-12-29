@@ -308,6 +308,25 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   //////////////////////////////////////////////////////////////////////////////
   // Preparation of the coefficients on the local mesh
   //////////////////////////////////////////////////////////////////////////////
+  /// Coefficient declared with prepare_on_mesh and its values at the points of the local mesh.
+  /// Vectors on the host or on the device (mfem::Vector), point by point: value F[q], derivatives
+  /// with respect to the blocks dF[q nb + b], d2F[(q nb + i) nb + j] (see CoefficientAtPoints).
+  struct MeshCoefficient {
+    const Coefficient* coef = nullptr;
+    int var_blk = 0;
+    unsigned int residual_outputs = 0;
+    unsigned int jacobian_outputs = 0;
+    const std::vector<mfem::ParGridFunction>* aux_gf = nullptr;
+    ValuesAt values_at = ValuesAt::Unknowns;
+    unsigned int prepared_outputs = 0;     ///< outputs available (0: not prepared)
+    int nb = 0;                            ///< number of blocks
+    bool is_explicit = false;              ///< explicit coefficient
+    mfem::Vector values, explicit_values;  ///< variables given to the coefficient at the points
+    mfem::Vector F;                        ///< value at the points
+    mfem::Vector gradient, hessian;        ///< derivatives with respect to its variables
+    mfem::Vector dF, d2F;                  ///< derivatives with respect to the blocks
+  };
+
   virtual const mfem::IntegrationRule& integration_rule(const mfem::FiniteElement& fe,
                                                         mfem::ElementTransformation& Tr) const;
 
@@ -317,6 +336,13 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
                        const ValuesAt values_at = ValuesAt::Unknowns);
 
   bool values_prepared_on_mesh(const int elem, const mfem::IntegrationRule& ir) const;
+
+  const MeshCoefficient* prepared_coefficient(const Coefficient& coef, const int var_blk,
+                                              const unsigned int outputs,
+                                              const std::vector<mfem::ParGridFunction>& aux_gf,
+                                              const ValuesAt values_at) const;
+
+  bool prepared_with_rule(const mfem::IntegrationRule& ir, const int ne) const;
 
   bool read_prepared_coefficient(const Coefficient& coef, const int var_blk,
                                  const unsigned int outputs,
@@ -436,25 +462,6 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   //////////////////////////////////////////////////////////////////////////////
   // Coefficients on the local mesh: prepare_quadrature_points()
   //////////////////////////////////////////////////////////////////////////////
-  /// Coefficient declared with prepare_on_mesh and its values at the points of the local mesh.
-  /// Vectors on the host or on the device (mfem::Vector), point by point: value F[q], derivatives
-  /// with respect to the blocks dF[q nb + b], d2F[(q nb + i) nb + j] (see CoefficientAtPoints).
-  struct MeshCoefficient {
-    const Coefficient* coef = nullptr;
-    int var_blk = 0;
-    unsigned int residual_outputs = 0;
-    unsigned int jacobian_outputs = 0;
-    const std::vector<mfem::ParGridFunction>* aux_gf = nullptr;
-    ValuesAt values_at = ValuesAt::Unknowns;
-    unsigned int prepared_outputs = 0;     ///< outputs available (0: not prepared)
-    int nb = 0;                            ///< number of blocks
-    bool is_explicit = false;              ///< explicit coefficient
-    mfem::Vector values, explicit_values;  ///< variables given to the coefficient at the points
-    mfem::Vector F;                        ///< value at the points
-    mfem::Vector gradient, hessian;        ///< derivatives with respect to its variables
-    mfem::Vector dF, d2F;                  ///< derivatives with respect to the blocks
-  };
-
   /// {u, u_old} and auxiliary variables at all the points of the local mesh (layout of
   /// ElementValues), on the host or on the device (mfem::Vector)
   struct MeshValues {
