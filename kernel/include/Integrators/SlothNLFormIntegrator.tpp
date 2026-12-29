@@ -34,7 +34,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -472,10 +471,7 @@ SlothNLFormIntegrator<VARS>::coefficient_inputs(const Coefficient& coef,
 template <class VARS>
 bool SlothNLFormIntegrator<VARS>::same_finite_element(const mfem::FiniteElement& a,
                                                       const mfem::FiniteElement& b) {
-  if (&a == &b) return true;
-  return typeid(a) == typeid(b) && a.GetGeomType() == b.GetGeomType() &&
-         a.GetOrder() == b.GetOrder() && a.GetDof() == b.GetDof() &&
-         a.GetMapType() == b.GetMapType() && a.GetRangeType() == b.GetRangeType();
+  return ::same_finite_element(a, b);
 }
 
 /**

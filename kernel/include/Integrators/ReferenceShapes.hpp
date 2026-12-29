@@ -29,6 +29,8 @@
 
 #include "mfem.hpp"  // NOLINT [no include the directory when naming mfem include file]
 
+bool same_finite_element(const mfem::FiniteElement& a, const mfem::FiniteElement& b);
+
 /**
  * @brief Shape functions of a finite element, and their derivatives on the reference element, at
  * all the points of an integration rule.

@@ -25,6 +25,23 @@
  */
 #include "Integrators/ReferenceShapes.hpp"
 
+#include <typeinfo>
+
+/**
+ * @brief True if two finite elements have the same shape functions (same type, geometry, order,
+ * number of dofs and map/range types).
+ *
+ * @param a First finite element
+ * @param b Second finite element
+ * @return True if they are interchangeable
+ */
+bool same_finite_element(const mfem::FiniteElement& a, const mfem::FiniteElement& b) {
+  if (&a == &b) return true;
+  return typeid(a) == typeid(b) && a.GetGeomType() == b.GetGeomType() &&
+         a.GetOrder() == b.GetOrder() && a.GetDof() == b.GetDof() &&
+         a.GetMapType() == b.GetMapType() && a.GetRangeType() == b.GetRangeType();
+}
+
 /**
  * @brief Computes the shape functions, and their derivatives if with_derivatives is true, at all
  * the points of the rule.
