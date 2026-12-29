@@ -848,6 +848,110 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "Residual on the mesh: integrators conc
   }
 }
 
+namespace {
+/// @brief Fick integrator counting the residuals assembled element by element
+class CountedFick : public physics::FickIntegrator<VARS2D> {
+ public:
+  CountedFick(const std::vector<mfem::ParGridFunction>& u_old, const Coefficient& diffusivity,
+              const bool on_mesh)
+      : physics::FickIntegrator<VARS2D>(Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {},
+                                        {Coefficients(diffusivity)}),
+        on_mesh_(on_mesh) {
+    this->init();
+  }
+
+  bool uses_quadrature_points() const override {
+    return this->on_mesh_ && physics::FickIntegrator<VARS2D>::uses_quadrature_points();
+  }
+
+  void AssembleElementVector(const mfem::Array<const mfem::FiniteElement*>& el,
+                             mfem::ElementTransformation& Tr,
+                             const mfem::Array<const mfem::Vector*>& elfun,
+                             const mfem::Array<mfem::Vector*>& elvect) override {
+    ++this->calls;
+    physics::FickIntegrator<VARS2D>::AssembleElementVector(el, Tr, elfun, elvect);
+  }
+
+  int calls = 0;
+
+ private:
+  bool on_mesh_;
+};
+}  // namespace
+
+// Integrators computed on the mesh, element by element and on a boundary in the same form, with
+// Dirichlet dofs given to the form: same residual as mfem::ParBlockNonlinearForm, before and after
+// a Jacobian. The integrator computed on the mesh is not assembled element by element.
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Residual on the mesh: with other integrators",
+                 "[Integrators]") {
+  const bool by_element = GENERATE(false, true);
+  const bool boundary = GENERATE(false, true);
+  CAPTURE(by_element, boundary);
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old)};
+  const std::vector<mfem::ParGridFunction> no_aux;
+  const Coefficient variable(Glossary::Diffusivity, Scheme::Implicit, MobilityPhi());
+  const Coefficient constant(Glossary::Diffusivity, 2.);
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(1);
+  spaces[0] = fes.get();
+
+  // Must outlive the forms
+  mfem::Array<int> right(fes->GetMesh()->bdr_attributes.Max());
+  mfem::Array<int> left(right.Size());
+  right = 0;
+  right[kRight] = 1;
+  left = 0;
+  left[kLeft] = 1;
+
+  const auto add_integrators = [&](auto& form) {
+    auto* on_mesh = new CountedFick(u_old, variable, true);
+    form.AddDomainIntegrator(on_mesh);
+    CountedFick* other = nullptr;
+    if (by_element) {
+      other = new CountedFick(u_old, constant, false);
+      form.AddDomainIntegrator(other);
+    }
+    if (boundary) {
+      form.AddBoundaryIntegrator(
+          boundary_maker<physics::RobinIntegrator>(
+              u_old, no_aux, {},
+              {Coefficients(on_boundary(Coefficient(Glossary::Robin_a, 2.), kRight),
+                            on_boundary(Coefficient(Glossary::Robin_b, 3.), kRight))},
+              kRight)(),
+          right);
+    }
+    mfem::Array<mfem::Array<int>*> dirichlet(1);
+    mfem::Array<mfem::Vector*> rhs(1);
+    dirichlet[0] = &left;
+    rhs[0] = nullptr;
+    form.SetEssentialBC(dirichlet, rhs);
+    return std::make_pair(on_mesh, other);
+  };
+  mfem::ParBlockNonlinearForm reference(spaces);
+  SlothParBlockNonlinearForm<VARS2D> form(spaces);
+  add_integrators(reference);
+  const auto [on_mesh, other] = add_integrators(form);
+
+  const int size = fes->GetTrueVSize();
+  mfem::Vector x(size), v(size), y_reference(size), y(size), jv_reference(size), jv(size);
+  x.Randomize(5);
+  x *= 0.6;
+  x += 0.2;
+  v.Randomize(7);
+
+  reference.Mult(x, y_reference);
+  form.Mult(x, y);
+  CHECK(same_up_to_rounding(y, y_reference));
+  if (weak_form::residual_on_mesh_enabled()) CHECK(on_mesh->calls == 0);
+  if (by_element) CHECK(other->calls == fes->GetNE());
+
+  reference.GetGradient(x).Mult(v, jv_reference);
+  form.GetGradient(x).Mult(v, jv);
+  CHECK(same_up_to_rounding(jv, jv_reference));
+
+  form.Mult(x, y);
+  CHECK(same_up_to_rounding(y, y_reference));
+}
+
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
                  "Theta-scheme: same residual and Jacobian with the source term prepared on the "
                  "mesh",

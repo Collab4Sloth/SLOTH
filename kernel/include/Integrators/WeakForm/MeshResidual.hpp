@@ -43,12 +43,13 @@ bool residual_on_mesh_enabled();
  *   ...                                             // replicas and data.point of the equations
  *   residual_on_mesh<Integrand, DIM, DIM>(data);    // once per Equations
  *   finish();
- *   copy_element(block, e, elvect);                 // each element, on the host
+ *   add_to(block, y);                               // each block: local dofs
  *   clear();
  * @endcode
  *
- * @remark From MFEM: the numbering of the dofs of the elements (mfem::ElementRestriction, native
- * ordering: the one of FiniteElementSpace::GetElementVDofs) and the memory on the host and on the
+ * @remark From MFEM: the numbering of the dofs of the elements and the sum of the residuals of the
+ * elements (mfem::ElementRestriction, native ordering: the one of
+ * FiniteElementSpace::GetElementVDofs) and the memory on the host and on the
  * device (mfem::Vector). The tables of ReferenceShapes are copied: the other calculations read them
  * on the host, which is not possible after a reading on the device with the debug device of MFEM.
  */
@@ -67,10 +68,10 @@ class MeshResidual {
   void finish();
   void clear();
 
-  /// True between finish() and clear(): copy_element can be called
-  bool available() const { return this->host_residual_ != nullptr; }
+  /// True between finish() and clear(): add_to can be called
+  bool available() const { return this->available_; }
 
-  void copy_element(const int block, const int e, mfem::Vector& elvect) const;
+  void add_to(const int block, mfem::Vector& y) const;
 
  private:
   int ne_ = 0;         ///< number of elements
@@ -89,10 +90,10 @@ class MeshResidual {
   mfem::Vector fields_;
   mfem::Vector residual_;
 
-  /// Local dof of each dof of the elements, for each block: [i + nd e] (owned by the spaces)
-  mfem::Array<const mfem::Array<int>*> dofs_;
+  /// Local dofs of the elements, for each block (owned by the spaces)
+  mfem::Array<const mfem::ElementRestriction*> restrictions_;
 
-  const double* host_residual_ = nullptr;  ///< residual_ on the host, nullptr if not available
+  bool available_ = false;  ///< the residual is complete
 };
 
 }  // namespace weak_form

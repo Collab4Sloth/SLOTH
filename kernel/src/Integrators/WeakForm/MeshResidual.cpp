@@ -124,13 +124,13 @@ void MeshResidual::setup(const mfem::Array<mfem::FiniteElementSpace*>& fes,
   }
 
   // Dofs of the elements
-  this->dofs_.SetSize(this->nb_blocks_);
+  this->restrictions_.SetSize(this->nb_blocks_);
   for (int b = 0; b < this->nb_blocks_; ++b) {
     const auto* restriction = dynamic_cast<const mfem::ElementRestriction*>(
         fes[b]->GetElementRestriction(mfem::ElementDofOrdering::NATIVE));
     MFEM_VERIFY(restriction != nullptr,
                 "Error in MeshResidual::setup: mfem::ElementRestriction expected.");
-    this->dofs_[b] = &restriction->GatherMap();
+    this->restrictions_[b] = restriction;
   }
 
   this->fields_.SetSize(this->nd_ * this->ne_ * this->nb_fields_);
@@ -151,7 +151,7 @@ void MeshResidual::set_field(const int slot, const int block, const mfem::Vector
   MFEM_VERIFY(slot >= 0 && slot < this->nb_fields_ && block >= 0 && block < this->nb_blocks_,
               "Error in MeshResidual::set_field: slot or block out of range.");
   const int n = this->nd_ * this->ne_;
-  const int* dofs = this->dofs_[block]->Read();
+  const int* dofs = this->restrictions_[block]->GatherMap().Read();
   const double* from = u.Read();
   double* to = this->fields_.ReadWrite() + n * slot;
   mfem::forall(n, [=] MFEM_HOST_DEVICE(int i) { to[i] = from[dofs[i]]; });
@@ -172,7 +172,7 @@ void MeshResidual::set_field(const int slot, const int block, const double a, co
   MFEM_VERIFY(slot >= 0 && slot < this->nb_fields_ && block >= 0 && block < this->nb_blocks_,
               "Error in MeshResidual::set_field: slot or block out of range.");
   const int n = this->nd_ * this->ne_;
-  const int* dofs = this->dofs_[block]->Read();
+  const int* dofs = this->restrictions_[block]->GatherMap().Read();
   const double* from_u = u.Read();
   const double* from_v = v.Read();
   double* to = this->fields_.ReadWrite() + n * slot;
@@ -206,27 +206,28 @@ ResidualKernelData MeshResidual::start() {
 }
 
 /**
- * @brief The residual is complete: copied on the host if it was computed on the device.
+ * @brief The residual is complete.
  */
-void MeshResidual::finish() { this->host_residual_ = this->residual_.HostRead(); }
+void MeshResidual::finish() { this->available_ = true; }
 
 /**
  * @brief The residual is no longer valid (the arrays of setup are kept).
  */
-void MeshResidual::clear() { this->host_residual_ = nullptr; }
+void MeshResidual::clear() { this->available_ = false; }
 
 /**
- * @brief Residual of an element, as given by AssembleElementVector.
+ * @brief Adds the residuals of all the elements to the local dofs, on the host or on the device.
  *
  * @param block Block of the row
- * @param e Element
- * @param elvect Residual of the element
+ * @param y Local dofs of the block
  */
-void MeshResidual::copy_element(const int block, const int e, mfem::Vector& elvect) const {
-  MFEM_ASSERT(this->available(), "MeshResidual::copy_element: no residual (see finish)");
-  elvect.SetSize(this->nd_);
-  std::copy_n(this->host_residual_ + this->nd_ * (e + this->ne_ * block), this->nd_,
-              elvect.HostWrite());
+void MeshResidual::add_to(const int block, mfem::Vector& y) const {
+  MFEM_VERIFY(this->available() && block >= 0 && block < this->nb_blocks_,
+              "Error in MeshResidual::add_to: no residual (see finish) or block out of range.");
+  const int n = this->nd_ * this->ne_;
+  mfem::Vector residual;  // view on the block; not modified, const_cast for MakeRef only
+  residual.MakeRef(const_cast<mfem::Vector&>(this->residual_), n * block, n);
+  this->restrictions_[block]->AddMultTranspose(residual, y);
 }
 
 }  // namespace weak_form

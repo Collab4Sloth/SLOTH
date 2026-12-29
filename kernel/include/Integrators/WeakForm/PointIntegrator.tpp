@@ -251,7 +251,8 @@ void PointIntegrator<VARS, Physics>::compute_residual_on_mesh(
  * @brief Residual of all the equations: at each point, R(psi) of each replica added to its row,
  * elvect += w (R.psi psi + R.grad_psi . grad(psi)).
  *
- * The residual already computed on the mesh (compute_residual_on_mesh) is only copied.
+ * Not called by SlothParBlockNonlinearForm if the residual is already computed on the mesh
+ * (compute_residual_on_mesh).
  *
  * @tparam VARS Variables of the problem
  * @tparam Physics Physics of the integrator
@@ -264,13 +265,6 @@ template <class VARS, PhysicsSystem Physics>
 void PointIntegrator<VARS, Physics>::AssembleElementVector(
     const mfem::Array<const mfem::FiniteElement*>& el, mfem::ElementTransformation& Tr,
     const mfem::Array<const mfem::Vector*>& elfun, const mfem::Array<mfem::Vector*>& elvect) {
-  if (this->mesh_residual_.available()) {
-    for (int b = 0; b < el.Size(); ++b) {
-      this->mesh_residual_.copy_element(b, Tr.ElementNo, *elvect[b]);
-    }
-    return;
-  }
-
   const int dim = Tr.GetSpaceDim();
   const mfem::IntegrationRule& ir = this->shared_integration_rule(el, Tr);
   for (int b = 0; b < el.Size(); ++b) {

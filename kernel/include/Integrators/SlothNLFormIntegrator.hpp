@@ -109,6 +109,14 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
 
   virtual void clear_quadrature_points();
 
+  /// True between the preparation of a residual and clear_quadrature_points if the residual of all
+  /// the elements is already computed: added by add_residual_on_mesh instead of being assembled
+  /// element by element
+  virtual bool residual_available_on_mesh() const { return false; }
+
+  /// Adds the residual of all the elements to the local dofs y of a block
+  virtual void add_residual_on_mesh(const int /*block*/, mfem::Vector& /*y*/) const {}
+
   //////////////////////////////////////////////////////////////////////////////
   // Coefficient evaluated for given element dofs
   //////////////////////////////////////////////////////////////////////////////

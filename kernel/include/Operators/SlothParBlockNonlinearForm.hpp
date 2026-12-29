@@ -25,6 +25,7 @@
  */
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "Integrators/SlothNLFormIntegrator.hpp"
@@ -40,6 +41,11 @@
  * dofs of each block (SlothNLFormIntegrator::prepare_quadrature_points), and the prepared values
  * are released at the end of the assembly (SlothNLFormIntegrator::clear_quadrature_points). The
  * assembly itself is the one of mfem::ParBlockNonlinearForm.
+ *
+ * Some integrators compute the residual of all the elements during their preparation
+ * (SlothNLFormIntegrator::residual_available_on_mesh): they are skipped by the residual of
+ * mfem::ParBlockNonlinearForm, with their marker of element attributes, and their residual is added
+ * afterwards.
  *
  * GetLocalGradient (not virtual in MFEM, not used in SLOTH) does not prepare the integrators.
  *
@@ -62,15 +68,21 @@ class SlothParBlockNonlinearForm : public mfem::ParBlockNonlinearForm {
   using Assembly = typename SlothNLFormIntegrator<VARS>::Assembly;
   bool prepare_quadrature_points(const mfem::Vector& x, const Assembly assembly) const;
   void clear_quadrature_points() const;
+  bool skip_residuals_on_mesh() const;
+  void add_residuals_on_mesh(mfem::Vector& y) const;
 
-  /// Integrator (not owned) and boundary attributes (nullptr for a domain integrator)
+  /// Integrator (not owned), boundary attributes (nullptr for a domain integrator) and element
+  /// attributes (nullptr for a boundary integrator): all 1, or all 0 to skip the integrator
   struct Entry {
     SlothNLFormIntegrator<VARS>* nlfi;
     const mfem::Array<int>* bdr_marker;
+    std::unique_ptr<mfem::Array<int>> elem_marker;
   };
   std::vector<Entry> integrators_;  ///< domain and boundary integrators
   mutable mfem::BlockVector x_true_;   ///< true dofs of each block (view on x)
   mutable mfem::BlockVector x_local_;  ///< local dofs of each block
+  mutable mfem::Vector y_local_;       ///< residuals on the mesh of a block: local dofs
+  mutable mfem::Vector y_true_;        ///< residuals on the mesh of a block: true dofs
 };
 
 #include "Operators/SlothParBlockNonlinearForm.tpp"

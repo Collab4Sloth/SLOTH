@@ -79,9 +79,11 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
 
   void clear_quadrature_points() override;
 
-  /// True between the preparation of a residual and clear_quadrature_points if the residual of all
-  /// the elements is computed: AssembleElementVector copies it
-  bool residual_available_on_mesh() const { return this->mesh_residual_.available(); }
+  bool residual_available_on_mesh() const override { return this->mesh_residual_.available(); }
+
+  void add_residual_on_mesh(const int block, mfem::Vector& y) const override {
+    this->mesh_residual_.add_to(block, y);
+  }
 
  protected:
   //////////////////////////////////////////////////////////////////////////////

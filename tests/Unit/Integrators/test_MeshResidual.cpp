@@ -59,7 +59,7 @@ mfem::GridFunction wave(mfem::FiniteElementSpace& fes, const double k) {
 
 /**
  * @brief Two blocks, D_b grad(u_b) . grad(psi) with u_0 = u and u_1 = theta v + (1 - theta) w:
- * same residual as the element matrices of mfem::DiffusionIntegrator, on each element.
+ * same residual as the element matrices of mfem::DiffusionIntegrator, summed over the elements.
  */
 template <int DIM>
 void check_diffusion(mfem::Mesh mesh) {
@@ -111,11 +111,15 @@ void check_diffusion(mfem::Mesh mesh) {
     mfem::DiffusionIntegrator diffusion(&ir);
     mfem::DenseMatrix K;
     mfem::Array<int> dofs;
-    mfem::Vector u_e, v_e, w_e, expected, computed;
-    double difference = 0., largest = 0.;
+    mfem::Vector u_e, v_e, w_e, expected_e;
+    mfem::Vector expected[2];  // local dofs of each block
+    for (int b = 0; b < 2; ++b) {
+      expected[b].SetSize(fes[b]->GetVSize());
+      expected[b] = 0.;
+    }
     for (int e = 0; e < mesh.GetNE(); ++e) {
       diffusion.AssembleElementMatrix(*fes_0.GetFE(e), *fes_0.GetElementTransformation(e), K);
-      expected.SetSize(K.Height());
+      expected_e.SetSize(K.Height());
       for (int b = 0; b < 2; ++b) {
         fes[b]->GetElementVDofs(e, dofs);
         if (b == 0) {
@@ -126,17 +130,26 @@ void check_diffusion(mfem::Mesh mesh) {
           u_e.SetSize(v_e.Size());
           for (int i = 0; i < u_e.Size(); ++i) u_e(i) = theta * v_e(i) + (1. - theta) * w_e(i);
         }
-        K.Mult(u_e, expected);
-        residual.copy_element(b, e, computed);
-        REQUIRE(computed.Size() == expected.Size());
-        for (int i = 0; i < expected.Size(); ++i) {
-          difference = std::max(difference, std::abs(computed(i) - D[b] * expected(i)));
-          largest = std::max(largest, std::abs(D[b] * expected(i)));
-        }
+        K.Mult(u_e, expected_e);
+        expected_e *= D[b];
+        expected[b].AddElementVector(dofs, expected_e);
       }
     }
-    REQUIRE(largest > 0.);
-    CHECK_THAT(difference, WithinAbs(0., 1.e-12 * largest));
+    for (int b = 0; b < 2; ++b) {
+      CAPTURE(b);
+      // Added to the values of y
+      mfem::Vector computed(expected[b].Size());
+      computed = 1.;
+      residual.add_to(b, computed);
+      computed.HostRead();
+      double difference = 0., largest = 0.;
+      for (int i = 0; i < computed.Size(); ++i) {
+        difference = std::max(difference, std::abs(computed(i) - 1. - expected[b](i)));
+        largest = std::max(largest, std::abs(expected[b](i)));
+      }
+      REQUIRE(largest > 0.);
+      CHECK_THAT(difference, WithinAbs(0., 1.e-12 * (1. + largest)));
+    }
 
     residual.clear();
     CHECK_FALSE(residual.available());
