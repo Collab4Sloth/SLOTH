@@ -953,6 +953,34 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare, "Residual on the mesh: with other integ
   CHECK(same_up_to_rounding(y, y_reference));
 }
 
+// With 2 ranks: one type of element on rank 1 only, the residual is computed on the mesh by this
+// rank only
+TEST_CASE("Residual on the mesh: mixed mesh, not the same calculation on all the ranks",
+          "[Integrators]") {
+  mfem::Mesh mesh(2, 6, 3);
+  const double vertices[6][2] = {{0., 0.}, {1., 0.}, {2., 0.}, {0., 1.}, {1., 1.}, {2., 1.}};
+  for (const auto& x : vertices) mesh.AddVertex(x);
+  mesh.AddQuad(0, 1, 4, 3);
+  mesh.AddTriangle(1, 2, 5);
+  mesh.AddTriangle(1, 5, 4);
+  mesh.FinalizeMesh();
+  const int last_rank = mfem::Mpi::WorldSize() - 1;
+  const int partitioning[3] = {0, 0, last_rank};
+  mfem::ParMesh pmesh(MPI_COMM_WORLD, mesh, partitioning);
+  const mfem::H1_FECollection fec(1, 2);
+  mfem::ParFiniteElementSpace fes(&pmesh, &fec);
+
+  mfem::FunctionCoefficient phi(phi0_old);
+  mfem::ParGridFunction u(&fes);
+  u.ProjectCoefficient(phi);
+  const std::vector<mfem::ParGridFunction> u_old{u};
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(1);
+  spaces[0] = &fes;
+  check_same_assembly(spaces, [&u_old]() {
+    return new CountedFick(u_old, Coefficient(Glossary::Diffusivity, 2.), true);
+  });
+}
+
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
                  "Theta-scheme: same residual and Jacobian with the source term prepared on the "
                  "mesh",

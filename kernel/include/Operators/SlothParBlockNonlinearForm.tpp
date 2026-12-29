@@ -71,10 +71,13 @@ template <class VARS>
 void SlothParBlockNonlinearForm<VARS>::Mult(const mfem::Vector& x, mfem::Vector& y) const {
   Catch_Time_Section("SlothParBlockNonlinearForm::Mult");
   const bool prepared = this->prepare_quadrature_points(x, Assembly::Residual);
-  const bool on_mesh = this->skip_residuals_on_mesh();
-  if (on_mesh) y.Write();  // y stays where the loops run (host or device)
+  // Same decision on all the ranks: adding the residuals on the mesh needs communications
+  // (prolongation) and, on a mixed mesh, some ranks only may have one type of element
+  int on_mesh = this->skip_residuals_on_mesh() ? 1 : 0;
+  MPI_Allreduce(MPI_IN_PLACE, &on_mesh, 1, MPI_INT, MPI_LOR, this->ParFESpace(0)->GetComm());
+  if (on_mesh == 1) y.Write();  // y stays where the loops run (host or device)
   mfem::ParBlockNonlinearForm::Mult(x, y);
-  if (on_mesh) this->add_residuals_on_mesh(y);
+  if (on_mesh == 1) this->add_residuals_on_mesh(y);
   if (prepared) this->clear_quadrature_points();
 }
 
