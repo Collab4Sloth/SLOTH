@@ -157,7 +157,7 @@ void PointIntegrator<VARS, Physics>::init() {
     Physics::check(this->coefficients_);
   }
   this->for_each_equations([this](const auto& equations, EquationsData& data) {
-    this->setup_equations(declarations(equations), data);
+    this->setup_equations(equations_decl(equations), data);
   });
   this->init_coefficients();
 }

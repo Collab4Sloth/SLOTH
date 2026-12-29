@@ -81,7 +81,7 @@ PointIntegratorBase<VARS>::PointIntegratorBase(Geometry geometry, const double t
  * @param data Data of the equations
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::setup_equations(const Declarations& equations,
+void PointIntegratorBase<VARS>::setup_equations(const EquationsDecl& equations,
                                                 EquationsData& data) {
   data.rows = equations.rows;
   data.point_data.resize(static_cast<std::size_t>(equations.rows.size()));
@@ -101,7 +101,7 @@ void PointIntegratorBase<VARS>::setup_equations(const Declarations& equations,
  * @param data Data of the equations
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::setup_fields(const Declarations& equations, EquationsData& data) {
+void PointIntegratorBase<VARS>::setup_fields(const EquationsDecl& equations, EquationsData& data) {
   const int n = equations.rows.size();
   data.nb_fields = static_cast<int>(equations.fields.size());
 
@@ -136,7 +136,7 @@ void PointIntegratorBase<VARS>::setup_fields(const Declarations& equations, Equa
  * @param data Data of the equations
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::setup_lumped(const Declarations& equations, EquationsData& data) {
+void PointIntegratorBase<VARS>::setup_lumped(const EquationsDecl& equations, EquationsData& data) {
   MFEM_VERIFY(equations.has_jacobian,
               "Error in " + this->integrator_name_ +
                   ": the integrand of a lumped mass term must have a Jacobian.");
@@ -157,7 +157,7 @@ void PointIntegratorBase<VARS>::setup_lumped(const Declarations& equations, Equa
  * @param data Data of the equations
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::setup_coefficients(const Declarations& equations,
+void PointIntegratorBase<VARS>::setup_coefficients(const EquationsDecl& equations,
                                                    EquationsData& data) {
   const int n = equations.rows.size();
   data.nb_coefficients = static_cast<int>(equations.coefficients.size());
@@ -363,7 +363,7 @@ void PointIntegratorBase<VARS>::setup_velocity(const VelocityDecl& decl, Equatio
  * @param data Data of the equations
  */
 template <class VARS>
-void PointIntegratorBase<VARS>::setup_auxiliaries(const Declarations& equations,
+void PointIntegratorBase<VARS>::setup_auxiliaries(const EquationsDecl& equations,
                                                   EquationsData& data) {
   // The families of the equations have the same qualifiers
   std::optional<std::vector<std::string>> qualifiers;

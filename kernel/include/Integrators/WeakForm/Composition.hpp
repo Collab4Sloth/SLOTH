@@ -506,8 +506,9 @@ constexpr bool has_jacobian() {
   }
 }
 
-/// Declarations of an Equations<Integrand> without the type of its integrand
-struct Declarations {
+/// What an Equations<Integrand> declares (rows, fields, coefficients...), without the type of its
+/// integrand: read by the part of the integrator which does not depend on the physics
+struct EquationsDecl {
   const Family& rows;
   const std::vector<FieldDecl>& fields;
   const std::vector<Coefficient>& coefficients;
@@ -524,9 +525,9 @@ struct Declarations {
  * @param e Equations (must outlive the result, which refers to them)
  */
 template <class Integrand>
-Declarations declarations(const Equations<Integrand>& e) {
-  return Declarations{e.rows,     e.fields, e.coefficients, e.energy,
-                      e.velocity, e.aux,    e.lumped,       has_jacobian<Integrand>()};
+EquationsDecl equations_decl(const Equations<Integrand>& e) {
+  return EquationsDecl{e.rows,     e.fields, e.coefficients, e.energy,
+                       e.velocity, e.aux,    e.lumped,       has_jacobian<Integrand>()};
 }
 
 /**

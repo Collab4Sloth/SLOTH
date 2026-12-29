@@ -203,7 +203,7 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   //////////////////////////////////////////////////////////////////////////////
   std::vector<EquationsData> equations_data_;  ///< one per Equations of the system
 
-  void setup_equations(const Declarations& equations, EquationsData& data);
+  void setup_equations(const EquationsDecl& equations, EquationsData& data);
   void init_coefficients();
 
   //////////////////////////////////////////////////////////////////////////////
@@ -266,11 +266,11 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   /// Types of the coefficients required in the data of each block (not optional)
   std::list<GlossaryType> expected_types_;
 
-  void setup_fields(const Declarations& equations, EquationsData& data);
-  void setup_lumped(const Declarations& equations, EquationsData& data);
-  void setup_coefficients(const Declarations& equations, EquationsData& data);
+  void setup_fields(const EquationsDecl& equations, EquationsData& data);
+  void setup_lumped(const EquationsDecl& equations, EquationsData& data);
+  void setup_coefficients(const EquationsDecl& equations, EquationsData& data);
   void setup_velocity(const VelocityDecl& decl, EquationsData& data);
-  void setup_auxiliaries(const Declarations& equations, EquationsData& data);
+  void setup_auxiliaries(const EquationsDecl& equations, EquationsData& data);
   void setup_energy(const EnergyDecl& decl, EquationsData& data);
 
   void setup_coefficient_use(const Coefficient& decl, const bool has_jacobian, EquationsData& data);
