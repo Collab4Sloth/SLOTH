@@ -25,6 +25,7 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -311,11 +312,14 @@ void PointIntegratorBase<VARS>::variational_coefficient_view(
  * @brief Theta-scheme: shifts the time of the coefficients declared at_theta_time to t - (1 -
  * theta) dt, until restore_time.
  *
+ * Several blocks may have copies of the same coefficient, which share one function and its time:
+ * the time of this function is shifted once.
+ *
  * @tparam VARS Variables of the problem
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::set_theta_time() {
-  this->saved_times_.clear();
+  this->shifted_times_.clear();
   if (this->theta_ == 1.) return;
   const double shift = (1. - this->theta_) * this->get_physical_time_step();
   for (EquationsData& data : this->equations_data_) {
@@ -323,8 +327,12 @@ void PointIntegratorBase<VARS>::set_theta_time() {
     for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
       if (!data.theta_time[i % nc]) continue;
       ::Coefficient& coef = data.coefficients[i];
+      const bool shifted = std::ranges::any_of(this->shifted_times_, [&coef](const auto& known) {
+        return known.first->same_function(coef);
+      });
+      if (shifted) continue;
       const double t = coef.get_time();
-      this->saved_times_.push_back(t);
+      this->shifted_times_.emplace_back(&coef, t);
       coef.set_time(t - shift);
     }
   }
@@ -337,16 +345,8 @@ void PointIntegratorBase<VARS>::set_theta_time() {
  */
 template <class VARS>
 void PointIntegratorBase<VARS>::restore_time() {
-  if (this->saved_times_.empty()) return;
-  std::size_t k = 0;
-  for (EquationsData& data : this->equations_data_) {
-    const auto nc = static_cast<std::size_t>(data.nb_coefficients);
-    for (std::size_t i = 0; i < data.coefficients.size(); ++i) {
-      if (!data.theta_time[i % nc]) continue;
-      data.coefficients[i].set_time(this->saved_times_[k++]);
-    }
-  }
-  this->saved_times_.clear();
+  for (auto& [coef, t] : this->shifted_times_) coef->set_time(t);
+  this->shifted_times_.clear();
 }
 
 /**

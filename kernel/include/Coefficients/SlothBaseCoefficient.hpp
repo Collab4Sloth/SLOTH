@@ -124,6 +124,7 @@ class SlothBaseCoefficient {
   void set_time_step(double dt);
   bool uses_coordinates() const;
   bool is_single_variable() const;
+  bool same_function(const SlothBaseCoefficient& other) const;
   void set_coordinates(std::span<const double> x);
 
   // Evaluation at a set of points (see FunctionCoefficient::eval_batch): false if the

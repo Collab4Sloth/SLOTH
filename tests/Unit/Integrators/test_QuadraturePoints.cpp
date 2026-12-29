@@ -866,6 +866,52 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
   }
 }
 
+// The two blocks have copies of the same source term, which share its function and its time: same
+// residual as with one function for each block (the time is shifted once)
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Theta-scheme: source term shared by two blocks",
+                 "[Integrators][coefficients][theta]") {
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old), project(phi1_old)};
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(2);
+  spaces[0] = spaces[1] = fes.get();
+  const Coefficient shared = time_dependent(Glossary::SourceTerm);
+  const Coefficient first = time_dependent(Glossary::SourceTerm);
+  const Coefficient second = time_dependent(Glossary::SourceTerm);
+  REQUIRE(shared.same_function(Coefficient(shared)));
+  REQUIRE_FALSE(first.same_function(second));
+
+  const auto make = [&](const Coefficient& source_0, const Coefficient& source_1) {
+    return with_theta(new physics::SourceTermIntegrator<VARS2D>(
+                          Geometry::Cartesian, kTimeStep, u_old, {}, kNoParameters, {},
+                          {Coefficients(source_0), Coefficients(source_1)}),
+                      0.5);
+  };
+  mfem::Vector x(2 * fes->GetTrueVSize());
+  x.Randomize(5);
+
+  // Coefficients prepared on the mesh (SLOTH form), then evaluated element by element (MFEM form)
+  SlothParBlockNonlinearForm<VARS2D> form_shared(spaces), form_separate(spaces);
+  form_shared.AddDomainIntegrator(make(shared, shared));
+  form_separate.AddDomainIntegrator(make(first, second));
+  mfem::ParBlockNonlinearForm mfem_shared(spaces), mfem_separate(spaces);
+  mfem_shared.AddDomainIntegrator(make(shared, shared));
+  mfem_separate.AddDomainIntegrator(make(first, second));
+  mfem::Vector y_shared(x.Size()), y_separate(x.Size());
+  {
+    INFO("SLOTH form");
+    form_shared.Mult(x, y_shared);
+    form_separate.Mult(x, y_separate);
+    CHECK(same_up_to_rounding(y_shared, y_separate));
+    CHECK(shared.get_time() == kTime);
+  }
+  {
+    INFO("MFEM form");
+    mfem_shared.Mult(x, y_shared);
+    mfem_separate.Mult(x, y_separate);
+    CHECK(same_up_to_rounding(y_shared, y_separate));
+    CHECK(shared.get_time() == kTime);
+  }
+}
+
 TEST_CASE_METHOD(AuxiliarySquare,
                  "Theta-scheme: same residual and Jacobian with the inflow value prepared on the "
                  "boundary",

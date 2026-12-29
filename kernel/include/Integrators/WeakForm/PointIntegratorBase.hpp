@@ -30,6 +30,7 @@
 #include <list>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Coefficients/Coefficients.hpp"
@@ -327,7 +328,8 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                                     const unsigned int outputs);
 
   // Time of the theta-scheme
-  std::vector<double> saved_times_;  ///< times of the coefficients shifted by set_theta_time
+  /// Coefficients shifted by set_theta_time (one for each function) and their time before
+  std::vector<std::pair<::Coefficient*, double>> shifted_times_;
   void set_theta_time();
   void restore_time();
 
