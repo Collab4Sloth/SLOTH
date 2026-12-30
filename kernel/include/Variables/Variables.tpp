@@ -93,7 +93,7 @@ size_t Variables<T, DIM>::get_variables_number() const {
  */
 template <class T, int DIM>
 Variable<T, DIM>& Variables<T, DIM>::operator[](size_t i) {
-  if (i >= vect_variables_.size()) throw std::out_of_range("Index out of range");
+  if (i >= this->vect_variables_.size()) throw std::out_of_range("Index out of range");
   return this->vect_variables_[i];
 }
 

@@ -95,15 +95,15 @@ class AuxiliaryCoefficient : public FunctionCoefficient {
   explicit AuxiliaryCoefficient(const EVAL& eval) : eval_(eval) {}
   virtual ~AuxiliaryCoefficient() = default;
 
-  const EVAL& get_eval() const { return eval_; }
+  const EVAL& get_eval() const { return this->eval_; }
 
   bool eval_batch(const int npts, const mfem::Vector& values, const mfem::Vector& explicit_values,
                   const mfem::Vector& auxiliary_values, const mfem::Vector& coordinates,
                   mfem::Vector* F, mfem::Vector* gradient, mfem::Vector* hessian) const final {
     this->check_auxiliary_values(npts > 0 ? static_cast<std::size_t>(auxiliary_values.Size() / npts)
                                           : 0u);
-    eval_at_points(eval_, npts, this->time_, values, explicit_values, auxiliary_values, coordinates,
-                   F, gradient, hessian);
+    eval_at_points(this->eval_, npts, this->time_, values, explicit_values, auxiliary_values,
+                   coordinates, F, gradient, hessian);
     return true;
   }
   bool has_batch() const final { return true; }

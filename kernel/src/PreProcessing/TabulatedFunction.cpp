@@ -48,8 +48,8 @@
  *       complete structured grid (see read_csv() and build_grid()).
  */
 TabulatedFunction::TabulatedFunction(const std::string& csv_path) {
-  std::vector<Sample> samples = read_csv(csv_path);
-  build_grid(samples);
+  std::vector<Sample> samples = this->read_csv(csv_path);
+  this->build_grid(samples);
 }
 
 /**
@@ -102,8 +102,8 @@ std::vector<TabulatedFunction::Sample> TabulatedFunction::read_csv(
 
     if (expectedColumns < 0) {
       expectedColumns = static_cast<int>(fields.size());
-      spatial_dim_ = expectedColumns - 2;
-      MFEM_VERIFY(spatial_dim_ >= 1 && spatial_dim_ <= kMaxDim,
+      this->spatial_dim_ = expectedColumns - 2;
+      MFEM_VERIFY(this->spatial_dim_ >= 1 && this->spatial_dim_ <= kMaxDim,
                   "TabulatedFunction: input coordinates not well read in CSV file. Please check "
                   "data.");
     } else {
@@ -132,8 +132,8 @@ std::vector<TabulatedFunction::Sample> TabulatedFunction::read_csv(
 
     Sample s;
     s.t = number(0);
-    for (int d = 0; d < spatial_dim_; ++d) s.x[d] = number(1 + d);
-    s.F = number(1 + spatial_dim_);
+    for (int d = 0; d < this->spatial_dim_; ++d) s.x[d] = number(1 + d);
+    s.F = number(1 + this->spatial_dim_);
     samples.push_back(s);
   }
   MFEM_VERIFY(!samples.empty(), "TabulatedFunction: CSV file '"
@@ -190,24 +190,24 @@ void TabulatedFunction::build_grid(std::vector<Sample>& samples) {
   std::vector<double> tRaw;
   tRaw.reserve(samples.size());
   std::array<std::vector<double>, kMaxDim> xRaw;
-  for (int d = 0; d < spatial_dim_; ++d) {
+  for (int d = 0; d < this->spatial_dim_; ++d) {
     xRaw[d].reserve(samples.size());
   }
 
   for (const auto& s : samples) {
     tRaw.push_back(s.t);
-    for (int d = 0; d < spatial_dim_; ++d) {
+    for (int d = 0; d < this->spatial_dim_; ++d) {
       xRaw[d].push_back(s.x[d]);
     }
   }
 
-  t_axis_ = unique_sorted(tRaw);
-  for (int d = 0; d < spatial_dim_; ++d) {
-    x_axis_[d] = unique_sorted(xRaw[d]);
+  this->t_axis_ = unique_sorted(tRaw);
+  for (int d = 0; d < this->spatial_dim_; ++d) {
+    this->x_axis_[d] = unique_sorted(xRaw[d]);
   }
 
-  std::size_t expected = t_axis_.size();
-  for (int d = 0; d < spatial_dim_; ++d) expected *= x_axis_[d].size();
+  std::size_t expected = this->t_axis_.size();
+  for (int d = 0; d < this->spatial_dim_; ++d) expected *= this->x_axis_[d].size();
   MFEM_VERIFY(expected == samples.size(),
               "TabulatedFunction: CSV file is not a structured grid (expected "
                   << expected << " samples, received " << samples.size() << ")");
@@ -221,10 +221,10 @@ void TabulatedFunction::build_grid(std::vector<Sample>& samples) {
     }
     return true;
   };
-  t_uniform_ = is_uniform(t_axis_);
-  for (int d = 0; d < spatial_dim_; ++d) x_uniform_[d] = is_uniform(x_axis_[d]);
+  this->t_uniform_ = is_uniform(this->t_axis_);
+  for (int d = 0; d < this->spatial_dim_; ++d) this->x_uniform_[d] = is_uniform(this->x_axis_[d]);
 
-  data_.resize(expected);
+  this->data_.resize(expected);
 
   auto idx_of = [](const std::vector<double>& axis, double val) {
     return static_cast<int>(std::lower_bound(axis.begin(), axis.end(), val) - axis.begin());
@@ -233,19 +233,19 @@ void TabulatedFunction::build_grid(std::vector<Sample>& samples) {
   std::vector<bool> filled(expected, false);
 
   for (const auto& s : samples) {
-    const int it = idx_of(t_axis_, s.t);
+    const int it = idx_of(this->t_axis_, s.t);
     std::array<int, kMaxDim> ix{};
-    for (int d = 0; d < spatial_dim_; ++d) ix[d] = idx_of(x_axis_[d], s.x[d]);
-    const std::size_t k = flat_index(it, ix);
+    for (int d = 0; d < this->spatial_dim_; ++d) ix[d] = idx_of(this->x_axis_[d], s.x[d]);
+    const std::size_t k = this->flat_index(it, ix);
     if (filled[k]) {
       std::ostringstream oss;
       oss << "TabulatedFunction: duplicate grid point in CSV file (t = " << s.t;
-      for (int d = 0; d < spatial_dim_; ++d) oss << ", x" << d + 1 << " = " << s.x[d];
+      for (int d = 0; d < this->spatial_dim_; ++d) oss << ", x" << d + 1 << " = " << s.x[d];
       oss << ")";
       MFEM_ABORT(oss.str());
     }
     filled[k] = true;
-    data_[k] = s.F;
+    this->data_[k] = s.F;
   }
 }
 
@@ -268,17 +268,18 @@ void TabulatedFunction::build_grid(std::vector<Sample>& samples) {
  *      MFEM_ASSERT in debug builds only).
  */
 std::size_t TabulatedFunction::flat_index(int it, const std::array<int, kMaxDim>& idx) const {
-  MFEM_ASSERT(it >= 0 && static_cast<std::size_t>(it) < t_axis_.size(),
+  MFEM_ASSERT(it >= 0 && static_cast<std::size_t>(it) < this->t_axis_.size(),
               "TabulatedFunction::flat_index: time index out of range");
 
   std::size_t flat = static_cast<std::size_t>(it);
-  for (int d = 0; d < spatial_dim_; ++d) {
-    MFEM_ASSERT(idx[d] >= 0 && static_cast<std::size_t>(idx[d]) < x_axis_[d].size(),
+  for (int d = 0; d < this->spatial_dim_; ++d) {
+    MFEM_ASSERT(idx[d] >= 0 && static_cast<std::size_t>(idx[d]) < this->x_axis_[d].size(),
                 "TabulatedFunction::flat_index: input index out of range");
-    flat = flat * x_axis_[d].size() + static_cast<std::size_t>(idx[d]);
+    flat = flat * this->x_axis_[d].size() + static_cast<std::size_t>(idx[d]);
   }
 
-  MFEM_ASSERT(flat < data_.size(), "TabulatedFunction::flat_index: flat index exceeds data size");
+  MFEM_ASSERT(flat < this->data_.size(),
+              "TabulatedFunction::flat_index: flat index exceeds data size");
   return flat;
 }
 
@@ -346,15 +347,15 @@ std::pair<int, double> TabulatedFunction::locate(const std::vector<double>& axis
  * @return double Interpolated value at (t, pos).
  */
 double TabulatedFunction::interpolate(double t, std::span<const double> pos) const {
-  MFEM_VERIFY(static_cast<int>(pos.size()) == spatial_dim_,
+  MFEM_VERIFY(static_cast<int>(pos.size()) == this->spatial_dim_,
               "TabulatedFunction: point dimension not compatible with the current table");
 
-  auto [it, at] = locate(t_axis_, t_uniform_, t);
+  auto [it, at] = this->locate(this->t_axis_, this->t_uniform_, t);
 
   std::array<int, kMaxDim> ix{};
   std::array<double, kMaxDim> ax{};
-  for (int d = 0; d < spatial_dim_; ++d) {
-    auto [i, a] = locate(x_axis_[d], x_uniform_[d], pos[d]);
+  for (int d = 0; d < this->spatial_dim_; ++d) {
+    auto [i, a] = this->locate(this->x_axis_[d], this->x_uniform_[d], pos[d]);
     ix[d] = i;
     ax[d] = a;
   }
@@ -362,29 +363,29 @@ double TabulatedFunction::interpolate(double t, std::span<const double> pos) con
   auto local_lerp = [](double a, double b, double w) { return a + w * (b - a); };
 
   auto spatialAt = [&](int itc) {
-    const int nCorners = 1 << spatial_dim_;
+    const int nCorners = 1 << this->spatial_dim_;
     double acc = 0.0;
     for (int c = 0; c < nCorners; ++c) {
       double w = 1.0;
       bool valid = true;
       std::array<int, kMaxDim> corner = ix;
-      for (int d = 0; d < spatial_dim_; ++d) {
+      for (int d = 0; d < this->spatial_dim_; ++d) {
         const bool hi = (c >> d) & 1;
         // No upper neighbour on a single-point axis
-        if (hi && x_axis_[d].size() == 1) {
+        if (hi && this->x_axis_[d].size() == 1) {
           valid = false;
           break;
         }
         corner[d] += hi ? 1 : 0;
         w *= hi ? ax[d] : (1.0 - ax[d]);
       }
-      if (valid) acc += w * data_[flat_index(itc, corner)];
+      if (valid) acc += w * this->data_[this->flat_index(itc, corner)];
     }
     return acc;
   };
 
   // Stationary field (single time value): no time interpolation
-  if (t_axis_.size() == 1) return spatialAt(0);
+  if (this->t_axis_.size() == 1) return spatialAt(0);
   return local_lerp(spatialAt(it), spatialAt(it + 1), at);
 }
 
@@ -399,5 +400,5 @@ double TabulatedFunction::interpolate(double t, std::span<const double> pos) con
  * @return double Interpolated value at (t, pos).
  */
 double TabulatedFunction::interpolate(double t, const mfem::Vector& pos) const {
-  return interpolate(t, std::span<const double>(pos.GetData(), pos.Size()));
+  return this->interpolate(t, std::span<const double>(pos.GetData(), pos.Size()));
 }

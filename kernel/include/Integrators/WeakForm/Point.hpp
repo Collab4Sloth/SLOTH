@@ -61,22 +61,28 @@ struct AuxOf<Integrand> {
 }  // namespace detail
 
 /**
- * @brief Values of a coefficient at the points of an element (see CoefficientAtPoints): value
- * F[q], derivatives with respect to the blocks dF[q nb + b] and d2F[(q nb + i) nb + j]. Pointers
- * on arrays owned by the integrator.
+ * @brief Values of a coefficient at the points (see CoefficientAtPoints): value F[q], derivatives
+ * with respect to the blocks dF[q nb + b] and d2F[(q nb + i) nb + j]. Pointers on arrays owned by
+ * the integrator. The point q is numbered in the element, or in the mesh for residual_on_mesh.
+ *
+ * Uniform coefficient: the arrays hold the values of one point, read for all the points.
+ *
+ * @remark No default values: the type must be trivial to be stored in an mfem::Array, whose data
+ * are read on the device. Initialise with {}: null pointers, zero, false.
  */
 struct CoefficientView {
-  const double* F = nullptr;
-  const double* dF = nullptr;
-  const double* d2F = nullptr;
-  int nb = 0;                ///< number of blocks
-  int var_blk = 0;           ///< block of the variable of the coefficient (of_variable)
-  bool is_explicit = false;  ///< explicit coefficient: no derivative in the Jacobian
+  const double* F;
+  const double* dF;
+  const double* d2F;
+  int nb;            ///< number of blocks
+  int var_blk;       ///< block of the variable of the coefficient (of_variable)
+  bool is_explicit;  ///< explicit coefficient: no derivative in the Jacobian
   /// Variational coefficient F(u, grad u) (or_variational), Jacobian only:
   /// dF/d(grad u_b) [(q grad_nb + b) dim + d], nullptr otherwise
-  const double* dF_dgrad = nullptr;
-  int grad_nb = 0;  ///< variables of the variational coefficient: the blocks [0, grad_nb)
-  int dim = 0;      ///< dimension of its gradients
+  const double* dF_dgrad;
+  int grad_nb;   ///< variables of the variational coefficient: the blocks [0, grad_nb)
+  int dim;       ///< dimension of its gradients
+  bool uniform;  ///< same values at all the points: only those of one point are stored
 };
 
 /**
@@ -167,18 +173,18 @@ class Column {
 
   /// The column is the block of the field f
   MFEM_HOST_DEVICE bool is(const Field f) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < nb_fields_,
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < this->nb_fields_,
                        "Column::is: field not given to the integrand");
-    return field_blocks_[field_offsets_[static_cast<int>(f)]] == block_;
+    return this->field_blocks_[this->field_offsets_[static_cast<int>(f)]] == this->block_;
   }
 
   /// Member of the field f (All) whose block is the column, -1 if none
   MFEM_HOST_DEVICE int member(const Field f) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < nb_fields_,
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < this->nb_fields_,
                        "Column::member: field not given to the integrand");
-    const int first = field_offsets_[static_cast<int>(f)];
-    const int size = field_offsets_[static_cast<int>(f) + 1] - first;
-    const int m = block_ - field_blocks_[first];
+    const int first = this->field_offsets_[static_cast<int>(f)];
+    const int size = this->field_offsets_[static_cast<int>(f) + 1] - first;
+    const int m = this->block_ - this->field_blocks_[first];
     return (m >= 0 && m < size) ? m : -1;
   }
 
@@ -210,72 +216,77 @@ class Point {
   MFEM_HOST_DEVICE Point(const PointData& data, const int q) : d_(data), q_(q) {}
 
   /// Value of the field f
-  MFEM_HOST_DEVICE double value(const Field f) const { return d_.values[slot(f)]; }
+  MFEM_HOST_DEVICE double value(const Field f) const { return this->d_.values[this->slot(f)]; }
   /// Physical gradient of the field f
-  MFEM_HOST_DEVICE Vector3 grad(const Field f) const { return slot_gradient(slot(f)); }
+  MFEM_HOST_DEVICE Vector3 grad(const Field f) const { return this->slot_gradient(this->slot(f)); }
   /// Value of the member m of the field f (All)
-  MFEM_HOST_DEVICE double value(const Field f, const int m) const { return d_.values[slot(f, m)]; }
+  MFEM_HOST_DEVICE double value(const Field f, const int m) const {
+    return this->d_.values[this->slot(f, m)];
+  }
   /// Physical gradient of the member m of the field f (All)
   MFEM_HOST_DEVICE Vector3 grad(const Field f, const int m) const {
-    return slot_gradient(slot(f, m));
+    return this->slot_gradient(this->slot(f, m));
   }
 
   /// Coefficient c at the point
-  MFEM_HOST_DEVICE double coef(const Coef c) const { return view(c).F[q_]; }
+  MFEM_HOST_DEVICE double coef(const Coef c) const {
+    const CoefficientView& v = this->view(c);
+    return v.F[this->index(v)];
+  }
   /// dF/du at the point with respect to the block of the column, zero for an explicit coefficient
   MFEM_HOST_DEVICE double du(const Coef c, const Column<Integrand>& col) const {
-    const CoefficientView& v = view(c);
-    return v.is_explicit ? 0. : v.dF[q_ * v.nb + col.block_];
+    const CoefficientView& v = this->view(c);
+    return v.is_explicit ? 0. : v.dF[this->index(v) * v.nb + col.block_];
   }
   /// The coefficient c depends on the gradient of the block of the column: variational
   /// coefficient whose derivatives are computed (Jacobian, not explicit)
   MFEM_HOST_DEVICE bool has_dgrad(const Coef c, const Column<Integrand>& col) const {
-    const CoefficientView& v = view(c);
+    const CoefficientView& v = this->view(c);
     return v.dF_dgrad != nullptr && !v.is_explicit && col.block_ < v.grad_nb;
   }
   /// dF/d(grad u) at the point with respect to the block of the column (see has_dgrad)
   MFEM_HOST_DEVICE Vector3 dgrad(const Coef c, const Column<Integrand>& col) const {
-    const CoefficientView& v = view(c);
-    MFEM_ASSERT_KERNEL(has_dgrad(c, col), "Point::dgrad: no derivative");
+    const CoefficientView& v = this->view(c);
+    MFEM_ASSERT_KERNEL(this->has_dgrad(c, col), "Point::dgrad: no derivative");
     Vector3 g;
-    const double* d = v.dF_dgrad + (q_ * v.grad_nb + col.block_) * v.dim;
+    const double* d = v.dF_dgrad + (this->index(v) * v.grad_nb + col.block_) * v.dim;
     for (int k = 0; k < v.dim; ++k) g[k] = d[k];
     return g;
   }
   /// The column is the block of the variable of the coefficient c (of_variable)
   MFEM_HOST_DEVICE bool is_variable(const Coef c, const Column<Integrand>& col) const {
-    return col.block_ == view(c).var_blk;
+    return col.block_ == this->view(c).var_blk;
   }
   /// F'(u): derivative with respect to the variable of the coefficient, at the values selected
   /// by the scheme, also for an explicit coefficient (derivative of an energy)
   MFEM_HOST_DEVICE double prime(const Coef c) const {
-    const CoefficientView& v = view(c);
-    return v.dF[q_ * v.nb + v.var_blk];
+    const CoefficientView& v = this->view(c);
+    return v.dF[this->index(v) * v.nb + v.var_blk];
   }
   /// d2F/du2 with respect to the variable of the coefficient
   MFEM_HOST_DEVICE double second(const Coef c) const {
-    const CoefficientView& v = view(c);
-    return v.d2F[(q_ * v.nb + v.var_blk) * v.nb + v.var_blk];
+    const CoefficientView& v = this->view(c);
+    return v.d2F[(this->index(v) * v.nb + v.var_blk) * v.nb + v.var_blk];
   }
   /// d2F/du du_col with respect to the variable of the coefficient and the block of the column
   MFEM_HOST_DEVICE double second(const Coef c, const Column<Integrand>& col) const {
-    const CoefficientView& v = view(c);
-    return v.d2F[(q_ * v.nb + v.var_blk) * v.nb + col.block_];
+    const CoefficientView& v = this->view(c);
+    return v.d2F[(this->index(v) * v.nb + v.var_blk) * v.nb + col.block_];
   }
 
   // Variational free energy f of the integrand (Equations::energy); the variable of f of a field is
   // the block of the field
 
   /// Isotropic energy f = sum kappa_b/2 |grad u_b|^2 + g(u)
-  MFEM_HOST_DEVICE bool energy_is_isotropic() const { return energy().isotropic; }
+  MFEM_HOST_DEVICE bool energy_is_isotropic() const { return this->energy().isotropic; }
   /// Second derivatives of f computed (energy which is not explicit)
   MFEM_HOST_DEVICE bool energy_has_second_derivatives() const {
-    return energy().with_second_derivatives;
+    return this->energy().with_second_derivatives;
   }
   /// The column is a variable of f
   MFEM_HOST_DEVICE bool is_energy_variable(const Column<Integrand>& col) const {
-    const int j = col.block_ - energy().first_block;
-    return j >= 0 && j < energy().nb;
+    const int j = col.block_ - this->energy().first_block;
+    return j >= 0 && j < this->energy().nb;
   }
   /**
    * @brief R += a (df/du_f psi + df/d(grad u_f) . grad(psi)), f the variable of the field
@@ -285,11 +296,11 @@ class Point {
    * @param R Weak form, incremented
    */
   MFEM_HOST_DEVICE void add_energy_residual(const Field f, const double a, WeakForm& R) const {
-    const EnergyView& e = energy();
-    const int b = variable(f);
+    const EnergyView& e = this->energy();
+    const int b = this->variable(f);
     const int ng = e.nb * e.dim;
-    R.psi += a * e.df_dvar[q_ * e.nb + b];
-    for (int k = 0; k < e.dim; ++k) R.grad_psi[k] += a * e.df_dgrad[q_ * ng + b * e.dim + k];
+    R.psi += a * e.df_dvar[this->q_ * e.nb + b];
+    for (int k = 0; k < e.dim; ++k) R.grad_psi[k] += a * e.df_dgrad[this->q_ * ng + b * e.dim + k];
   }
   /**
    * @brief dR += a (second derivatives of f with respect to the variable of the field and to the
@@ -302,146 +313,159 @@ class Point {
    */
   MFEM_HOST_DEVICE void add_energy_jacobian(const Field f, const Column<Integrand>& col,
                                             const double a, WeakFormDerivative& dR) const {
-    const EnergyView& e = energy();
-    const int b = variable(f);
+    const EnergyView& e = this->energy();
+    const int b = this->variable(f);
     const int j = col.block_ - e.first_block;
     const int nb = e.nb;
     const int ng = nb * e.dim;
-    dR.psi.du += a * e.d2f_dvar2[(q_ * nb + b) * nb + j];
+    dR.psi.du += a * e.d2f_dvar2[(this->q_ * nb + b) * nb + j];
     for (int k = 0; k < e.dim; ++k) {
-      dR.psi.grad_du[k] += a * e.d2f_dvar_dgrad[(q_ * nb + b) * ng + j * e.dim + k];
-      dR.grad_psi.du[k] += a * e.d2f_dvar_dgrad[(q_ * nb + j) * ng + b * e.dim + k];
+      dR.psi.grad_du[k] += a * e.d2f_dvar_dgrad[(this->q_ * nb + b) * ng + j * e.dim + k];
+      dR.grad_psi.du[k] += a * e.d2f_dvar_dgrad[(this->q_ * nb + j) * ng + b * e.dim + k];
       for (int l = 0; l < e.dim; ++l) {
         dR.grad_psi.grad_du(k, l) +=
-            a * e.d2f_dgrad2[(q_ * ng + b * e.dim + k) * ng + j * e.dim + l];
+            a * e.d2f_dgrad2[(this->q_ * ng + b * e.dim + k) * ng + j * e.dim + l];
       }
     }
   }
   /// Isotropic energy: kappa of the variable of the field
   MFEM_HOST_DEVICE double kappa(const Field f) const {
-    return energy().kappa[q_ * energy().nb + variable(f)];
+    return this->energy().kappa[this->q_ * this->energy().nb + this->variable(f)];
   }
   /// Isotropic energy: dg/du of the variable of the field
   MFEM_HOST_DEVICE double dg(const Field f) const {
-    return energy().df_dvar[q_ * energy().nb + variable(f)];
+    return this->energy().df_dvar[this->q_ * this->energy().nb + this->variable(f)];
   }
   /// Isotropic energy: d2g/du du_col with respect to the variables of the field and of the column
   MFEM_HOST_DEVICE double d2g(const Field f, const Column<Integrand>& col) const {
-    const EnergyView& e = energy();
-    return e.d2f_dvar2[(q_ * e.nb + variable(f)) * e.nb + col.block_ - e.first_block];
+    const EnergyView& e = this->energy();
+    return e.d2f_dvar2[(this->q_ * e.nb + this->variable(f)) * e.nb + col.block_ - e.first_block];
   }
 
   /// The replica has an advection velocity (Equations::velocity)
-  MFEM_HOST_DEVICE bool advected() const { return d_.velocity != nullptr; }
+  MFEM_HOST_DEVICE bool advected() const { return this->d_.velocity != nullptr; }
   /// Advection velocity at the point (value only, not derived)
   MFEM_HOST_DEVICE Vector3 velocity() const {
-    MFEM_ASSERT_KERNEL(d_.velocity != nullptr, "Point::velocity: the replica is not advected");
+    MFEM_ASSERT_KERNEL(this->d_.velocity != nullptr,
+                       "Point::velocity: the replica is not advected");
     Vector3 v;
-    for (int k = 0; k < d_.dim; ++k) v[k] = d_.velocity[q_ * d_.dim + k];
+    for (int k = 0; k < this->d_.dim; ++k) v[k] = this->d_.velocity[this->q_ * this->d_.dim + k];
     return v;
   }
   /// Unit outward normal at a point of a boundary element
   MFEM_HOST_DEVICE Vector3 normal() const {
-    MFEM_ASSERT_KERNEL(d_.normals != nullptr, "Point::normal: not a boundary element");
+    MFEM_ASSERT_KERNEL(this->d_.normals != nullptr, "Point::normal: not a boundary element");
     Vector3 n;
-    for (int k = 0; k < d_.dim; ++k) n[k] = d_.normals[q_ * d_.dim + k];
+    for (int k = 0; k < this->d_.dim; ++k) n[k] = this->d_.normals[this->q_ * this->d_.dim + k];
     return n;
   }
 
   /// Auxiliary variable a at the point (current values)
   MFEM_HOST_DEVICE double aux(const AuxVar a) const {
-    return d_.aux_values[q_ * d_.nb_aux_fields + aux_index(a)];
+    return this->d_.aux_values[this->q_ * this->d_.nb_aux_fields + this->aux_index(a)];
   }
   /// Auxiliary variable a at the point, at the beginning of the step
   MFEM_HOST_DEVICE double aux_old(const AuxVar a) const {
-    return d_.aux_old_values[q_ * d_.nb_aux_fields + aux_index(a)];
+    return this->d_.aux_old_values[this->q_ * this->d_.nb_aux_fields + this->aux_index(a)];
   }
   /// Physical gradient of the auxiliary variable a (current values)
-  MFEM_HOST_DEVICE Vector3 grad_aux(const AuxVar a) const { return aux_gradient(aux_index(a)); }
+  MFEM_HOST_DEVICE Vector3 grad_aux(const AuxVar a) const {
+    return this->aux_gradient(this->aux_index(a));
+  }
   /// Number of members of the family of auxiliary variables a (AuxDecl::each)
   MFEM_HOST_DEVICE int aux_size(const AuxVar a) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(a) < d_.nb_aux, "Point: auxiliary variable not given");
-    return d_.aux_offsets[static_cast<int>(a) + 1] - d_.aux_offsets[static_cast<int>(a)];
+    MFEM_ASSERT_KERNEL(static_cast<int>(a) < this->d_.nb_aux,
+                       "Point: auxiliary variable not given");
+    return this->d_.aux_offsets[static_cast<int>(a) + 1] -
+           this->d_.aux_offsets[static_cast<int>(a)];
   }
   /// Member m of the family of auxiliary variables a (current values)
   MFEM_HOST_DEVICE double aux(const AuxVar a, const int m) const {
-    return d_.aux_values[q_ * d_.nb_aux_fields + aux_index(a, m)];
+    return this->d_.aux_values[this->q_ * this->d_.nb_aux_fields + this->aux_index(a, m)];
   }
   /// Member m of the family of auxiliary variables a, at the beginning of the step
   MFEM_HOST_DEVICE double aux_old(const AuxVar a, const int m) const {
-    return d_.aux_old_values[q_ * d_.nb_aux_fields + aux_index(a, m)];
+    return this->d_.aux_old_values[this->q_ * this->d_.nb_aux_fields + this->aux_index(a, m)];
   }
   /// Physical gradient of the member m of the family of auxiliary variables a
   MFEM_HOST_DEVICE Vector3 grad_aux(const AuxVar a, const int m) const {
-    return aux_gradient(aux_index(a, m));
+    return this->aux_gradient(this->aux_index(a, m));
   }
 
   /// Weight of the theta-scheme
-  MFEM_HOST_DEVICE double theta() const { return d_.theta; }
+  MFEM_HOST_DEVICE double theta() const { return this->d_.theta; }
   /// Physical time step
-  MFEM_HOST_DEVICE double dt() const { return d_.dt; }
+  MFEM_HOST_DEVICE double dt() const { return this->d_.dt; }
   /// Time step of the integrators of the time derivative, whose unknown is k = du/dt: the values
   /// at the end of the step are u_old + time_step k (time_step differs from dt for the stages of
   /// SDIRK and BDF2), d/dk = time_step d/du for the coefficients at_end_of_step
-  MFEM_HOST_DEVICE double time_step() const { return d_.time_step; }
+  MFEM_HOST_DEVICE double time_step() const { return this->d_.time_step; }
   /// Replica of the equations (member of the row family)
-  MFEM_HOST_DEVICE int replica() const { return d_.replica; }
+  MFEM_HOST_DEVICE int replica() const { return this->d_.replica; }
   /// Space dimension
-  MFEM_HOST_DEVICE int dim() const { return d_.dim; }
+  MFEM_HOST_DEVICE int dim() const { return this->d_.dim; }
 
  private:
   const PointData& d_;
   int q_;
 
   MFEM_HOST_DEVICE int slot(const Field f) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields,
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < this->d_.nb_fields,
                        "Point: field not given to the integrand");
-    return d_.field_slots[d_.field_offsets[static_cast<int>(f)]];
+    return this->d_.field_slots[this->d_.field_offsets[static_cast<int>(f)]];
   }
   /// Slot of the member m of the field f
   MFEM_HOST_DEVICE int slot(const Field f, const int m) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields,
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < this->d_.nb_fields,
                        "Point: field not given to the integrand");
-    const int first = d_.field_offsets[static_cast<int>(f)];
-    MFEM_ASSERT_KERNEL(m >= 0 && first + m < d_.field_offsets[static_cast<int>(f) + 1],
+    const int first = this->d_.field_offsets[static_cast<int>(f)];
+    MFEM_ASSERT_KERNEL(m >= 0 && first + m < this->d_.field_offsets[static_cast<int>(f) + 1],
                        "Point: member not in the field");
-    return d_.field_slots[first + m];
+    return this->d_.field_slots[first + m];
   }
   MFEM_HOST_DEVICE Vector3 slot_gradient(const int s) const {
     Vector3 g;
-    MFEM_ASSERT_KERNEL(d_.gradients != nullptr, "Point::grad: gradients not computed");
-    for (int k = 0; k < d_.dim; ++k) g[k] = d_.gradients[s * d_.dim + k];
+    MFEM_ASSERT_KERNEL(this->d_.gradients != nullptr, "Point::grad: gradients not computed");
+    for (int k = 0; k < this->d_.dim; ++k) g[k] = this->d_.gradients[s * this->d_.dim + k];
     return g;
   }
   MFEM_HOST_DEVICE const EnergyView& energy() const {
-    MFEM_ASSERT_KERNEL(d_.energy != nullptr, "Point: no variational energy given to the integrand");
-    return *d_.energy;
+    MFEM_ASSERT_KERNEL(this->d_.energy != nullptr,
+                       "Point: no variational energy given to the integrand");
+    return *this->d_.energy;
   }
   /// Variable of the energy of the field f
   MFEM_HOST_DEVICE int variable(const Field f) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(f) < d_.nb_fields,
+    MFEM_ASSERT_KERNEL(static_cast<int>(f) < this->d_.nb_fields,
                        "Point: field not given to the integrand");
-    return d_.field_blocks[d_.field_offsets[static_cast<int>(f)]] - energy().first_block;
+    return this->d_.field_blocks[this->d_.field_offsets[static_cast<int>(f)]] -
+           this->energy().first_block;
   }
   MFEM_HOST_DEVICE int aux_index(const AuxVar a) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(a) < d_.nb_aux, "Point: auxiliary variable not given");
-    return d_.aux_indices[d_.aux_offsets[static_cast<int>(a)]];
+    MFEM_ASSERT_KERNEL(static_cast<int>(a) < this->d_.nb_aux,
+                       "Point: auxiliary variable not given");
+    return this->d_.aux_indices[this->d_.aux_offsets[static_cast<int>(a)]];
   }
   MFEM_HOST_DEVICE int aux_index(const AuxVar a, const int m) const {
-    MFEM_ASSERT_KERNEL(m >= 0 && m < aux_size(a), "Point: member not in the auxiliary family");
-    return d_.aux_indices[d_.aux_offsets[static_cast<int>(a)] + m];
+    MFEM_ASSERT_KERNEL(m >= 0 && m < this->aux_size(a),
+                       "Point: member not in the auxiliary family");
+    return this->d_.aux_indices[this->d_.aux_offsets[static_cast<int>(a)] + m];
   }
   MFEM_HOST_DEVICE Vector3 aux_gradient(const int k) const {
     Vector3 g;
-    MFEM_ASSERT_KERNEL(d_.aux_gradients != nullptr, "Point::grad_aux: gradients not computed");
-    const double* grad = d_.aux_gradients + (q_ * d_.nb_aux_fields + k) * d_.dim;
-    for (int c = 0; c < d_.dim; ++c) g[c] = grad[c];
+    MFEM_ASSERT_KERNEL(this->d_.aux_gradients != nullptr,
+                       "Point::grad_aux: gradients not computed");
+    const double* grad =
+        this->d_.aux_gradients + (this->q_ * this->d_.nb_aux_fields + k) * this->d_.dim;
+    for (int c = 0; c < this->d_.dim; ++c) g[c] = grad[c];
     return g;
   }
+  /// Index of the values of a coefficient at the point: 0 if it is uniform
+  MFEM_HOST_DEVICE int index(const CoefficientView& v) const { return v.uniform ? 0 : this->q_; }
   MFEM_HOST_DEVICE const CoefficientView& view(const Coef c) const {
-    MFEM_ASSERT_KERNEL(static_cast<int>(c) < d_.nb_coefficients,
+    MFEM_ASSERT_KERNEL(static_cast<int>(c) < this->d_.nb_coefficients,
                        "Point: coefficient not given to the integrand");
-    return d_.coefficients[static_cast<int>(c)];
+    return this->d_.coefficients[static_cast<int>(c)];
   }
 };
 

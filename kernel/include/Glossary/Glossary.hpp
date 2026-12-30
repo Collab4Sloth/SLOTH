@@ -160,8 +160,8 @@ struct GlossaryQuantity {
   std::string description;
   std::string name;  ///< Name of a custom quantity (GlossaryType::Custom); empty otherwise
 
-  inline void setUnit(GlossaryUnit newUnit) { unit = newUnit; }
-  inline void setId(unsigned int newId) { id = newId; }
+  inline void setUnit(GlossaryUnit newUnit) { this->unit = newUnit; }
+  inline void setId(unsigned int newId) { this->id = newId; }
 };
 
 /**

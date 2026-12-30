@@ -81,6 +81,6 @@ class TabulatedFunction {
   double interpolate(double t, const mfem::Vector& pos) const;
   double interpolate(double t, std::span<const double> pos) const;
 
-  int input_dim() const { return spatial_dim_; }
-  bool has_data() const { return !data_.empty(); }
+  int input_dim() const { return this->spatial_dim_; }
+  bool has_data() const { return !this->data_.empty(); }
 };

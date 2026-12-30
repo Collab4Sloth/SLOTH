@@ -30,12 +30,15 @@
 #include <list>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Coefficients/Coefficients.hpp"
 #include "Integrators/SlothNLFormIntegrator.hpp"
 #include "Integrators/WeakForm/Composition.hpp"
+#include "Integrators/WeakForm/MeshResidual.hpp"
 #include "Integrators/WeakForm/Point.hpp"
+#include "Integrators/WeakForm/ResidualKernel.hpp"
 #include "Integrators/WeakForm/VelocityField.hpp"
 #include "Integrators/WeakForm/WeakForm.hpp"
 #include "Parameters/Parameters.hpp"
@@ -60,15 +63,29 @@ namespace weak_form {
  */
 template <class VARS>
 class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
+ protected:
+  using Base = SlothNLFormIntegrator<VARS>;
+
  public:
   void prepare_quadrature_points(const mfem::Array<mfem::FiniteElementSpace*>& fes,
                                  const mfem::BlockVector& x,
                                  const typename SlothNLFormIntegrator<VARS>::Assembly assembly,
                                  const mfem::Array<int>* bdr_marker) override;
 
- protected:
-  using Base = SlothNLFormIntegrator<VARS>;
+  /// Also true without coefficient to prepare, if the residual is computed on the mesh
+  bool uses_quadrature_points() const override {
+    return Base::uses_quadrature_points() || this->residual_on_mesh_;
+  }
 
+  void clear_quadrature_points() override;
+
+  bool residual_available_on_mesh() const override { return this->mesh_residual_.available(); }
+
+  void add_residual_on_mesh(const int block, mfem::Vector& y) const override {
+    this->mesh_residual_.add_to(block, y);
+  }
+
+ protected:
   //////////////////////////////////////////////////////////////////////////////
   // Construction
   //////////////////////////////////////////////////////////////////////////////
@@ -103,6 +120,18 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
     int nb = 0;
     std::vector<double> F;   ///< [q]
     std::vector<double> dF;  ///< [q nb + b]
+  };
+
+  /// Data of one Equations<Integrand> read by residual_on_mesh, on the host or on the device
+  struct EquationsOnMesh {
+    mfem::Array<int> rows;               ///< block of the row of the replica r: [r]
+    mfem::Array<int> field_offsets;      ///< same values as in EquationsData
+    mfem::Array<int> field_slots;        ///< same values as in EquationsData
+    mfem::Array<int> field_blocks;       ///< same values as in EquationsData
+    mfem::Array<CoefficientView> views;  ///< values at the points of the mesh: [r nc + c]
+    /// Constant coefficients: value, then derivatives with respect to the nb blocks (zero):
+    /// [(r nc + c) (1 + nb)]
+    mfem::Vector constants;
   };
 
   /// Data of one Equations<Integrand>, set up at init(), for all its replicas
@@ -158,6 +187,8 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
     /// Index of each member of the Aux of the integrand (Equations::aux): [aux_offsets[a] + m]
     std::vector<int> aux_indices;
     std::vector<int> aux_offsets;  ///< first member of the Aux a: [a], nb_aux + 1 values
+
+    EquationsOnMesh eq_on_mesh;  ///< residual on the mesh, set up at init() if it is used
   };
 
   //////////////////////////////////////////////////////////////////////////////
@@ -175,8 +206,20 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
   //////////////////////////////////////////////////////////////////////////////
   std::vector<EquationsData> equations_data_;  ///< one per Equations of the system
 
-  void setup_equations(const Declarations& equations, EquationsData& data);
+  void setup_equations(const EquationsDecl& equations, EquationsData& data);
   void init_coefficients();
+
+  //////////////////////////////////////////////////////////////////////////////
+  // Residual of all the elements, computed before the assembly (see residual_on_mesh)
+  //////////////////////////////////////////////////////////////////////////////
+  /// The equations and their coefficients can be computed on the mesh: chosen at init()
+  bool residual_on_mesh_ = false;
+  MeshResidual mesh_residual_;  ///< arrays of the mesh and residual of each element
+
+  bool prepare_residual_on_mesh(const mfem::Array<mfem::FiniteElementSpace*>& fes,
+                                const mfem::BlockVector& x);
+  ResidualKernelData residual_kernel_data(const ResidualKernelData& mesh,
+                                          const EquationsData& data) const;
 
   //////////////////////////////////////////////////////////////////////////////
   // Assembly of an element, called by PointIntegrator
@@ -210,16 +253,27 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
 
  private:
   //////////////////////////////////////////////////////////////////////////////
+  // Residual of all the elements
+  //////////////////////////////////////////////////////////////////////////////
+  // Rule and mesh for which mesh_residual_ is set up
+  const mfem::IntegrationRule* mesh_residual_ir_ = nullptr;
+  long mesh_residual_sequence_ = -1;  // NOLINT [type of FiniteElementSpace::GetSequence]
+
+  bool supports_residual_on_mesh() const;
+  void setup_residual_on_mesh();
+  bool set_coefficients_on_mesh(EquationsData& data, const mfem::IntegrationRule& ir, const int ne);
+
+  //////////////////////////////////////////////////////////////////////////////
   // Steps of setup_equations() and init_coefficients()
   //////////////////////////////////////////////////////////////////////////////
   /// Types of the coefficients required in the data of each block (not optional)
   std::list<GlossaryType> expected_types_;
 
-  void setup_fields(const Declarations& equations, EquationsData& data);
-  void setup_lumped(const Declarations& equations, EquationsData& data);
-  void setup_coefficients(const Declarations& equations, EquationsData& data);
+  void setup_fields(const EquationsDecl& equations, EquationsData& data);
+  void setup_lumped(const EquationsDecl& equations, EquationsData& data);
+  void setup_coefficients(const EquationsDecl& equations, EquationsData& data);
   void setup_velocity(const VelocityDecl& decl, EquationsData& data);
-  void setup_auxiliaries(const Declarations& equations, EquationsData& data);
+  void setup_auxiliaries(const EquationsDecl& equations, EquationsData& data);
   void setup_energy(const EnergyDecl& decl, EquationsData& data);
 
   void setup_coefficient_use(const Coefficient& decl, const bool has_jacobian, EquationsData& data);
@@ -276,7 +330,8 @@ class PointIntegratorBase : public SlothNLFormIntegrator<VARS> {
                                     const unsigned int outputs);
 
   // Time of the theta-scheme
-  std::vector<double> saved_times_;  ///< times of the coefficients shifted by set_theta_time
+  /// Coefficients shifted by set_theta_time (one for each function) and their time before
+  std::vector<std::pair<::Coefficient*, double>> shifted_times_;
   void set_theta_time();
   void restore_time();
 
@@ -353,4 +408,5 @@ const ::Coefficient* find_coefficient(const std::vector<Coefficients>& coefficie
 }  // namespace weak_form
 
 #include "Integrators/WeakForm/PointIntegratorBaseElement.tpp"
+#include "Integrators/WeakForm/PointIntegratorBaseMesh.tpp"
 #include "Integrators/WeakForm/PointIntegratorBaseSetup.tpp"

@@ -47,15 +47,15 @@ class PreparedFourier : public physics::FourierIntegrator<VARS2D> {
             {Coefficients(Coefficient(Glossary::Conductivity, 2.))}),
         uses_(uses) {}
 
-  bool uses_quadrature_points() const override { return uses_; }
+  bool uses_quadrature_points() const override { return this->uses_; }
   void prepare_quadrature_points(const mfem::Array<mfem::FiniteElementSpace*>& /*fes*/,
                                  const mfem::BlockVector& x, const Assembly assembly,
                                  const mfem::Array<int>* /*bdr_marker*/) override {
-    ++calls;
-    prepared = x.GetBlock(0);  // x is filled block by block, possibly on the device
-    last_assembly = assembly;
+    ++this->calls;
+    this->prepared = x.GetBlock(0);  // x is filled block by block, possibly on the device
+    this->last_assembly = assembly;
   }
-  void clear_quadrature_points() override { ++clears; }
+  void clear_quadrature_points() override { ++this->clears; }
 
   int calls = 0;
   int clears = 0;

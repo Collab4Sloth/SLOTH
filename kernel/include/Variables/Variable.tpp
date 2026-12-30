@@ -84,7 +84,7 @@ Variable<T, DIM>::Variable(SpatialDiscretization<T, DIM>* spatial,
     : bcs_(bcs), variable_name_(variable_name), variable_type_(type) {
   this->fespace_ = spatial->get_finite_element_space();
 
-  this->uh_.SetSpace(fespace_);
+  this->uh_.SetSpace(this->fespace_);
   if (!attribute_names.empty()) {
     this->set_attributes(spatial, attribute_names);
   }
@@ -132,7 +132,7 @@ void Variable<T, DIM>::set_additional_information(Args&&... add_var_info) {
   if constexpr (sizeof...(add_var_info) == 0) {
     this->additional_variable_info_.resize(0);
   } else {
-    (add_variable_info(std::forward<Args>(add_var_info)), ...);
+    (this->add_variable_info(std::forward<Args>(add_var_info)), ...);
   }
 }
 
@@ -912,7 +912,7 @@ void Variable<T, DIM>::setVariableDepth(const int& depth) {
  */
 template <class T, int DIM>
 void Variable<T, DIM>::add_variable_info(const std::string& var) {
-  additional_variable_info_.emplace_back(var);
+  this->additional_variable_info_.emplace_back(var);
 }
 
 /**

@@ -60,9 +60,9 @@ std::vector<Parameter> Parameters::get_vector() const { return this->vect_params
  * @return false
  */
 bool Parameters::has_parameter(const std::string& param_name) const {
-  return std::find_if(vect_params_.begin(), vect_params_.end(), [&](const auto& p) {
+  return std::find_if(this->vect_params_.begin(), this->vect_params_.end(), [&](const auto& p) {
            return p.get_name() == param_name;
-         }) != vect_params_.end();
+         }) != this->vect_params_.end();
 }
 
 /**

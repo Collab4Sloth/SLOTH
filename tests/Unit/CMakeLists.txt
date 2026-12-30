@@ -160,6 +160,8 @@ sloth_add_unit_test(NAME Integrators
                             Integrators/test_ElementGeometry.cpp
                             Integrators/test_PointContributions.cpp
                             Integrators/test_ReferenceShapes.cpp
+                            Integrators/test_ResidualKernel.cpp
+                            Integrators/test_MeshResidual.cpp
                     COEFFICIENTS_JSON Integrators/MobilityCoefficients.json)
 
 # Coefficients evaluated at all the quadrature points of the local mesh: own executable, the

@@ -34,7 +34,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -472,10 +471,7 @@ SlothNLFormIntegrator<VARS>::coefficient_inputs(const Coefficient& coef,
 template <class VARS>
 bool SlothNLFormIntegrator<VARS>::same_finite_element(const mfem::FiniteElement& a,
                                                       const mfem::FiniteElement& b) {
-  if (&a == &b) return true;
-  return typeid(a) == typeid(b) && a.GetGeomType() == b.GetGeomType() &&
-         a.GetOrder() == b.GetOrder() && a.GetDof() == b.GetDof() &&
-         a.GetMapType() == b.GetMapType() && a.GetRangeType() == b.GetRangeType();
+  return ::same_finite_element(a, b);
 }
 
 /**
@@ -1112,6 +1108,31 @@ const mfem::IntegrationRule& SlothNLFormIntegrator<VARS>::integration_rule(
 }
 
 /**
+ * @brief True if a declared coefficient has the same values and derivatives at the points as coef:
+ * same function and same scheme, evaluated with the same values.
+ *
+ * The derivatives are stored with respect to all the blocks. The block var_blk only matters for a
+ * coefficient of one variable, evaluated with this block.
+ *
+ * @tparam VARS Variables of the problem
+ * @param m Declared coefficient
+ * @param coef Coefficient
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @param aux_gf Auxiliary variables
+ * @param values_at Values of the variables given to the coefficient
+ */
+template <class VARS>
+bool SlothNLFormIntegrator<VARS>::same_evaluation(const MeshCoefficient& m, const Coefficient& coef,
+                                                  const int var_blk,
+                                                  const std::vector<mfem::ParGridFunction>& aux_gf,
+                                                  const ValuesAt values_at) {
+  if (m.aux_gf != &aux_gf || m.values_at != values_at) return false;
+  if (m.var_blk != var_blk && coef.is_single_variable()) return false;
+  return m.coef->same_function(coef) && m.coef->is_explicit() == coef.is_explicit() &&
+         m.coef->is_semi_implicit() == coef.is_semi_implicit();
+}
+
+/**
  * @brief Declares a coefficient to evaluate at all the integration points of the local mesh before
  * each assembly (see prepare_quadrature_points). Called once, in init().
  *
@@ -1119,6 +1140,9 @@ const mfem::IntegrationRule& SlothNLFormIntegrator<VARS>::integration_rule(
  * the same arguments (coef, var_blk, aux_gf, values_at) and outputs included in those prepared.
  * Only the coefficients with an evaluation structure (generated from a JSON file) are prepared;
  * the others are evaluated element by element during the assembly, as without declaration.
+ *
+ * The copies of a coefficient, e.g. the energy of all the phases given to each block, are evaluated
+ * once (see same_evaluation).
  *
  * An integrator declaring all the coefficients it evaluates can skip the values at the points of
  * the element during the assembly when they are not needed (see values_prepared_on_mesh).
@@ -1145,6 +1169,13 @@ void SlothNLFormIntegrator<VARS>::prepare_on_mesh(Coefficient& coef, const int v
   // No evaluation structure: evaluated with the values at the points of the element
   if (!coef.has_batch()) {
     this->mesh_needs_element_values_ = true;
+    return;
+  }
+  // Copy of a coefficient already declared, e.g. for another block: same values, evaluated once
+  for (MeshCoefficient& m : this->mesh_coefficients_) {
+    if (!same_evaluation(m, coef, var_blk, aux_gf, values_at)) continue;
+    m.residual_outputs |= residual_outputs;
+    m.jacobian_outputs |= jacobian_outputs;
     return;
   }
   MeshCoefficient mesh_coefficient;
@@ -1569,6 +1600,48 @@ bool SlothNLFormIntegrator<VARS>::values_prepared_on_mesh(const int elem,
 }
 
 /**
+ * @brief Values of a coefficient prepared at all the points of the local mesh (see
+ * prepare_quadrature_points).
+ *
+ * @tparam VARS Variables of the problem
+ * @param coef Coefficient
+ * @param var_blk Block of the variable of a coefficient of one variable
+ * @param outputs Requested outputs: CoefValue, CoefFirstDerivative, CoefSecondDerivative (with |)
+ * @param aux_gf Auxiliary variables
+ * @param values_at Values of the variables given to the coefficient
+ * @return nullptr if the coefficient is not prepared for these arguments and these outputs
+ */
+template <class VARS>
+const typename SlothNLFormIntegrator<VARS>::MeshCoefficient*
+SlothNLFormIntegrator<VARS>::prepared_coefficient(const Coefficient& coef, const int var_blk,
+                                                  const unsigned int outputs,
+                                                  const std::vector<mfem::ParGridFunction>& aux_gf,
+                                                  const ValuesAt values_at) const {
+  if (!this->mesh_prepared_) return nullptr;
+  const auto it = std::ranges::find_if(this->mesh_coefficients_, [&](const MeshCoefficient& m) {
+    return same_evaluation(m, coef, var_blk, aux_gf, values_at) &&
+           (m.prepared_outputs & outputs) == outputs && m.prepared_outputs != 0u;
+  });
+  return it == this->mesh_coefficients_.end() ? nullptr : &*it;
+}
+
+/**
+ * @brief True if the coefficients are prepared with the rule ir on all the elements: the point q of
+ * the element e has the number e nq + q.
+ *
+ * @tparam VARS Variables of the problem
+ * @param ir Integration rule
+ * @param ne Number of elements of the local mesh
+ */
+template <class VARS>
+bool SlothNLFormIntegrator<VARS>::prepared_with_rule(const mfem::IntegrationRule& ir,
+                                                     const int ne) const {
+  return this->mesh_prepared_ && this->mesh_rules_.size() == static_cast<std::size_t>(ne) &&
+         std::ranges::all_of(this->mesh_rules_,
+                             [&ir](const mfem::IntegrationRule* rule) { return rule == &ir; });
+}
+
+/**
  * @brief Values of a coefficient at the integration points of an element, read in the values
  * prepared at all the points of the local mesh (see prepare_quadrature_points).
  *
@@ -1594,18 +1667,13 @@ bool SlothNLFormIntegrator<VARS>::read_prepared_coefficient(
       this->mesh_rules_[ue] != &ir) {
     return false;
   }
-  const auto it = std::ranges::find_if(this->mesh_coefficients_, [&](const MeshCoefficient& m) {
-    return m.coef == &coef && m.var_blk == var_blk && m.aux_gf == &aux_gf &&
-           m.values_at == values_at && (m.prepared_outputs & outputs) == outputs &&
-           m.prepared_outputs != 0u;
-  });
-  if (it == this->mesh_coefficients_.end()) {
-    return false;
-  }
+  const MeshCoefficient* found =
+      this->prepared_coefficient(coef, var_blk, outputs, aux_gf, values_at);
+  if (found == nullptr) return false;
 
   // Points of the element: [first, first + np) in the tables of the local mesh, read on the host
   // (copied from the device once per preparation, if needed)
-  const MeshCoefficient& prepared = *it;
+  const MeshCoefficient& prepared = *found;
   const std::size_t first = this->mesh_offsets_[ue];
   const auto np = static_cast<std::size_t>(ir.GetNPoints());
   const auto nb = static_cast<std::size_t>(prepared.nb);

@@ -36,14 +36,14 @@
 struct Vector3 {
   double c[3] = {0., 0., 0.};
 
-  MFEM_HOST_DEVICE double& operator[](const int i) { return c[i]; }
-  MFEM_HOST_DEVICE double operator[](const int i) const { return c[i]; }
+  MFEM_HOST_DEVICE double& operator[](const int i) { return this->c[i]; }
+  MFEM_HOST_DEVICE double operator[](const int i) const { return this->c[i]; }
   MFEM_HOST_DEVICE Vector3& operator+=(const Vector3& b) {
-    for (int i = 0; i < 3; ++i) c[i] += b.c[i];
+    for (int i = 0; i < 3; ++i) this->c[i] += b.c[i];
     return *this;
   }
   MFEM_HOST_DEVICE Vector3& operator-=(const Vector3& b) {
-    for (int i = 0; i < 3; ++i) c[i] -= b.c[i];
+    for (int i = 0; i < 3; ++i) this->c[i] -= b.c[i];
     return *this;
   }
 };
@@ -69,11 +69,11 @@ MFEM_HOST_DEVICE inline double dot(const Vector3& a, const Vector3& b) {
 struct Matrix3 {
   double c[3][3] = {};
 
-  MFEM_HOST_DEVICE double& operator()(const int i, const int j) { return c[i][j]; }
-  MFEM_HOST_DEVICE double operator()(const int i, const int j) const { return c[i][j]; }
+  MFEM_HOST_DEVICE double& operator()(const int i, const int j) { return this->c[i][j]; }
+  MFEM_HOST_DEVICE double operator()(const int i, const int j) const { return this->c[i][j]; }
   MFEM_HOST_DEVICE Matrix3& operator+=(const Matrix3& b) {
     for (int i = 0; i < 3; ++i) {
-      for (int j = 0; j < 3; ++j) c[i][j] += b.c[i][j];
+      for (int j = 0; j < 3; ++j) this->c[i][j] += b.c[i][j];
     }
     return *this;
   }

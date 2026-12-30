@@ -35,7 +35,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -109,6 +108,14 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
                                          const mfem::Array<int>* bdr_marker);
 
   virtual void clear_quadrature_points();
+
+  /// True between the preparation of a residual and clear_quadrature_points if the residual of all
+  /// the elements is already computed: added by add_residual_on_mesh instead of being assembled
+  /// element by element
+  virtual bool residual_available_on_mesh() const { return false; }
+
+  /// Adds the residual of all the elements to the local dofs y of a block
+  virtual void add_residual_on_mesh(const int /*block*/, mfem::Vector& /*y*/) const {}
 
   //////////////////////////////////////////////////////////////////////////////
   // Coefficient evaluated for given element dofs
@@ -212,11 +219,11 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
 
     /// [u_0..u_{nb-1}, u_old_0..u_old_{nb-1}] at point q
     std::span<const double> u_uold_at(const std::size_t q) const {
-      return u_uold.subspan(q * 2 * nb, 2 * nb);
+      return this->u_uold.subspan(q * 2 * nb, 2 * nb);
     }
     /// Auxiliary variables at point q
     std::span<const double> aux_at(const std::size_t q) const {
-      return aux.subspan(q * naux, naux);
+      return this->aux.subspan(q * naux, naux);
     }
   };
 
@@ -309,6 +316,25 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   //////////////////////////////////////////////////////////////////////////////
   // Preparation of the coefficients on the local mesh
   //////////////////////////////////////////////////////////////////////////////
+  /// Coefficient declared with prepare_on_mesh and its values at the points of the local mesh.
+  /// Vectors on the host or on the device (mfem::Vector), point by point: value F[q], derivatives
+  /// with respect to the blocks dF[q nb + b], d2F[(q nb + i) nb + j] (see CoefficientAtPoints).
+  struct MeshCoefficient {
+    const Coefficient* coef = nullptr;
+    int var_blk = 0;
+    unsigned int residual_outputs = 0;
+    unsigned int jacobian_outputs = 0;
+    const std::vector<mfem::ParGridFunction>* aux_gf = nullptr;
+    ValuesAt values_at = ValuesAt::Unknowns;
+    unsigned int prepared_outputs = 0;     ///< outputs available (0: not prepared)
+    int nb = 0;                            ///< number of blocks
+    bool is_explicit = false;              ///< explicit coefficient
+    mfem::Vector values, explicit_values;  ///< variables given to the coefficient at the points
+    mfem::Vector F;                        ///< value at the points
+    mfem::Vector gradient, hessian;        ///< derivatives with respect to its variables
+    mfem::Vector dF, d2F;                  ///< derivatives with respect to the blocks
+  };
+
   virtual const mfem::IntegrationRule& integration_rule(const mfem::FiniteElement& fe,
                                                         mfem::ElementTransformation& Tr) const;
 
@@ -318,6 +344,16 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
                        const ValuesAt values_at = ValuesAt::Unknowns);
 
   bool values_prepared_on_mesh(const int elem, const mfem::IntegrationRule& ir) const;
+
+  const MeshCoefficient* prepared_coefficient(const Coefficient& coef, const int var_blk,
+                                              const unsigned int outputs,
+                                              const std::vector<mfem::ParGridFunction>& aux_gf,
+                                              const ValuesAt values_at) const;
+
+  bool prepared_with_rule(const mfem::IntegrationRule& ir, const int ne) const;
+
+  /// Number of coefficients evaluated on the local mesh (copies of the same one counted once)
+  std::size_t nb_mesh_coefficients() const { return this->mesh_coefficients_.size(); }
 
   bool read_prepared_coefficient(const Coefficient& coef, const int var_blk,
                                  const unsigned int outputs,
@@ -437,25 +473,6 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
   //////////////////////////////////////////////////////////////////////////////
   // Coefficients on the local mesh: prepare_quadrature_points()
   //////////////////////////////////////////////////////////////////////////////
-  /// Coefficient declared with prepare_on_mesh and its values at the points of the local mesh.
-  /// Vectors on the host or on the device (mfem::Vector), point by point: value F[q], derivatives
-  /// with respect to the blocks dF[q nb + b], d2F[(q nb + i) nb + j] (see CoefficientAtPoints).
-  struct MeshCoefficient {
-    const Coefficient* coef = nullptr;
-    int var_blk = 0;
-    unsigned int residual_outputs = 0;
-    unsigned int jacobian_outputs = 0;
-    const std::vector<mfem::ParGridFunction>* aux_gf = nullptr;
-    ValuesAt values_at = ValuesAt::Unknowns;
-    unsigned int prepared_outputs = 0;     ///< outputs available (0: not prepared)
-    int nb = 0;                            ///< number of blocks
-    bool is_explicit = false;              ///< explicit coefficient
-    mfem::Vector values, explicit_values;  ///< variables given to the coefficient at the points
-    mfem::Vector F;                        ///< value at the points
-    mfem::Vector gradient, hessian;        ///< derivatives with respect to its variables
-    mfem::Vector dF, d2F;                  ///< derivatives with respect to the blocks
-  };
-
   /// {u, u_old} and auxiliary variables at all the points of the local mesh (layout of
   /// ElementValues), on the host or on the device (mfem::Vector)
   struct MeshValues {
@@ -469,6 +486,9 @@ class SlothNLFormIntegrator : public mfem::BlockNonlinearFormIntegrator {
 
   // Declared coefficients
   std::vector<MeshCoefficient> mesh_coefficients_;
+  static bool same_evaluation(const MeshCoefficient& m, const Coefficient& coef, const int var_blk,
+                              const std::vector<mfem::ParGridFunction>& aux_gf,
+                              const ValuesAt values_at);
   bool mesh_prepared_ = false;  ///< values prepared for the current assembly
   /// A declared coefficient is evaluated during the assembly with the values at the points of
   /// the element (no evaluation structure): see values_prepared_on_mesh

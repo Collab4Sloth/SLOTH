@@ -26,6 +26,7 @@
  */
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -107,11 +108,16 @@ class MeshProbe : public physics::FourierIntegrator<VARS2D> {
             Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {},
             std::vector<Coefficients>(u_old.size(),
                                       Coefficients(Coefficient(Glossary::Conductivity, 1.)))) {}
+  /// Coefficients declared by the test only (not the residual on the mesh)
+  bool uses_quadrature_points() const override { return Base::uses_quadrature_points(); }
+
   using Base::CoefficientAtPoints;
   using Base::ValuesAt;
   static constexpr unsigned int kValue = Base::CoefValue;
   static constexpr unsigned int kFirst = Base::CoefFirstDerivative;
   static constexpr unsigned int kSecond = Base::CoefSecondDerivative;
+
+  using Base::nb_mesh_coefficients;
 
   void declare(Coefficient& coef, const int var_blk, const unsigned int outputs,
                const std::vector<mfem::ParGridFunction>& aux, const ValuesAt values_at) {
@@ -232,9 +238,11 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
         auto& out = on_mesh[static_cast<std::size_t>(e)];
         REQUIRE(probe.at_element(coef, c.var_blk, all, a, values_at, *fes, u, e, true, out) ==
                 c.prepared);
-        // Other block: not read
-        MeshProbe::CoefficientAtPoints unused;
-        CHECK(!probe.at_element(coef, 1 - c.var_blk, all, a, values_at, *fes, u, e, true, unused));
+        // Other block: not read, except if the coefficient does not depend on var_blk
+        MeshProbe::CoefficientAtPoints other;
+        const bool any_block = c.prepared && !coef.is_single_variable();
+        CHECK(probe.at_element(coef, 1 - c.var_blk, all, a, values_at, *fes, u, e, true, other) ==
+              any_block);
       }
 
       // After the assembly: nothing is read, the coefficient is evaluated element by element
@@ -784,6 +792,195 @@ SlothNLFormIntegrator<VARS2D>* with_theta(INTEGRATOR* integrator, const double t
 }
 }  // namespace
 
+// Residual of all the elements computed by prepare_quadrature_points: integrators concerned. Its
+// values are checked by all the comparisons of the assemblies of this file.
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Residual on the mesh: integrators concerned",
+                 "[Integrators]") {
+  if (!weak_form::residual_on_mesh_enabled()) {
+    SUCCEED("not used: SLOTH_RESIDUAL_ON_MESH = 0");
+    return;
+  }
+  using Fick = physics::FickIntegrator<VARS2D>;
+  using AllenCahn = physics::AllenCahnIntegrator<VARS2D>;
+  using Assembly = Base::Assembly;
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old)};
+  mfem::Array<int> offsets(2);
+  offsets[0] = 0;
+  offsets[1] = fes->GetVSize();
+  mfem::BlockVector x(offsets);
+  x.GetBlock(0) = project(phi0_now);
+  mfem::Array<mfem::FiniteElementSpace*> spaces(1);
+  spaces[0] = fes.get();
+
+  const auto check = [&](auto& integrator, const bool on_mesh) {
+    integrator.init();
+    integrator.prepare_quadrature_points(spaces, x, Assembly::Residual, nullptr);
+    CHECK(integrator.residual_available_on_mesh() == on_mesh);
+    integrator.clear_quadrature_points();
+    CHECK_FALSE(integrator.residual_available_on_mesh());
+    integrator.prepare_quadrature_points(spaces, x, Assembly::Jacobian, nullptr);
+    CHECK_FALSE(integrator.residual_available_on_mesh());
+    integrator.clear_quadrature_points();
+  };
+  const Coefficients constant(Coefficient(Glossary::Diffusivity, 2.));
+  const Coefficients variable(Coefficient(Glossary::Diffusivity, Scheme::Implicit, MobilityPhi()));
+  {
+    INFO("Fick, constant diffusivity");
+    Fick fick(Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {}, {constant});
+    check(fick, true);
+    CHECK(fick.uses_quadrature_points());
+  }
+  {
+    INFO("Fick, D(u)");
+    Fick fick(Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {}, {variable});
+    check(fick, true);
+  }
+  {
+    INFO("Allen-Cahn");
+    AllenCahn allen_cahn(Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {},
+                         {phase_field_coefficients(Coefficient(Glossary::Mobility, 1.))});
+    check(allen_cahn, true);
+  }
+  {
+    INFO("Fick, axisymmetric: element by element");
+    Fick fick(Geometry::Axisymmetric, 0.1, u_old, {}, kNoParameters, {}, {constant});
+    check(fick, false);
+    CHECK_FALSE(fick.uses_quadrature_points());
+  }
+}
+
+namespace {
+/// @brief Fick integrator counting the residuals assembled element by element
+class CountedFick : public physics::FickIntegrator<VARS2D> {
+ public:
+  CountedFick(const std::vector<mfem::ParGridFunction>& u_old, const Coefficient& diffusivity,
+              const bool on_mesh)
+      : physics::FickIntegrator<VARS2D>(Geometry::Cartesian, 0.1, u_old, {}, kNoParameters, {},
+                                        {Coefficients(diffusivity)}),
+        on_mesh_(on_mesh) {
+    this->init();
+  }
+
+  bool uses_quadrature_points() const override {
+    return this->on_mesh_ && physics::FickIntegrator<VARS2D>::uses_quadrature_points();
+  }
+
+  void AssembleElementVector(const mfem::Array<const mfem::FiniteElement*>& el,
+                             mfem::ElementTransformation& Tr,
+                             const mfem::Array<const mfem::Vector*>& elfun,
+                             const mfem::Array<mfem::Vector*>& elvect) override {
+    ++this->calls;
+    physics::FickIntegrator<VARS2D>::AssembleElementVector(el, Tr, elfun, elvect);
+  }
+
+  int calls = 0;
+
+ private:
+  bool on_mesh_;
+};
+}  // namespace
+
+// Integrators computed on the mesh, element by element and on a boundary in the same form, with
+// Dirichlet dofs given to the form: same residual as mfem::ParBlockNonlinearForm, before and after
+// a Jacobian. The integrator computed on the mesh is not assembled element by element.
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Residual on the mesh: with other integrators",
+                 "[Integrators]") {
+  const bool by_element = GENERATE(false, true);
+  const bool boundary = GENERATE(false, true);
+  CAPTURE(by_element, boundary);
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old)};
+  const std::vector<mfem::ParGridFunction> no_aux;
+  const Coefficient variable(Glossary::Diffusivity, Scheme::Implicit, MobilityPhi());
+  const Coefficient constant(Glossary::Diffusivity, 2.);
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(1);
+  spaces[0] = fes.get();
+
+  // Must outlive the forms
+  mfem::Array<int> right(fes->GetMesh()->bdr_attributes.Max());
+  mfem::Array<int> left(right.Size());
+  right = 0;
+  right[kRight] = 1;
+  left = 0;
+  left[kLeft] = 1;
+
+  const auto add_integrators = [&](auto& form) {
+    auto* on_mesh = new CountedFick(u_old, variable, true);
+    form.AddDomainIntegrator(on_mesh);
+    CountedFick* other = nullptr;
+    if (by_element) {
+      other = new CountedFick(u_old, constant, false);
+      form.AddDomainIntegrator(other);
+    }
+    if (boundary) {
+      form.AddBoundaryIntegrator(
+          boundary_maker<physics::RobinIntegrator>(
+              u_old, no_aux, {},
+              {Coefficients(on_boundary(Coefficient(Glossary::Robin_a, 2.), kRight),
+                            on_boundary(Coefficient(Glossary::Robin_b, 3.), kRight))},
+              kRight)(),
+          right);
+    }
+    mfem::Array<mfem::Array<int>*> dirichlet(1);
+    mfem::Array<mfem::Vector*> rhs(1);
+    dirichlet[0] = &left;
+    rhs[0] = nullptr;
+    form.SetEssentialBC(dirichlet, rhs);
+    return std::make_pair(on_mesh, other);
+  };
+  mfem::ParBlockNonlinearForm reference(spaces);
+  SlothParBlockNonlinearForm<VARS2D> form(spaces);
+  add_integrators(reference);
+  const auto [on_mesh, other] = add_integrators(form);
+
+  const int size = fes->GetTrueVSize();
+  mfem::Vector x(size), v(size), y_reference(size), y(size), jv_reference(size), jv(size);
+  x.Randomize(5);
+  x *= 0.6;
+  x += 0.2;
+  v.Randomize(7);
+
+  reference.Mult(x, y_reference);
+  form.Mult(x, y);
+  CHECK(same_up_to_rounding(y, y_reference));
+  if (weak_form::residual_on_mesh_enabled()) CHECK(on_mesh->calls == 0);
+  if (by_element) CHECK(other->calls == fes->GetNE());
+
+  reference.GetGradient(x).Mult(v, jv_reference);
+  form.GetGradient(x).Mult(v, jv);
+  CHECK(same_up_to_rounding(jv, jv_reference));
+
+  form.Mult(x, y);
+  CHECK(same_up_to_rounding(y, y_reference));
+}
+
+// With 2 ranks: one type of element on rank 1 only, the residual is computed on the mesh by this
+// rank only
+TEST_CASE("Residual on the mesh: mixed mesh, not the same calculation on all the ranks",
+          "[Integrators]") {
+  mfem::Mesh mesh(2, 6, 3);
+  const double vertices[6][2] = {{0., 0.}, {1., 0.}, {2., 0.}, {0., 1.}, {1., 1.}, {2., 1.}};
+  for (const auto& x : vertices) mesh.AddVertex(x);
+  mesh.AddQuad(0, 1, 4, 3);
+  mesh.AddTriangle(1, 2, 5);
+  mesh.AddTriangle(1, 5, 4);
+  mesh.FinalizeMesh();
+  const int last_rank = mfem::Mpi::WorldSize() - 1;
+  const int partitioning[3] = {0, 0, last_rank};
+  mfem::ParMesh pmesh(MPI_COMM_WORLD, mesh, partitioning);
+  const mfem::H1_FECollection fec(1, 2);
+  mfem::ParFiniteElementSpace fes(&pmesh, &fec);
+
+  mfem::FunctionCoefficient phi(phi0_old);
+  mfem::ParGridFunction u(&fes);
+  u.ProjectCoefficient(phi);
+  const std::vector<mfem::ParGridFunction> u_old{u};
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(1);
+  spaces[0] = &fes;
+  check_same_assembly(spaces, [&u_old]() {
+    return new CountedFick(u_old, Coefficient(Glossary::Diffusivity, 2.), true);
+  });
+}
+
 TEST_CASE_METHOD(sloth_unit::UnitSquare,
                  "Theta-scheme: same residual and Jacobian with the source term prepared on the "
                  "mesh",
@@ -803,6 +1000,86 @@ TEST_CASE_METHOD(sloth_unit::UnitSquare,
     });
     // Time of the source term restored after the assemblies
     CHECK(source.get_time() == kTime);
+  }
+}
+
+// The copies of a coefficient given to several blocks are evaluated once on the mesh. The values
+// are checked by the comparisons of the assemblies (Allen-Cahn, 2 phases, coupled energy).
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Coefficients on the mesh: copies evaluated once",
+                 "[Integrators][coefficients]") {
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old), project(phi1_old)};
+  const std::vector<mfem::ParGridFunction> aux, other_aux;
+  const auto unknowns = MeshProbe::ValuesAt::Unknowns;
+  const Coefficient energy(Glossary::FreeEnergy, Scheme::Implicit, CoupledEnergy());
+  const Coefficient well(Glossary::FreeEnergy, Scheme::Implicit, W(3.));
+
+  /// Number of evaluations of a (block 0) and b (block 1)
+  const auto evaluations = [&](Coefficient a, Coefficient b, const int block_b,
+                               const std::vector<mfem::ParGridFunction>& aux_b,
+                               const MeshProbe::ValuesAt values_b) {
+    MeshProbe probe(u_old);
+    probe.init();
+    probe.declare(a, 0, MeshProbe::kValue, aux, unknowns);
+    probe.declare(b, block_b, MeshProbe::kValue | MeshProbe::kFirst, aux_b, values_b);
+    return probe.nb_mesh_coefficients();
+  };
+  CHECK(evaluations(energy, energy, 1, aux, unknowns) == 1);
+  // Function of one variable: the same block only
+  CHECK(evaluations(well, well, 0, aux, unknowns) == 1);
+  CHECK(evaluations(well, well, 1, aux, unknowns) == 2);
+  // Other function, scheme, auxiliary variables or values of the unknowns
+  const Coefficient other(Glossary::FreeEnergy, Scheme::Implicit, CoupledEnergy());
+  Coefficient at_u_old = energy;
+  at_u_old.set_scheme(Scheme::Explicit);
+  CHECK(evaluations(energy, other, 1, aux, unknowns) == 2);
+  CHECK(evaluations(energy, at_u_old, 1, aux, unknowns) == 2);
+  CHECK(evaluations(energy, energy, 1, other_aux, unknowns) == 2);
+  CHECK(evaluations(energy, energy, 1, aux, MeshProbe::ValuesAt::EndOfStep) == 2);
+}
+
+// The two blocks have copies of the same source term, which share its function and its time: same
+// residual as with one function for each block (the time is shifted once)
+TEST_CASE_METHOD(sloth_unit::UnitSquare, "Theta-scheme: source term shared by two blocks",
+                 "[Integrators][coefficients][theta]") {
+  const std::vector<mfem::ParGridFunction> u_old{project(phi0_old), project(phi1_old)};
+  mfem::Array<mfem::ParFiniteElementSpace*> spaces(2);
+  spaces[0] = spaces[1] = fes.get();
+  const Coefficient shared = time_dependent(Glossary::SourceTerm);
+  const Coefficient first = time_dependent(Glossary::SourceTerm);
+  const Coefficient second = time_dependent(Glossary::SourceTerm);
+  REQUIRE(shared.same_function(Coefficient(shared)));
+  REQUIRE_FALSE(first.same_function(second));
+
+  const auto make = [&](const Coefficient& source_0, const Coefficient& source_1) {
+    return with_theta(new physics::SourceTermIntegrator<VARS2D>(
+                          Geometry::Cartesian, kTimeStep, u_old, {}, kNoParameters, {},
+                          {Coefficients(source_0), Coefficients(source_1)}),
+                      0.5);
+  };
+  mfem::Vector x(2 * fes->GetTrueVSize());
+  x.Randomize(5);
+
+  // Coefficients prepared on the mesh (SLOTH form), then evaluated element by element (MFEM form)
+  SlothParBlockNonlinearForm<VARS2D> form_shared(spaces), form_separate(spaces);
+  form_shared.AddDomainIntegrator(make(shared, shared));
+  form_separate.AddDomainIntegrator(make(first, second));
+  mfem::ParBlockNonlinearForm mfem_shared(spaces), mfem_separate(spaces);
+  mfem_shared.AddDomainIntegrator(make(shared, shared));
+  mfem_separate.AddDomainIntegrator(make(first, second));
+  mfem::Vector y_shared(x.Size()), y_separate(x.Size());
+  {
+    INFO("SLOTH form");
+    form_shared.Mult(x, y_shared);
+    form_separate.Mult(x, y_separate);
+    CHECK(same_up_to_rounding(y_shared, y_separate));
+    CHECK(shared.get_time() == kTime);
+  }
+  {
+    INFO("MFEM form");
+    mfem_shared.Mult(x, y_shared);
+    mfem_separate.Mult(x, y_separate);
+    CHECK(same_up_to_rounding(y_shared, y_separate));
+    CHECK(shared.get_time() == kTime);
   }
 }
 

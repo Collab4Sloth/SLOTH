@@ -143,11 +143,11 @@ void InterDiffusionCoefficient::get_property(
     std::vector<std::tuple<std::vector<std::string>, std::reference_wrapper<mfem::Vector>>>&
         output_system,
     std::vector<std::tuple<std::vector<std::string>, mfem::Vector>> input_system) {
-  primary_mob_gf_.clear();
-  secondary_mob_gf_.clear();
+  this->primary_mob_gf_.clear();
+  this->secondary_mob_gf_.clear();
 
-  x_gf_.clear();
-  phi_gf_.clear();
+  this->x_gf_.clear();
+  this->phi_gf_.clear();
   for (const auto& [aux_infos, aux_gf] : input_system) {
     if (!aux_infos.empty()) {
       const int size = aux_infos.size();

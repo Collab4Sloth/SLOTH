@@ -718,7 +718,7 @@ void Calphad_Problem<CALPHAD, VAR, PST>::do_time_step(
       output_system = this->get_output_system(unks_info, vect_unk);
 
   std::vector<std::tuple<std::vector<std::string>, mfem::Vector>> previous_output =
-      get_previous_output_system();
+      this->get_previous_output_system();
 
   const size_t unk_size = vect_unk.size();
 

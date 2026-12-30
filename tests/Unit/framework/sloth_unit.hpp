@@ -97,11 +97,11 @@ inline mfem::Vector point(std::initializer_list<double> values) {
 class CoutCapture {
  public:
   CoutCapture() : old_(std::cout.rdbuf(buffer_.rdbuf())) {}
-  ~CoutCapture() { std::cout.rdbuf(old_); }
+  ~CoutCapture() { std::cout.rdbuf(this->old_); }
   CoutCapture(const CoutCapture&) = delete;
   CoutCapture& operator=(const CoutCapture&) = delete;
 
-  std::string str() const { return buffer_.str(); }
+  std::string str() const { return this->buffer_.str(); }
 
  private:
   std::ostringstream buffer_;
@@ -115,11 +115,11 @@ class CoutCapture {
 class CerrCapture {
  public:
   CerrCapture() : old_(std::cerr.rdbuf(buffer_.rdbuf())) {}
-  ~CerrCapture() { std::cerr.rdbuf(old_); }
+  ~CerrCapture() { std::cerr.rdbuf(this->old_); }
   CerrCapture(const CerrCapture&) = delete;
   CerrCapture& operator=(const CerrCapture&) = delete;
 
-  std::string str() const { return buffer_.str(); }
+  std::string str() const { return this->buffer_.str(); }
 
  private:
   std::ostringstream buffer_;
@@ -142,17 +142,17 @@ class TemporaryFile {
       : path_(std::filesystem::temp_directory_path() /
               ("sloth_unit_" + std::to_string(::getpid()) + "_" +
                std::to_string(mfem::Mpi::WorldRank()) + "_" + name)) {
-    std::ofstream out(path_);
+    std::ofstream out(this->path_);
     out << content;
   }
   ~TemporaryFile() {
     std::error_code ec;
-    std::filesystem::remove(path_, ec);  // never throws in a destructor
+    std::filesystem::remove(this->path_, ec);  // never throws in a destructor
   }
   TemporaryFile(const TemporaryFile&) = delete;
   TemporaryFile& operator=(const TemporaryFile&) = delete;
 
-  std::string path() const { return path_.string(); }
+  std::string path() const { return this->path_.string(); }
 
  private:
   std::filesystem::path path_;
@@ -173,12 +173,12 @@ class TemporaryDirectory {
     // Unique name chosen by rank 0, sent to the other ranks
     int pid = static_cast<int>(::getpid());
     MPI_Bcast(&pid, 1, MPI_INT, 0, MPI_COMM_WORLD);
-    path_ =
+    this->path_ =
         std::filesystem::temp_directory_path() / ("sloth_unit_" + std::to_string(pid) + "_" + name);
     if (mfem::Mpi::Root()) {
       std::error_code ec;
-      std::filesystem::remove_all(path_, ec);
-      std::filesystem::create_directories(path_);
+      std::filesystem::remove_all(this->path_, ec);
+      std::filesystem::create_directories(this->path_);
     }
     MPI_Barrier(MPI_COMM_WORLD);
   }
@@ -186,13 +186,13 @@ class TemporaryDirectory {
     MPI_Barrier(MPI_COMM_WORLD);
     if (mfem::Mpi::Root()) {
       std::error_code ec;
-      std::filesystem::remove_all(path_, ec);  // never throws in a destructor
+      std::filesystem::remove_all(this->path_, ec);  // never throws in a destructor
     }
   }
   TemporaryDirectory(const TemporaryDirectory&) = delete;
   TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
 
-  std::string path() const { return path_.string(); }
+  std::string path() const { return this->path_.string(); }
 
  private:
   std::filesystem::path path_;

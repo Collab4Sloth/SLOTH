@@ -59,13 +59,13 @@ struct WEval {
                                    double* hessian) const {
     [[maybe_unused]] const double x = values[0];
     if (F != nullptr) {
-      *F = prefactor_ * (pow(x, 2) * pow(1 - x, 2));
+      *F = this->prefactor_ * (pow(x, 2) * pow(1 - x, 2));
     }
     if (gradient != nullptr) {
-      gradient[0] = prefactor_ * (pow(x, 2) * (2 * x - 2) + 2 * x * pow(1 - x, 2));
+      gradient[0] = this->prefactor_ * (pow(x, 2) * (2 * x - 2) + 2 * x * pow(1 - x, 2));
     }
     if (hessian != nullptr) {
-      hessian[0] = prefactor_ * (2 * pow(x, 2) + 4 * x * (2 * x - 2) + 2 * pow(1 - x, 2));
+      hessian[0] = this->prefactor_ * (2 * pow(x, 2) + 4 * x * (2 * x - 2) + 2 * pow(1 - x, 2));
     }
   }
 };
@@ -94,16 +94,16 @@ class W : public FunctionCoefficient {
  public:
   bool is_single_variable() const override { return true; }
   W() = default;
-  explicit W(const double prefactor) { eval_.prefactor_ = prefactor; }
+  explicit W(const double prefactor) { this->eval_.prefactor_ = prefactor; }
   virtual ~W() = default;
   /// Evaluation structure (constants, prefactor), e.g. for eval_at_points
-  const WEval& get_eval() const { return eval_; }
+  const WEval& get_eval() const { return this->eval_; }
   /// Evaluation at a set of points with the evaluation structure (see eval_at_points)
   bool eval_batch(const int npts, const mfem::Vector& values, const mfem::Vector& explicit_values,
                   const mfem::Vector& auxiliary_values, const mfem::Vector& coordinates,
                   mfem::Vector* F, mfem::Vector* gradient, mfem::Vector* hessian) const final {
-    eval_at_points(eval_, npts, this->time_, values, explicit_values, auxiliary_values, coordinates,
-                   F, gradient, hessian);
+    eval_at_points(this->eval_, npts, this->time_, values, explicit_values, auxiliary_values,
+                   coordinates, F, gradient, hessian);
     return true;
   }
   bool has_batch() const final { return true; }
@@ -133,14 +133,14 @@ struct FwEval {
                                    double* hessian) const {
     [[maybe_unused]] const double x = values[0];
     if (F != nullptr) {
-      *F = prefactor_ * (((1.0 / 4.0) * pow(x, 2) - 1.0 / 4.0) * (pow(x, 2) - 1));
+      *F = this->prefactor_ * (((1.0 / 4.0) * pow(x, 2) - 1.0 / 4.0) * (pow(x, 2) - 1));
     }
     if (gradient != nullptr) {
-      gradient[0] = prefactor_ * (2 * x * ((1.0 / 4.0) * pow(x, 2) - 1.0 / 4.0) +
-                                  (1.0 / 2.0) * x * (pow(x, 2) - 1));
+      gradient[0] = this->prefactor_ * (2 * x * ((1.0 / 4.0) * pow(x, 2) - 1.0 / 4.0) +
+                                        (1.0 / 2.0) * x * (pow(x, 2) - 1));
     }
     if (hessian != nullptr) {
-      hessian[0] = prefactor_ * (3 * pow(x, 2) - 1);
+      hessian[0] = this->prefactor_ * (3 * pow(x, 2) - 1);
     }
   }
 };
@@ -169,16 +169,16 @@ class Fw : public FunctionCoefficient {
  public:
   bool is_single_variable() const override { return true; }
   Fw() = default;
-  explicit Fw(const double prefactor) { eval_.prefactor_ = prefactor; }
+  explicit Fw(const double prefactor) { this->eval_.prefactor_ = prefactor; }
   virtual ~Fw() = default;
   /// Evaluation structure (constants, prefactor), e.g. for eval_at_points
-  const FwEval& get_eval() const { return eval_; }
+  const FwEval& get_eval() const { return this->eval_; }
   /// Evaluation at a set of points with the evaluation structure (see eval_at_points)
   bool eval_batch(const int npts, const mfem::Vector& values, const mfem::Vector& explicit_values,
                   const mfem::Vector& auxiliary_values, const mfem::Vector& coordinates,
                   mfem::Vector* F, mfem::Vector* gradient, mfem::Vector* hessian) const final {
-    eval_at_points(eval_, npts, this->time_, values, explicit_values, auxiliary_values, coordinates,
-                   F, gradient, hessian);
+    eval_at_points(this->eval_, npts, this->time_, values, explicit_values, auxiliary_values,
+                   coordinates, F, gradient, hessian);
     return true;
   }
   bool has_batch() const final { return true; }
@@ -208,15 +208,15 @@ struct HEval {
                                    double* hessian) const {
     [[maybe_unused]] const double x = values[0];
     if (F != nullptr) {
-      *F = prefactor_ * (pow(x, 3) * (6 * pow(x, 2) - 15 * x + 10));
+      *F = this->prefactor_ * (pow(x, 3) * (6 * pow(x, 2) - 15 * x + 10));
     }
     if (gradient != nullptr) {
-      gradient[0] =
-          prefactor_ * (pow(x, 3) * (12 * x - 15) + 3 * pow(x, 2) * (6 * pow(x, 2) - 15 * x + 10));
+      gradient[0] = this->prefactor_ *
+                    (pow(x, 3) * (12 * x - 15) + 3 * pow(x, 2) * (6 * pow(x, 2) - 15 * x + 10));
     }
     if (hessian != nullptr) {
-      hessian[0] = prefactor_ * (12 * pow(x, 3) + 6 * pow(x, 2) * (12 * x - 15) +
-                                 6 * x * (6 * pow(x, 2) - 15 * x + 10));
+      hessian[0] = this->prefactor_ * (12 * pow(x, 3) + 6 * pow(x, 2) * (12 * x - 15) +
+                                       6 * x * (6 * pow(x, 2) - 15 * x + 10));
     }
   }
 };
@@ -245,16 +245,16 @@ class H : public FunctionCoefficient {
  public:
   bool is_single_variable() const override { return true; }
   H() = default;
-  explicit H(const double prefactor) { eval_.prefactor_ = prefactor; }
+  explicit H(const double prefactor) { this->eval_.prefactor_ = prefactor; }
   virtual ~H() = default;
   /// Evaluation structure (constants, prefactor), e.g. for eval_at_points
-  const HEval& get_eval() const { return eval_; }
+  const HEval& get_eval() const { return this->eval_; }
   /// Evaluation at a set of points with the evaluation structure (see eval_at_points)
   bool eval_batch(const int npts, const mfem::Vector& values, const mfem::Vector& explicit_values,
                   const mfem::Vector& auxiliary_values, const mfem::Vector& coordinates,
                   mfem::Vector* F, mfem::Vector* gradient, mfem::Vector* hessian) const final {
-    eval_at_points(eval_, npts, this->time_, values, explicit_values, auxiliary_values, coordinates,
-                   F, gradient, hessian);
+    eval_at_points(this->eval_, npts, this->time_, values, explicit_values, auxiliary_values,
+                   coordinates, F, gradient, hessian);
     return true;
   }
   bool has_batch() const final { return true; }
@@ -289,13 +289,13 @@ struct LogEval {
     // Bounded variables: clamped to their bounds
     [[maybe_unused]] const double x = fmin((1.0 - eps), fmax(eps, values[0]));
     if (F != nullptr) {
-      *F = prefactor_ * (x * log(x) + (1 - x) * log(1 - x));
+      *F = this->prefactor_ * (x * log(x) + (1 - x) * log(1 - x));
     }
     if (gradient != nullptr) {
-      gradient[0] = prefactor_ * (log(x) - log(1 - x));
+      gradient[0] = this->prefactor_ * (log(x) - log(1 - x));
     }
     if (hessian != nullptr) {
-      hessian[0] = prefactor_ * (1.0 / (1 - x) + 1.0 / x);
+      hessian[0] = this->prefactor_ * (1.0 / (1 - x) + 1.0 / x);
     }
   }
 };
@@ -324,16 +324,16 @@ class Log : public FunctionCoefficient {
  public:
   bool is_single_variable() const override { return true; }
   Log() = default;
-  explicit Log(const double prefactor) { eval_.prefactor_ = prefactor; }
+  explicit Log(const double prefactor) { this->eval_.prefactor_ = prefactor; }
   virtual ~Log() = default;
   /// Evaluation structure (constants, prefactor), e.g. for eval_at_points
-  const LogEval& get_eval() const { return eval_; }
+  const LogEval& get_eval() const { return this->eval_; }
   /// Evaluation at a set of points with the evaluation structure (see eval_at_points)
   bool eval_batch(const int npts, const mfem::Vector& values, const mfem::Vector& explicit_values,
                   const mfem::Vector& auxiliary_values, const mfem::Vector& coordinates,
                   mfem::Vector* F, mfem::Vector* gradient, mfem::Vector* hessian) const final {
-    eval_at_points(eval_, npts, this->time_, values, explicit_values, auxiliary_values, coordinates,
-                   F, gradient, hessian);
+    eval_at_points(this->eval_, npts, this->time_, values, explicit_values, auxiliary_values,
+                   coordinates, F, gradient, hessian);
     return true;
   }
   bool has_batch() const final { return true; }

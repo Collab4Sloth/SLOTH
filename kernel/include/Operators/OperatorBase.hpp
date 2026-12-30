@@ -151,8 +151,8 @@ class OperatorBase : public mfem::Operator {
 
   void set_coefficients(const std::vector<Coefficients>& coefficients);
 
-  inline double get_current_time_step() const { return current_dt_; }
-  inline int get_newton_iterations() const { return newton_iterations_; }
+  inline double get_current_time_step() const { return this->current_dt_; }
+  inline int get_newton_iterations() const { return this->newton_iterations_; }
   // Time scheme (adaptive time-stepping). Defaults for an operator without time scheme; hidden
   // by TransientOperator.
   // Largest ratio between two successive time-steps allowed by the time scheme

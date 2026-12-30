@@ -137,7 +137,7 @@ double FunctionCoefficient::eval_gradient(const int i, const std::span<const dou
   static const std::span<const double> empty_aux{};
   static const std::span<const double> empty_exp{};
   const unsigned int dim = resolve_dimension(dimension, input_vector);
-  return GradientF()(input_vector, empty_exp, empty_aux, dim)[i];
+  return this->GradientF()(input_vector, empty_exp, empty_aux, dim)[i];
 }
 
 /**
@@ -160,7 +160,7 @@ double FunctionCoefficient::eval_gradient(const int i, const std::span<const dou
                                           std::optional<int> dimension) {
   static const std::span<const double> empty_exp{};
   const unsigned int dim = resolve_dimension(dimension, input_vector);
-  return GradientF()(input_vector, empty_exp, auxiliary_vector, dim)[i];
+  return this->GradientF()(input_vector, empty_exp, auxiliary_vector, dim)[i];
 }
 
 /**
@@ -181,7 +181,7 @@ double FunctionCoefficient::eval_gradient(const int i, const std::span<const dou
                                           const std::span<const double>& auxiliary_vector,
                                           std::optional<int> dimension) {
   const unsigned int dim = resolve_dimension(dimension, input_vector);
-  return GradientF()(input_vector, exp_input_vector, auxiliary_vector, dim)[i];
+  return this->GradientF()(input_vector, exp_input_vector, auxiliary_vector, dim)[i];
 }
 
 /**
@@ -204,7 +204,7 @@ double FunctionCoefficient::eval_hessian(const int i, const int j,
   static const std::span<const double> empty_exp{};
   const unsigned int dim = resolve_dimension(dimension, input_vector);
   const int size = input_vector.size();
-  return HessianF()(input_vector, empty_exp, empty_aux, dim)[i * size + j];
+  return this->HessianF()(input_vector, empty_exp, empty_aux, dim)[i * size + j];
 }
 
 /**
@@ -232,7 +232,7 @@ double FunctionCoefficient::eval_hessian(const int i, const int j,
   const int size = input_vector.size();
   const unsigned int dim = resolve_dimension(dimension, input_vector);
 
-  return HessianF()(input_vector, empty_exp, auxiliary_vector, dim)[i * size + j];
+  return this->HessianF()(input_vector, empty_exp, auxiliary_vector, dim)[i * size + j];
 }
 
 /**
@@ -258,7 +258,7 @@ double FunctionCoefficient::eval_hessian(const int i, const int j,
   const int size = input_vector.size();
   const unsigned int dim = resolve_dimension(dimension, input_vector);
 
-  return HessianF()(input_vector, exp_input_vector, auxiliary_vector, dim)[i * size + j];
+  return this->HessianF()(input_vector, exp_input_vector, auxiliary_vector, dim)[i * size + j];
 }
 /**
  * @brief Update the time associated with the coefficient

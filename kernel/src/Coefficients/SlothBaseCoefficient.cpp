@@ -411,6 +411,17 @@ bool SlothBaseCoefficient::is_single_variable() const {
 }
 
 /**
+ * @brief True if the two coefficients share the same function: a coefficient and its copies, e.g.
+ * the same coefficient given to several blocks. They also share its time. Their schemes may be
+ * different.
+ *
+ * @param other Other coefficient
+ */
+bool SlothBaseCoefficient::same_function(const SlothBaseCoefficient& other) const {
+  return this->coefficient_ != nullptr && this->coefficient_ == other.coefficient_;
+}
+
+/**
  * @brief Set the physical coordinates of the point where the coefficient is evaluated
  *
  * @param x Physical coordinates

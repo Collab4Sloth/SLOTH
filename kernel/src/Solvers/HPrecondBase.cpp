@@ -46,11 +46,11 @@ class SystemsHypreBoomerAMG : public mfem::HypreBoomerAMG {
   explicit SystemsHypreBoomerAMG(const int nb_functions) : nb_functions_(nb_functions) {}
   void SetOperator(const mfem::Operator& op) override {
     mfem::HypreBoomerAMG::SetOperator(op);
-    MFEM_VERIFY(op.Height() % nb_functions_ == 0,
+    MFEM_VERIFY(op.Height() % this->nb_functions_ == 0,
                 "HypreBoomerAMG: the local size of the operator ("
-                    << op.Height() << ") is not a multiple of systems_dimension (" << nb_functions_
-                    << ").");
-    this->SetSystemsOptions(nb_functions_, true);
+                    << op.Height() << ") is not a multiple of systems_dimension ("
+                    << this->nb_functions_ << ").");
+    this->SetSystemsOptions(this->nb_functions_, true);
   }
 
  private:

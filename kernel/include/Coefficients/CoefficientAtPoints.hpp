@@ -50,18 +50,18 @@ struct CoefficientAtPoints {
   mfem::Vector batch_F, batch_gradient, batch_hessian;
 
   /// Value at point q (as eval_coefficient)
-  double value(const int q) const { return F[static_cast<std::size_t>(q)]; }
+  double value(const int q) const { return this->F[static_cast<std::size_t>(q)]; }
   /// dF/du_b at point q, zero for an explicit coefficient (as eval_gradient_coefficient)
   double derivative(const int q, const int b) const {
-    return is_explicit ? 0. : dF[static_cast<std::size_t>(q * nb + b)];
+    return this->is_explicit ? 0. : this->dF[static_cast<std::size_t>(q * this->nb + b)];
   }
   /// dF/du_b at point q, at the values selected by the scheme, also for an explicit coefficient
   /// (as eval_gradient_energy_coefficient)
   double energy_derivative(const int q, const int b) const {
-    return dF[static_cast<std::size_t>(q * nb + b)];
+    return this->dF[static_cast<std::size_t>(q * this->nb + b)];
   }
   /// d2F/du_i du_j at point q, zero for an explicit coefficient (as eval_hessian_coefficient)
   double second_derivative(const int q, const int i, const int j) const {
-    return d2F[static_cast<std::size_t>((q * nb + i) * nb + j)];
+    return this->d2F[static_cast<std::size_t>((q * this->nb + i) * this->nb + j)];
   }
 };

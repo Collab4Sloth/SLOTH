@@ -59,47 +59,48 @@ class NewtonRoundOffController : public mfem::IterativeSolverController {
                            const double residual_ratio, const double stagnation,
                            const bool print = false)
       : factor_(factor), residual_ratio_(residual_ratio), stagnation_(stagnation), print_(print) {
-    block_offsets.Copy(block_offsets_);
+    block_offsets.Copy(this->block_offsets_);
   }
 
   /// Data of the implicit solve: time-step of the stage and u_old (u = u_old + dt k)
   void SetStep(const double dt, const mfem::Vector& u_old) {
-    dt_ = dt;
-    copy_on_host(u_old, u_old_);
+    this->dt_ = dt;
+    copy_on_host(u_old, this->u_old_);
   }
 
   /// True if the last solve was stopped by this controller
-  bool StoppedOnRoundOff() const { return stopped_; }
+  bool StoppedOnRoundOff() const { return this->stopped_; }
 
   void Reset() override {
     mfem::IterativeSolverController::Reset();
-    stopped_ = false;
+    this->stopped_ = false;
   }
 
   bool RequiresUpdatedSolution() const override { return true; }
 
   void MonitorSolution(int it, mfem::real_t norm, const mfem::Vector& x, bool final) override {
-    if (final || dt_ <= 0. || u_old_.Size() != x.Size() || block_offsets_.Last() != x.Size()) {
+    if (final || this->dt_ <= 0. || this->u_old_.Size() != x.Size() ||
+        this->block_offsets_.Last() != x.Size()) {
       return;
     }
     if (it == 0) {
-      r0_ = norm;
-      r_prev_ = norm;
-      copy_on_host(x, x_prev_);
+      this->r0_ = norm;
+      this->r_prev_ = norm;
+      copy_on_host(x, this->x_prev_);
       return;
     }
     // norm is a global value: the branches below are identical on all ranks (collective
     // reduction in round_off_reached)
-    if (norm <= residual_ratio_ * r0_) {
-      const bool increment = round_off_reached(x);
-      const bool stagnated = norm >= stagnation_ * r_prev_;
+    if (norm <= this->residual_ratio_ * this->r0_) {
+      const bool increment = this->round_off_reached(x);
+      const bool stagnated = norm >= this->stagnation_ * this->r_prev_;
       if (increment || stagnated) {
         converged = true;
-        stopped_ = true;
+        this->stopped_ = true;
       }
     }
-    r_prev_ = norm;
-    copy_on_host(x, x_prev_);
+    this->r_prev_ = norm;
+    copy_on_host(x, this->x_prev_);
   }
 
  private:
@@ -125,18 +126,18 @@ class NewtonRoundOffController : public mfem::IterativeSolverController {
 
   /// Per block: dt ||x - x_prev|| <= factor * eps * ||u_old + dt x|| (global norms)
   bool round_off_reached(const mfem::Vector& x) const {
-    const int nb = block_offsets_.Size() - 1;
+    const int nb = this->block_offsets_.Size() - 1;
     // local sums: [||x - x_prev||^2, ||u_old + dt x||^2] per block
     std::vector<double> loc(2 * static_cast<size_t>(nb), 0.);
     const double* xd = x.HostRead();
-    const double* xp = x_prev_.HostRead();
-    const double* uo = u_old_.HostRead();
+    const double* xp = this->x_prev_.HostRead();
+    const double* uo = this->u_old_.HostRead();
     for (int b = 0; b < nb; ++b) {
       double dd = 0.;
       double uu = 0.;
-      for (int i = block_offsets_[b]; i < block_offsets_[b + 1]; ++i) {
+      for (int i = this->block_offsets_[b]; i < this->block_offsets_[b + 1]; ++i) {
         const double d = xd[i] - xp[i];
-        const double ue = uo[i] + dt_ * xd[i];
+        const double ue = uo[i] + this->dt_ * xd[i];
         dd += d * d;
         uu += ue * ue;
       }
@@ -155,21 +156,21 @@ class NewtonRoundOffController : public mfem::IterativeSolverController {
     if (comm != MPI_COMM_NULL) {
       MPI_Comm_rank(comm, &rank);
     }
-    if (print_ && rank == 0) {
+    if (this->print_ && rank == 0) {
       mfem::out << "   round-off control: dt |dk| / (eps |u|) per block =";
     }
     for (int b = 0; b < nb; ++b) {
       const double dk = std::sqrt(glb[2 * static_cast<size_t>(b)]);
       const double ue = std::sqrt(glb[2 * static_cast<size_t>(b) + 1]);
-      if (print_ && rank == 0) {
-        mfem::out << " " << std::setprecision(3) << dt_ * dk / (eps * ue) << " (|u| "
-                  << ue << ")";
+      if (this->print_ && rank == 0) {
+        mfem::out << " " << std::setprecision(3) << this->dt_ * dk / (eps * ue) << " (|u| " << ue
+                  << ")";
       }
-      if (dt_ * dk > factor_ * eps * ue) {
+      if (this->dt_ * dk > this->factor_ * eps * ue) {
         reached = false;
       }
     }
-    if (print_ && rank == 0) {
+    if (this->print_ && rank == 0) {
       mfem::out << std::setprecision(6) << "\n";
     }
     return reached;

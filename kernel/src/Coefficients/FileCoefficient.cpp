@@ -69,7 +69,7 @@ FileCoefficient::FileCoefficient(const std::string& filename, Geometry geom,
  * @return Geometry Cartesian, or Axisymmetric if mesh points are mapped to
  *         r = sqrt((x - xc)^2 + (y - yc)^2) before interpolation.
  */
-Geometry FileCoefficient::geometry() const { return geometry_; }
+Geometry FileCoefficient::geometry() const { return this->geometry_; }
 
 /**
  * @brief Position of the symmetry axis in the mesh frame.
@@ -77,7 +77,7 @@ Geometry FileCoefficient::geometry() const { return geometry_; }
  * @return const std::array<double, 2>& Coordinates (xc, yc) of the axis,
  *         normal to the (x, y) plane. Meaningful only in axisymmetric mode.
  */
-const std::array<double, 2>& FileCoefficient::axis_center() const { return center_; }
+const std::array<double, 2>& FileCoefficient::axis_center() const { return this->center_; }
 
 /**
  * @brief Number of input columns in the CSV file.
@@ -87,7 +87,7 @@ const std::array<double, 2>& FileCoefficient::axis_center() const { return cente
  *
  * @return int Number of input coordinates of the tabulated function.
  */
-int FileCoefficient::input_dim() const { return field_->input_dim(); }
+int FileCoefficient::input_dim() const { return this->field_->input_dim(); }
 
 /**
  * @brief Value of the coefficient as a FunctionCoefficient function.

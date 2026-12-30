@@ -61,7 +61,7 @@ VSharedMFEMSolver SlothSolver::get_value() {
 #ifdef SLOTH_USE_MUMPS
             case DirectSolverType::MUMPS: {
               SolverMUMPS hh;
-              return hh.create_solver(params_ + Parameter("description", "MUMPS"));
+              return hh.create_solver(this->params_ + Parameter("description", "MUMPS"));
             }
 #endif
             default:
@@ -72,19 +72,19 @@ VSharedMFEMSolver SlothSolver::get_value() {
             case IterativeSolverType::BICGSTAB: {
               SolverBICGSTAB hh;
 
-              return hh.create_solver(params_ + Parameter("description", "BICGSTAB"));
+              return hh.create_solver(this->params_ + Parameter("description", "BICGSTAB"));
             }
             case IterativeSolverType::CG: {
               SolverCG hh;
-              return hh.create_solver(params_ + Parameter("description", "CG"));
+              return hh.create_solver(this->params_ + Parameter("description", "CG"));
             }
             case IterativeSolverType::GMRES: {
               SolverGMRES hh;
-              return hh.create_solver(params_ + Parameter("description", "GMRES"));
+              return hh.create_solver(this->params_ + Parameter("description", "GMRES"));
             }
             case IterativeSolverType::MINRES: {
               SolverMINRES hh;
-              return hh.create_solver(params_ + Parameter("description", "MINRES"));
+              return hh.create_solver(this->params_ + Parameter("description", "MINRES"));
             }
             default:
               mfem::mfem_error("Unhandled IterativeSolverType enum value");
@@ -93,15 +93,15 @@ VSharedMFEMSolver SlothSolver::get_value() {
           switch (arg) {
             case HypreSolverType::HYPRE_PCG: {
               SolverHyprePCG hh;
-              return hh.create_solver(params_ + Parameter("description", "HYPRE_PCG"));
+              return hh.create_solver(this->params_ + Parameter("description", "HYPRE_PCG"));
             }
             case HypreSolverType::HYPRE_GMRES: {
               SolverHypreGMRES hh;
-              return hh.create_solver(params_ + Parameter("description", "HYPRE_GMRES"));
+              return hh.create_solver(this->params_ + Parameter("description", "HYPRE_GMRES"));
             }
             case HypreSolverType::HYPRE_FGMRES: {
               SolverHypreFGMRES hh;
-              return hh.create_solver(params_ + Parameter("description", "HYPRE_FGMRES"));
+              return hh.create_solver(this->params_ + Parameter("description", "HYPRE_FGMRES"));
             }
             default:
               mfem::mfem_error("Unhandled HypreSolverType enum value");
@@ -110,11 +110,11 @@ VSharedMFEMSolver SlothSolver::get_value() {
           switch (arg) {
             case NLSolverType::NEWTON: {
               SolverNewton hh;
-              return hh.create_solver(params_ + Parameter("description", "NEWTON"));
+              return hh.create_solver(this->params_ + Parameter("description", "NEWTON"));
             }
             case NLSolverType::LBFGS: {
               SolverLBFGS hh;
-              return hh.create_solver(params_ + Parameter("description", "LBFGS"));
+              return hh.create_solver(this->params_ + Parameter("description", "LBFGS"));
             }
             default:
               mfem::mfem_error("Unhandled NLSolverType enum value");
@@ -123,19 +123,19 @@ VSharedMFEMSolver SlothSolver::get_value() {
           switch (arg) {
             case HyprePreconditionerType::HYPRE_ILU: {
               PrecondHypreILU hh;
-              return hh.create_solver(params_ + Parameter("description", "HYPRE_ILU"));
+              return hh.create_solver(this->params_ + Parameter("description", "HYPRE_ILU"));
             }
             case HyprePreconditionerType::HYPRE_BOOMER_AMG: {
               PrecondHypreBoomerAMG hh;
-              return hh.create_solver(params_ + Parameter("description", "HYPRE_BOOMER_AMG"));
+              return hh.create_solver(this->params_ + Parameter("description", "HYPRE_BOOMER_AMG"));
             }
             case HyprePreconditionerType::HYPRE_DIAG_SCALE: {
               PrecondHypreDiagScale hh;
-              return hh.create_solver(params_ + Parameter("description", "HYPRE_DIAG_SCALE"));
+              return hh.create_solver(this->params_ + Parameter("description", "HYPRE_DIAG_SCALE"));
             }
             case HyprePreconditionerType::HYPRE_SMOOTHER: {
               PrecondHypreSmoother hh;
-              return hh.create_solver(params_ + Parameter("description", "HYPRE_SMOOTHER"));
+              return hh.create_solver(this->params_ + Parameter("description", "HYPRE_SMOOTHER"));
             }
             case HyprePreconditionerType::NO: {
               return std::make_shared<std::monostate>();
@@ -147,7 +147,7 @@ VSharedMFEMSolver SlothSolver::get_value() {
           switch (arg) {
             case PreconditionerType::SMOOTHER: {
               PrecondDSmoother hh;
-              return hh.create_solver(params_ + Parameter("description", "SMOOTHER"));
+              return hh.create_solver(this->params_ + Parameter("description", "SMOOTHER"));
             }
             case PreconditionerType::NO: {
               return std::make_shared<std::monostate>();
@@ -159,7 +159,7 @@ VSharedMFEMSolver SlothSolver::get_value() {
           mfem::mfem_error("Unsupported type");
         }
       },
-      value_);
+      this->value_);
 }
 /**
  * @brief Destroy the SlothSolver object

@@ -89,7 +89,7 @@ class SlothErrorEstimators {
                                                   mfem::ParMesh& mesh);
 
   /// Number of finite element spaces kept (all meshes, orders and names)
-  std::size_t number_of_cached_spaces() const { return spaces_.size(); }
+  std::size_t number_of_cached_spaces() const { return this->spaces_.size(); }
 
   ~SlothErrorEstimators() = default;
 };
@@ -120,4 +120,3 @@ SlothErrorEstimators::Factory CustomEstimator(Args... args) {
     return std::make_shared<Estimator>(x, fespace, mesh, args...);
   };
 }
-

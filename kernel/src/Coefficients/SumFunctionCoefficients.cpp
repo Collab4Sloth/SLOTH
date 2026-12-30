@@ -223,7 +223,7 @@ SumCoefficient::HessianF() {
 void SumCoefficient::set_time(double time) {
   this->time_ = time;
 
-  for (auto* coef : vect_coefficients_) {
+  for (auto* coef : this->vect_coefficients_) {
     coef->set_time(time);
   }
 }
@@ -234,7 +234,7 @@ void SumCoefficient::set_time(double time) {
  * @param dt Time step of the current step
  */
 void SumCoefficient::set_time_step(double dt) {
-  for (auto* coef : vect_coefficients_) {
+  for (auto* coef : this->vect_coefficients_) {
     coef->set_time_step(dt);
   }
 }
@@ -243,7 +243,7 @@ void SumCoefficient::set_time_step(double dt) {
  * @brief True if at least one FunctionCoefficient depends on the spatial coordinates
  */
 bool SumCoefficient::uses_coordinates() const {
-  for (const auto* coef : vect_coefficients_) {
+  for (const auto* coef : this->vect_coefficients_) {
     if (coef->uses_coordinates()) return true;
   }
   return false;
@@ -256,7 +256,7 @@ bool SumCoefficient::uses_coordinates() const {
  */
 void SumCoefficient::set_coordinates(std::span<const double> x) {
   this->coordinates_.assign(x.begin(), x.end());
-  for (auto* coef : vect_coefficients_) {
+  for (auto* coef : this->vect_coefficients_) {
     coef->set_coordinates(x);
   }
 }
@@ -265,8 +265,8 @@ void SumCoefficient::set_coordinates(std::span<const double> x) {
  * @brief True if every term is a function of one variable only (then so is the sum)
  */
 bool SumCoefficient::is_single_variable() const {
-  if (vect_coefficients_.empty()) return false;
-  for (const auto* coef : vect_coefficients_) {
+  if (this->vect_coefficients_.empty()) return false;
+  for (const auto* coef : this->vect_coefficients_) {
     if (!coef->is_single_variable()) return false;
   }
   return true;
@@ -277,9 +277,9 @@ bool SumCoefficient::is_single_variable() const {
  * variables (point by point evaluation otherwise).
  */
 bool SumCoefficient::has_batch() const {
-  if (vect_coefficients_.empty()) return false;
-  const int n = vect_coefficients_.front()->batch_nb_variables();
-  return std::ranges::all_of(vect_coefficients_, [n](const auto* coef) {
+  if (this->vect_coefficients_.empty()) return false;
+  const int n = this->vect_coefficients_.front()->batch_nb_variables();
+  return std::ranges::all_of(this->vect_coefficients_, [n](const auto* coef) {
     return coef->has_batch() && coef->batch_nb_variables() == n;
   });
 }
@@ -289,7 +289,7 @@ bool SumCoefficient::has_batch() const {
  * 0 otherwise.
  */
 int SumCoefficient::batch_nb_variables() const {
-  return this->has_batch() ? vect_coefficients_.front()->batch_nb_variables() : 0;
+  return this->has_batch() ? this->vect_coefficients_.front()->batch_nb_variables() : 0;
 }
 
 /**

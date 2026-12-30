@@ -68,10 +68,10 @@ class UserIntegrator {
   UserIntegrator(std::string name, Builder builder)
       : name_(std::move(name)), builder_(std::move(builder)) {}
 
-  const std::string& name() const { return name_; }
+  const std::string& name() const { return this->name_; }
 
   SlothNLFormIntegrator<VARS>* build(const UserIntegratorArgs<VARS>& args) const {
-    return builder_(args);
+    return this->builder_(args);
   }
 
  private:

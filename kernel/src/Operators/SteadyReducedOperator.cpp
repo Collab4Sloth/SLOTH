@@ -61,7 +61,7 @@ void SteadyPhaseFieldReducedOperator::Mult(const mfem::Vector& k, mfem::Vector& 
   for (int i = 0; i < this->fes_size_; ++i) {
     mfem::Vector y_i;
     y_i.MakeRef(y, offsets[i], offsets[i + 1] - offsets[i]);
-    y_i.SetSubVector(ess_tdof_list[i], 0.0);
+    y_i.SetSubVector(this->ess_tdof_list[i], 0.0);
     y_i.SyncAliasMemory(y);  // y sees the values written into y_i
   }
 }
@@ -87,10 +87,10 @@ mfem::Operator& SteadyPhaseFieldReducedOperator::GetGradient(const mfem::Vector&
 
       if (!RHS_sparse_block) MFEM_ABORT("Failed to cast operator blocks to mfem::HypreParMatrix");
 
-      if (blocks_to_delete_[i * fes_size_ + j]) {
-        blocks_to_delete_[i * fes_size_ + j].reset();
+      if (this->blocks_to_delete_[i * this->fes_size_ + j]) {
+        this->blocks_to_delete_[i * this->fes_size_ + j].reset();
       }
-      blocks_to_delete_[i * fes_size_ + j] =
+      this->blocks_to_delete_[i * this->fes_size_ + j] =
           std::make_unique<mfem::HypreParMatrix>(*RHS_sparse_block);
 
       // Dirichlet conditions (rows of variable i, columns of variable j):
@@ -99,17 +99,17 @@ mfem::Operator& SteadyPhaseFieldReducedOperator::GetGradient(const mfem::Vector&
       //    variable j, without any 1 (EliminateRowsCols would put a 1 on the
       //    diagonal of the off-diagonal block, coupling the Dirichlet rows of
       //    variable i with variable j).
-      auto& block = blocks_to_delete_[i * fes_size_ + j];
+      auto& block = this->blocks_to_delete_[i * this->fes_size_ + j];
       if (i == j) {
-        std::unique_ptr<mfem::HypreParMatrix> Ae(block->EliminateRowsCols(ess_tdof_list[i]));
+        std::unique_ptr<mfem::HypreParMatrix> Ae(block->EliminateRowsCols(this->ess_tdof_list[i]));
       } else {
-        block->EliminateRows(ess_tdof_list[i]);
-        std::unique_ptr<mfem::HypreParMatrix> Ae(block->EliminateCols(ess_tdof_list[j]));
+        block->EliminateRows(this->ess_tdof_list[i]);
+        std::unique_ptr<mfem::HypreParMatrix> Ae(block->EliminateCols(this->ess_tdof_list[j]));
       }
-      tmp_blocks_(i, j) = blocks_to_delete_[i * fes_size_ + j].get();
+      this->tmp_blocks_(i, j) = this->blocks_to_delete_[i * this->fes_size_ + j].get();
     }
   }
-  Jacobian.reset(mfem::HypreParMatrixFromBlocks(tmp_blocks_));
+  Jacobian.reset(mfem::HypreParMatrixFromBlocks(this->tmp_blocks_));
 
   return *Jacobian;
 }
